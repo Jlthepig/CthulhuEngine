@@ -63,6 +63,7 @@ class ProjectInputEditor
     Handle filter{}, newName{}, addAction{}, newNameError{}, revert{}, notice{};
     Handle actions{}, actionList{}, name{}, nameError{};
     Handle captureBackdrop{}, captureTitle{}, captureInput{}, captureMessage{};
+    Handle lookSensitivity{}, lookInvert{};
     std::string filterText, rejectedName, renameError;
     float clickAge = 1.0f;
     bool renaming = false;

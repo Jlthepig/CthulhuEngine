@@ -40,7 +40,7 @@ inline void validateSceneFormat(Engine& engine, Results& r)
 
     auto* scene = engine.getActiveScene();
     flecs::entity camera = scene->createEntity("V_Camera");
-    camera.set(CS::CameraComponent{glm::vec3(0.0f, -0.5f, -0.75f), true, 65.0f});
+    camera.set(CS::CameraComponent{true, 65.0f});
     camera.set(ValidationHealth{12.5f, true});
     flecs::entity crate = scene->createEntity("V_Crate");
     crate.set(CS::PhysicsComponent{CS::PhysicsBodyType::Dynamic, glm::vec3(0.25f), 3.0f});

@@ -141,12 +141,13 @@ inline void validateGameCamera(Engine &engine, Results &r)
 
     auto first = scene.createEntity("V_FirstCamera");
     CS::CameraComponent settings;
-    settings.front = glm::vec3(0.0f, 0.0f, -4.0f);
     settings.fov = 65.0f;
     first.set(settings);
 
     auto transform = first.get<CS::TransformComponent>();
     transform.cachedModelMatrix[3] = glm::vec4(4.0f, 5.0f, 6.0f, 1.0f);
+    transform.cachedModelMatrix[2] = glm::vec4(0.0f, 0.0f, 4.0f, 0.0f);
+
     first.set(transform);
 
     check(r, view.updateFromScene(scene) == Status::Ready &&
@@ -177,14 +178,14 @@ inline void validateGameCamera(Engine &engine, Results &r)
     check(r, view.updateFromScene(scene) == Status::Ready,
           "GC6 inactive cameras do not compete");
 
-    settings.front = glm::vec3(0.0f);
+    transform.cachedModelMatrix[2] = glm::vec4(0.0f); first.set(transform);
     first.set(settings);
     check(r, view.updateFromScene(scene) == Status::Invalid &&
                  view.getFront() == glm::vec3(0.0f, 0.0f, -1.0f) &&
                  view.getFov() == 65.0f,
           "GC7 zero direction is rejected without changing the view");
 
-    settings.front = glm::vec3(0.0f, 1.0f, 0.0f);
+    transform.cachedModelMatrix[2] = glm::vec4(0.0f, -1.0f, 0.0f, 0.0f); first.set(transform);
     first.set(settings);
     const bool verticalReady = view.updateFromScene(scene) == Status::Ready;
     const auto matrix = view.getViewMatrix();
@@ -202,12 +203,12 @@ inline void validateGameCamera(Engine &engine, Results &r)
           "GC9 invalid FOV is rejected");
 
     settings.fov = 65.0f;
-    settings.front.x = std::numeric_limits<float>::quiet_NaN();
+    transform.cachedModelMatrix[2].x = std::numeric_limits<float>::quiet_NaN(); first.set(transform);
     first.set(settings);
     check(r, view.updateFromScene(scene) == Status::Invalid,
           "GC10 nonfinite direction is rejected");
 
-    settings.front = glm::vec3(0.0f, 0.0f, -1.0f);
+   transform.cachedModelMatrix[2] = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
     first.set(settings);
     transform.cachedModelMatrix[3].x =
         std::numeric_limits<float>::infinity();

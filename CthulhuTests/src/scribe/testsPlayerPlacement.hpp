@@ -43,9 +43,7 @@ inline void validatePlayerPlacement(Engine &engine, Results &r)
 
         return player->has<CS::CharacterControllerComponent>() && player->has<CS::TagPlayer>() &&
                transform.position == position && std::abs(transform.rotation.y - yaw) < 1.0e-5f &&
-               view && view->primary && glm::length(view->front - glm::vec3(-1.0f, 0.0f, 0.0f)) < 1.0e-4f &&
-               camera->get<CS::TransformComponent>().position.y > 0.0f &&
-               !oldCamera.get<CS::CameraComponent>().primary;
+               view && view->primary && camera->get<CS::TransformComponent>().position.y > 0.0f && !oldCamera.get<CS::CameraComponent>().primary;
     };
 
     check(r, placed.ok() && matches() && events.size() == 3,

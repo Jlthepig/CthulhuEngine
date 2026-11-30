@@ -333,7 +333,9 @@ class Engine
 
     SimulationState simState = SimulationState::Running;
     WorldMode worldMode = WorldMode::Play;
-    void applySimStateToSystems(); // toggle systems based on the simState
+    void applySimStateToSystems();
+    
+    void applyMouseLook();
 
     float deltaTime{};
     double lastFrame{};

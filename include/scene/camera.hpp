@@ -1,9 +1,12 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string_view>
 
 #include <glm.hpp>
+
+#include "entityId.hpp"
 
 using std::make_unique;
 using std::unique_ptr;
@@ -24,6 +27,14 @@ enum class GameCameraStatus
 };
 
 std::string_view gameCameraMessage(GameCameraStatus status);
+
+struct GameCameraChoice
+{
+    GameCameraStatus status = GameCameraStatus::Missing;
+    std::optional<EntityId> camera;
+};
+
+[[nodiscard]] GameCameraChoice findGameCamera(Scene &scene);
 class Camera
 {
   public:

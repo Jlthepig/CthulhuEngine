@@ -114,4 +114,81 @@ inline void validateGameplayInput(Engine &engine, Results &r)
     engine.setSimulationState(previousSimulation);
     check(r, engine.loadScene(SAVE_PATH), "GI10 restore validation scene");
 }
+
+inline void validateMouseLook(Engine &engine, Results &r)
+{
+    using Core::Input;
+    const auto previousMode = engine.getWorldMode();
+    const auto previousSimulation = engine.getSimulationState();
+
+    if (!engine.createEmptyScene("V_MouseLook"))
+    {
+        check(r, false, "ML0 mouse look scene setup");
+        return;
+    }
+
+    auto *scene = engine.getActiveScene();
+    auto player = scene->createEntity("V_LookPlayer");
+    player.add<CS::TagPlayer>();
+    auto authored = player.get<CS::TransformComponent>();
+    authored.rotation.y = glm::radians(90.0f);
+    player.set(authored);
+
+    auto camera = scene->createEntity("V_LookCamera");
+    camera.set(CS::CameraComponent{});
+    scene->setParent(idOf(camera), idOf(player));
+
+    engine.setWorldMode(WorldMode::Play);
+    engine.setSimulationState(SimulationState::Running);
+    engine.refreshSceneTransforms();
+
+    CS::Camera view = *engine.getCamera();
+    check(r, view.updateFromScene(*scene) == CS::GameCameraStatus::Ready &&
+                 glm::length(view.getFront() - glm::vec3(-1.0f, 0.0f, 0.0f)) < 1.0e-4f,
+          "ML1 the view starts facing the player's authored rotation");
+
+    const auto look = engine.getGameplayInput().map().look;
+    const float step = glm::radians(look.sensitivity);
+    const auto move = [&](double x, double y) {
+        if (!engine.prepareFrame())
+            return false;
+        Input::resetMouseTracking();
+        Input::mouse_callback(nullptr, 0.0, 0.0);
+        (void)Input::getMouseDeltaX();
+        (void)Input::getMouseDeltaY();
+        Input::mouse_callback(nullptr, x, y);
+        engine.advanceSimulation(true);
+        return true;
+    };
+
+    const bool moved = move(10.0, -4.0); // right 10, up 4
+    const float expectedYaw = glm::radians(90.0f) - 10.0f * step;
+    const float expectedPitch = (look.invertY ? -4.0f : 4.0f) * step;
+    check(r, moved && std::abs(player.get<CS::TransformComponent>().rotation.y - expectedYaw) < 1.0e-5f &&
+                 std::abs(camera.get<CS::TransformComponent>().rotation.x - expectedPitch) < 1.0e-5f &&
+                 camera.get<CS::TransformComponent>().rotation.y == 0.0f,
+          "ML2 mouse turns the player body left/right and tilts the camera up/down");
+
+    const bool clamped = move(0.0, -100000.0);
+    check(r, clamped && std::abs(camera.get<CS::TransformComponent>().rotation.x) <= glm::radians(89.0f) + 1.0e-5f,
+          "ML3 looking up or down stops short of vertical");
+
+    engine.refreshSceneTransforms();
+    const float yaw = player.get<CS::TransformComponent>().rotation.y;
+    const float pitch = camera.get<CS::TransformComponent>().rotation.x;
+    const glm::vec3 expectedFront{-std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
+    check(r, view.updateFromScene(*scene) == CS::GameCameraStatus::Ready &&
+                 glm::length(view.getFront() - expectedFront) < 1.0e-4f,
+          "ML4 the game view follows mouse look");
+
+    engine.setSimulationState(SimulationState::Paused);
+    const float pausedYaw = player.get<CS::TransformComponent>().rotation.y;
+    (void)move(50.0, 0.0);
+    check(r, player.get<CS::TransformComponent>().rotation.y == pausedYaw, "ML5 paused Play ignores the mouse");
+
+    Input::resetMouseTracking();
+    engine.setWorldMode(previousMode);
+    engine.setSimulationState(previousSimulation);
+    check(r, engine.loadScene(SAVE_PATH), "ML6 restore validation scene");
+}
 } // namespace Cthulhu::Validation

@@ -118,4 +118,37 @@ inline void validateProjectInput(const std::filesystem::path &directory, Results
     check(r, writeFixture(legacy + "input.version = 999\n") && !ProjectFile::open(file),
           "Input: an unsupported input version fails to open");
 }
+
+inline void validateMouseLookSettings(const std::filesystem::path &directory, Results &r)
+{
+    using namespace Cthulhu::Project;
+    using ProjectFile = Cthulhu::Project::Project;
+    const auto root = directory / ("validation_look_" + inputActionIdToString(generateInputActionId()));
+    auto project = ProjectFile::createProject(root, {});
+    check(r, project && project->getConfig().input.look == MouseLookSettings{},
+          "Look: new projects use default mouse look");
+    if (!project)
+        return;
+
+    struct Cleanup
+    {
+        const std::filesystem::path &root;
+        ~Cleanup()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(root, error);
+        }
+    } cleanup{root};
+
+    auto input = project->getConfig().input;
+    input.look = {0.25f, true};
+    const bool saved = project->setInputMap(input).empty();
+    const auto reopened = ProjectFile::open(project->getProjectFilePath());
+    check(r, saved && reopened && reopened->getConfig().input.look == input.look,
+          "Look: sensitivity and invert survive save and reopen");
+
+    input.look.sensitivity = 0.0f;
+    check(r, !project->setInputMap(input).empty() && project->getConfig().input.look.sensitivity == 0.25f,
+          "Look: out-of-range sensitivity is rejected");
+}
 } // namespace Cthulhu::Validation

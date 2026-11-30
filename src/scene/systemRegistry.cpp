@@ -234,7 +234,7 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
                               const WeaponComponent &weapon,
                               WeaponRuntimeComponent &runtime,
                               const TransformComponent &transform,
-                              const CameraComponent &camera) {
+                              const CameraComponent &) {
             runtime.timeSinceLastShot += it.delta_time();
 
             if (!runtime.wantsToFire)
@@ -253,7 +253,7 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
             if (runtime.timeSinceLastShot >= cooldown)
             {
                 const glm::vec3 origin = glm::vec3(transform.cachedModelMatrix[3]);
-                const glm::vec3 forward = glm::normalize(camera.front);
+                const glm::vec3 forward = glm::normalize(-glm::vec3(transform.cachedModelMatrix[2]));
 
                 Physics::RaycastHitInfo hit =
                     engineContext->getPhysicsWorld().raycast(origin, forward, weapon.maxRange);

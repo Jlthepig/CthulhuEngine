@@ -82,7 +82,7 @@ class PlacePlayerCommand final : public Command
                 playerCameraIsMain = true;
         });
 
-        camera->set(Scene::CameraComponent{.front = {-std::sin(yaw), 0.0f, -std::cos(yaw)}, .primary = !playerCameraIsMain});
+        camera->set(Scene::CameraComponent{.primary = !playerCameraIsMain});
 
         context.emit(ChangeType::EntityCreated, playerId);
         context.emit(ChangeType::EntityCreated, cameraId);

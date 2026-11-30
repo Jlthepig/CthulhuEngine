@@ -78,6 +78,9 @@ bool ProjectWriter::write(const std::filesystem::path &path, const ProjectConfig
         file << "input.control." << inputControlKeys[i] << " = " << (id.isValid() ? inputActionIdToString(id) : "none") << '\n';
     }
 
+    file << "input.look.sensitivity = " << config.input.look.sensitivity << '\n';
+    file << "input.look.invert_y = " << (config.input.look.invertY ? "true" : "false") << '\n';
+
     file.close();
     std::error_code error;
     if (file)

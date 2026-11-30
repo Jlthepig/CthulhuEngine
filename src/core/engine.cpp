@@ -692,6 +692,34 @@ void Engine::processFixedUpdate(float fixedDt)
     });
 }
 
+void Engine::applyMouseLook()
+{
+    if (!activeScene)
+        return;
+
+    const auto choice = Scene::findGameCamera(*activeScene);
+    const auto parentId = choice.camera ? activeScene->getParent(*choice.camera) : std::nullopt;
+    auto head = choice.camera ? activeScene->findEntity(*choice.camera) : std::nullopt;
+    auto body = parentId ? activeScene->findEntity(*parentId) : std::nullopt;
+
+    if (!head || !body || !body->has<Scene::TagPlayer>() ||
+        !head->has<Scene::TransformComponent>() || !body->has<Scene::TransformComponent>())
+        return;
+
+    constexpr float fullTurn = 6.283185307179586f;
+    constexpr float maxPitch = 1.5533430342749532f; // 89 degrees 
+
+    const auto &look = gameplayInput.map().look;
+    const float step = look.sensitivity * (fullTurn / 360.0f);
+    const float dx = Core::Input::getMouseDeltaX();
+    const float dy = Core::Input::getMouseDeltaY() * (look.invertY ? -1.0f : 1.0f);
+
+    auto &bodyTransform = body->get_mut<Scene::TransformComponent>();
+    auto &headTransform = head->get_mut<Scene::TransformComponent>();
+    bodyTransform.rotation.y = std::remainder(bodyTransform.rotation.y - dx * step, fullTurn);
+    headTransform.rotation.x = std::clamp(headTransform.rotation.x + dy * step, -maxPitch, maxPitch);
+}
+
 void Engine::applySimStateToSystems()
 {
     if (!activeScene)
@@ -964,8 +992,11 @@ void Engine::advanceSimulation(bool acceptInput)
 
     const float simulationDt = simState == SimulationState::Stepping ? physicsWorld.fixedDeltaTime() : deltaTime;
 
-     if (acceptInput && worldMode == WorldMode::Play && simState == SimulationState::Running)
+    if (acceptInput && worldMode == WorldMode::Play && simState == SimulationState::Running)
+    {
         gameplayInput.gather();
+        applyMouseLook();
+    }
     else
         gameplayInput.discard();
 

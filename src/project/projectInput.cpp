@@ -117,6 +117,10 @@ ProjectInputMap defaultProjectInput()
 
 std::string normalizeProjectInput(ProjectInputMap &map, bool reportMissingAssignments)
 {
+    if (!std::isfinite(map.look.sensitivity) || map.look.sensitivity < minLookSensitivity ||
+        map.look.sensitivity > maxLookSensitivity)
+        return "Mouse sensitivity must be between 0.001 and 10.";
+
     constexpr std::string_view whitespace = " \t\r\n\f\v";
     for (auto action = map.actions.begin(); action != map.actions.end(); ++action)
     {

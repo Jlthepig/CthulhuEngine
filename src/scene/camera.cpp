@@ -45,53 +45,62 @@ std::string_view gameCameraMessage(GameCameraStatus status)
     return {};
 }
 
-GameCameraStatus Camera::updateFromScene(Scene &scene)
+GameCameraChoice findGameCamera(Scene &scene)
 {
     std::size_t cameraCount{};
     std::size_t primaryCount{};
+    std::size_t playerCameraCount{};
     flecs::entity soleCamera;
     flecs::entity primaryCamera;
-    std::size_t playerCameraCount{};
     flecs::entity playerCamera;
 
-    scene.getWorld().each(
-        [&](flecs::entity entity, const CameraComponent &component) {
-            if (!entity.has<TagActive>())
-                return;
+    scene.getWorld().each([&](flecs::entity entity, const CameraComponent &component) {
+        if (!entity.has<TagActive>())
+            return;
 
-            ++cameraCount;
-            soleCamera = entity;
+        ++cameraCount;
+        soleCamera = entity;
 
-            const auto *identity = entity.try_get<EntityIdentityComponent>();
-            const auto parent = identity ? scene.getParent(identity->id) : std::nullopt;
-            const auto owner = parent ? scene.findEntity(*parent) : std::nullopt;
-            if (owner && owner->has<TagPlayer>())
-            {
-                ++playerCameraCount;
-                playerCamera = entity;
-            }
+        const auto *identity = entity.try_get<EntityIdentityComponent>();
+        const auto parent = identity ? scene.getParent(identity->id) : std::nullopt;
+        const auto owner = parent ? scene.findEntity(*parent) : std::nullopt;
+        if (owner && owner->has<TagPlayer>())
+        {
+            ++playerCameraCount;
+            playerCamera = entity;
+        }
 
-            if (component.primary)
-            {
-                ++primaryCount;
-                primaryCamera = entity;
-            }
-        });
+        if (component.primary)
+        {
+            ++primaryCount;
+            primaryCamera = entity;
+        }
+    });
 
     if (cameraCount == 0)
-        return GameCameraStatus::Missing;
-
+        return {GameCameraStatus::Missing, {}};
     if (primaryCount > 1)
-        return GameCameraStatus::MultiplePrimary;
-
-    // No main camera: fall back to the only player's camera.
+        return {GameCameraStatus::MultiplePrimary, {}};
     if (primaryCount == 0 && cameraCount > 1 && playerCameraCount != 1)
-        return GameCameraStatus::NoPrimary;
+        return {GameCameraStatus::NoPrimary, {}};
 
     const auto selected = primaryCount == 1 ? primaryCamera : cameraCount == 1 ? soleCamera : playerCamera;
-    const auto *transform = selected.try_get<TransformComponent>();
-    const auto *component = selected.try_get<CameraComponent>();
+    const auto *identity = selected.try_get<EntityIdentityComponent>();
+    if (!identity)
+        return {GameCameraStatus::Invalid, {}};
 
+    return {GameCameraStatus::Ready, identity->id};
+}
+
+GameCameraStatus Camera::updateFromScene(Scene &scene)
+{
+    const auto choice = findGameCamera(scene);
+    if (!choice.camera)
+        return choice.status;
+
+    const auto selected = scene.findEntity(*choice.camera);
+    const auto *transform = selected ? selected->try_get<TransformComponent>() : nullptr;
+    const auto *component = selected ? selected->try_get<CameraComponent>() : nullptr;
     if (!transform || !component)
         return GameCameraStatus::Invalid;
 
@@ -100,18 +109,21 @@ GameCameraStatus Camera::updateFromScene(Scene &scene)
     };
 
     const glm::vec3 worldPosition{transform->cachedModelMatrix[3]};
-    const float lengthSquared = glm::dot(component->front, component->front);
+    const glm::vec3 direction = -glm::vec3(transform->cachedModelMatrix[2]);
+    const float lengthSquared = glm::dot(direction, direction);
 
-    if (!finite(worldPosition) || !finite(component->front) || !std::isfinite(lengthSquared) || lengthSquared <= 1.0e-12f ||
+    if (!finite(worldPosition) || !finite(direction) || !std::isfinite(lengthSquared) || lengthSquared <= 1.0e-12f ||
         !std::isfinite(component->fov) || component->fov < 1.0f || component->fov > 179.0f)
     {
         return GameCameraStatus::Invalid;
     }
 
     position = worldPosition;
-    front = component->front / std::sqrt(lengthSquared);
+    front = direction / std::sqrt(lengthSquared);
     fov = component->fov;
-    up = glm::vec3(0.0f, 1.0f, 0.0f);
+    const glm::vec3 cameraUp{transform->cachedModelMatrix[1]};
+    const float upLength = glm::length(cameraUp);
+    up = finite(cameraUp) && upLength > 1.0e-6f ? cameraUp / upLength : glm::vec3(0.0f, 1.0f, 0.0f);
     yaw = glm::degrees(std::atan2(front.z, front.x));
     pitch = glm::degrees(std::asin(glm::clamp(front.y, -1.0f, 1.0f)));
     currentRecoil = glm::vec2(0.0f);
@@ -198,9 +210,11 @@ void Camera::addSpeed(float additionalSpeed)
 glm::mat4 Camera::getViewMatrix() const
 {
     glm::vec3 finalFront = front;
-    const glm::vec3 worldUp = std::abs(front.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-    glm::vec3 right = glm::normalize(glm::cross(front, worldUp));
-    glm::vec3 up = glm::normalize(glm::cross(right, front));
+    glm::vec3 right = glm::cross(front, this->up);
+    if (glm::dot(right, right) < 1.0e-8f)
+        right = glm::cross(front, glm::vec3(0.0f, 0.0f, 1.0f));
+    right = glm::normalize(right);
+    const glm::vec3 up = glm::normalize(glm::cross(right, front));
 
     if (currentRecoil != glm::vec2(0.0f))
     {

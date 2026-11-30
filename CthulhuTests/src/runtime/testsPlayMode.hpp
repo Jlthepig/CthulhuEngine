@@ -26,7 +26,7 @@ inline void validatePlayCameraRendering(Engine &engine, Results &r)
     auto *scene = engine.getActiveScene();
     auto cameraEntity = scene->createEntity("V_GameCamera");
     cameraEntity.set(CS::CameraComponent{
-        glm::vec3(0.0f, 0.0f, -1.0f), true, 65.0f});
+        true, 65.0f});
 
     const auto cameraId = idOf(cameraEntity);
     const auto before = fingerprint(*scene);
@@ -67,7 +67,7 @@ inline void validatePlayCameraRendering(Engine &engine, Results &r)
             auto replacement =
                 engine.getActiveScene()->createEntity("V_ReplacementCamera");
             replacement.set(CS::CameraComponent{
-                glm::vec3(1.0f, 0.0f, 0.0f), true, 75.0f});
+                true, 75.0f});
 
             engine.refreshSceneTransforms();
             engine.render();

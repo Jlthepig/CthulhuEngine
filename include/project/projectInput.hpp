@@ -52,10 +52,21 @@ inline constexpr std::array<std::string_view, inputControlCount> inputControlKey
     "fire", "reload", "interact", "sprint", "crouch"
 };
 
+inline constexpr float minLookSensitivity = 0.001f;
+inline constexpr float maxLookSensitivity = 10.0f;
+struct MouseLookSettings
+{
+    float sensitivity{0.1f};
+    bool invertY{};
+
+    friend constexpr bool operator==(const MouseLookSettings &, const MouseLookSettings &) = default;
+};
+
 struct ProjectInputMap
 {
     std::vector<InputAction> actions;
     std::array<InputActionId, inputControlCount> assignments{};
+    MouseLookSettings look{};
 
     [[nodiscard]] const InputAction *find(InputActionId id) const noexcept;
 

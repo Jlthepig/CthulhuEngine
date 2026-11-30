@@ -158,6 +158,17 @@ static bool parseUInt32(std::string_view value, uint32_t &output)
     return true;
 }
 
+static bool parseFloat(std::string_view value, float &output)
+{
+    value = trim(value);
+    float parsed{};
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+    if (error != std::errc{} || end != value.data() + value.size())
+        return false;
+    output = parsed;
+    return true;
+}
+
 static std::string_view parseInputRecord(ProjectInputMap &input, std::bitset<inputControlCount> &seenSlots, bool &seenVersion, std::string_view key, std::string_view value)
 {
     if (key == "version")
@@ -227,6 +238,23 @@ static std::string_view parseInputRecord(ProjectInputMap &input, std::bitset<inp
             input.assignments[index] = *id;
         }
         seenSlots.set(index);
+        return {};
+    }
+
+    if (key == "look.sensitivity")
+    {
+        float sensitivity{};
+        if (!parseFloat(value, sensitivity))
+            return "Expected a number for input.look.sensitivity.";
+        input.look.sensitivity = sensitivity;
+        return {};
+    }
+
+    if (key == "look.invert_y")
+    {
+        if (value != "true" && value != "false")
+            return "Expected true or false for input.look.invert_y.";
+        input.look.invertY = value == "true";
         return {};
     }
 

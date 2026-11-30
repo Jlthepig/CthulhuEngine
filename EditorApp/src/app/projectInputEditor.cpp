@@ -192,6 +192,19 @@ void ProjectInputEditor::build(Context &ctx, NodeHandle page, NodeHandle overlay
         ctx.style(noBindings[i]).all.text = WarningColor;
     }
 
+    const auto look = ctx.createCollapsibleSection(page, "Mouse Look", false);
+    const auto lookBody = ctx.collapsibleSectionContent(look);
+    (void)mutedLabel(ctx, lookBody, "How the mouse turns the player's view in Play.");
+    const auto sensitivityLine = row(ctx, lookBody);
+    const auto sensitivityLabel = mutedLabel(ctx, sensitivityLine, "Sensitivity");
+    ctx.layoutStyle(sensitivityLabel).preferredSize = Vec2{128.0f, 0.0f};
+    lookSensitivity = ctx.createNumericInput(sensitivityLine, draft.look.sensitivity);
+    ctx.layoutStyle(lookSensitivity).preferredSize = Vec2{120.0f, 0.0f};
+    ctx.setNumericRange(lookSensitivity, minLookSensitivity, maxLookSensitivity);
+    ctx.setNumericStep(lookSensitivity, 0.01);
+    ctx.setTooltip(lookSensitivity, "Degrees turned per mouse count.");
+    lookInvert = ctx.createCheckbox(lookBody, "Invert up/down", draft.look.invertY);
+
     captureBackdrop = ctx.createPanel(overlay);
     ctx.setZLayer(captureBackdrop, 1);
     auto backdropStyle = ctx.style(captureBackdrop);
@@ -268,6 +281,11 @@ void ProjectInputEditor::refresh(Context &ctx)
         renaming = invalidRename = false;
         renameError.clear();
     }
+
+    if (static_cast<float>(ctx.numericValue(lookSensitivity)) != draft.look.sensitivity)
+        ctx.setNumericValue(lookSensitivity, draft.look.sensitivity);
+    if (ctx.isChecked(lookInvert) != draft.look.invertY)
+        ctx.setChecked(lookInvert, draft.look.invertY);
 
     std::vector<std::string> choices{"Unassigned"};
     for (const auto &action : draft.actions)
@@ -545,6 +563,7 @@ void ProjectInputEditor::appendControls(std::vector<Handle> &controls) const
         for (const auto &binding : entry.bindings)
             controls.insert(controls.end(), {binding.replace, binding.remove});
     }
+    controls.insert(controls.end(), {lookSensitivity, lookInvert});
     controls.insert(controls.end(), assignments.begin(), assignments.end());
 }
 
@@ -565,11 +584,13 @@ void ProjectInputEditor::setEditable(Context &ctx, bool canEdit)
     }
     for (auto control : assignments)
         ctx.setEnabled(control, canEdit);
+
+    ctx.setEnabled(lookSensitivity, canEdit);
+    ctx.setEnabled(lookInvert, canEdit);
     ctx.setEnabled(revert, canEdit && dirty(ctx));
 }
 
-void ProjectInputEditor::update(Context &ctx, GLFWwindow *window, EditorDialog &dialog,
-                                Handle activated, Handle entered, bool canEdit)
+void ProjectInputEditor::update(Context &ctx, GLFWwindow *window, EditorDialog &dialog, Handle activated, Handle entered, bool canEdit)
 {
     const auto chosen = [&](Handle control) {
         return ctx.isValid(control) && ctx.isEnabled(control) && ctx.tree().isVisibleBranch(control) &&
@@ -624,6 +645,15 @@ void ProjectInputEditor::update(Context &ctx, GLFWwindow *window, EditorDialog &
         showNotice(ctx, {});
         refresh(ctx);
         return;
+    }
+
+    const float sensitivity = static_cast<float>(ctx.numericValue(lookSensitivity));
+    const bool invert = ctx.isChecked(lookInvert);
+    if (sensitivity != draft.look.sensitivity || invert != draft.look.invertY)
+    {
+        draft.look.sensitivity = sensitivity;
+        draft.look.invertY = invert;
+        showNotice(ctx, {});
     }
 
     if (chosen(addAction) || entered == newName)

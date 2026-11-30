@@ -32,6 +32,7 @@ inline int run(Engine& engine)
 		return 1;
 	}
 	validateProjectInput(engine.getProject()->getRootPath() / ".cthulhu", r);
+	validateMouseLookSettings(engine.getProject()->getRootPath() / ".cthulhu", r);
 	validateAssetManager(engine, r);
 	validateAssetTypes(engine, r);
 	validateAssetRegistry(engine, r);
@@ -85,6 +86,7 @@ inline int run(Engine& engine)
 	validateWorldModes(engine, r);
 	validateInputRouting(engine, r);
 	validateGameplayInput(engine, r);
+	validateMouseLook(engine, r);
 	validatePlayerPlacement(engine, r);
 	validateSceneSnapshot(engine, r);
 	validatePlayStop(engine, r);
