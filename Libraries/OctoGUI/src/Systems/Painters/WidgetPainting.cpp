@@ -11,6 +11,7 @@
 #include "Internal/WidgetMetrics.h"
 #include "Internal/IconAtlas.h"
 #include "Systems/InteractionSystem.h"
+#include "Systems/TextSystem.h"
 
 namespace octogui {
 
@@ -53,7 +54,14 @@ void PaintSystem::paintCheckbox(const Tree &tree, DrawList &drawList,
   const f32 boxY = content.y + (content.h - boxSize) * 0.5f;
   const Rect box{content.x, boxY, boxSize, boxSize};
 
-  const f32 cornerRadius = visualStyle ? visualStyle->cornerRadius : 0.0f;
+  const bool diamond =
+      visualStyle && visualStyle->checkboxShape == CheckboxShape::Diamond;
+  const f32 cornerRadius =
+      diamond ? boxSize * 0.5f
+              : (visualStyle ? visualStyle->cornerRadius : 0.0f);
+  const CornerStyle boxCorners =
+      diamond ? CornerStyle::Chamfer
+              : (visualStyle ? visualStyle->cornerStyle : CornerStyle::Rounded);
   const f32 borderWidth = visualStyle ? visualStyle->borderWidth : 1.0f;
 
   const bool checked = hasFlag(tree.flags(node), NodeFlags::Checked);
@@ -71,17 +79,18 @@ void PaintSystem::paintCheckbox(const Tree &tree, DrawList &drawList,
                                  : currentState.border;
 
   if (!currentState.background.isTransparent()) {
-    drawList.addRoundedRectFilled(box, currentState.background, cornerRadius);
+    drawList.addRoundedRectFilled(box, currentState.background, cornerRadius,
+                                  boxCorners);
   }
 
   if (checked && !indicatorColor.isTransparent()) {
     drawList.addRoundedRectFilled(box, indicatorColor.withAlpha(0.16f),
-                                  cornerRadius);
+                                  cornerRadius, boxCorners);
   }
 
   if (!outlineColor.isTransparent() && borderWidth > 0.0f) {
     drawList.addRoundedRectOutline(box, outlineColor, cornerRadius,
-                                   borderWidth);
+                                   borderWidth, boxCorners);
   }
 
   if (checked) {
@@ -706,6 +715,8 @@ void PaintSystem::paintNodeText(const Tree& tree, DrawList& drawList,
                                 Font& font, NodeHandle node, Rect nodeRect,
                                 Color color,
                                 const InteractionState& interaction) {
+  Font& activeFont =
+      textSystemData ? textSystemData->fontFor(tree, node) : font;
   const TextState* textState =
       tree.textState(node);
 
@@ -749,12 +760,12 @@ void PaintSystem::paintNodeText(const Tree& tree, DrawList& drawList,
   if (content.isEmpty()) {return;}
 
   const FontMetrics metrics =
-      font.metrics();
+      activeFont.metrics();
 
   const Vec2 textSize =
       displayText.empty()
           ? Vec2{0.0f, metrics.lineHeight}
-          : font.measureText(displayText);
+          : activeFont.measureText(displayText);
 
   const f32 textWidth =
       textSize.x;
@@ -863,14 +874,14 @@ void PaintSystem::paintNodeText(const Tree& tree, DrawList& drawList,
 
     f32 selectionX1 =
         inputTextX +
-        font.caretX(
+        activeFont.caretX(
             textState->text,
             selectionStart
         );
 
     f32 selectionX2 =
         inputTextX +
-        font.caretX(
+        activeFont.caretX(
             textState->text,
             selectionEnd
         );
@@ -923,7 +934,7 @@ void PaintSystem::paintNodeText(const Tree& tree, DrawList& drawList,
 
     if (!drawColor.isTransparent()) {
       if (isTextInput) {
-        font.drawTextClipped(
+        activeFont.drawTextClipped(
             drawList,
             displayText,
             Vec2{x, top},
@@ -931,7 +942,7 @@ void PaintSystem::paintNodeText(const Tree& tree, DrawList& drawList,
             content
         );
       } else {
-        font.drawText(
+        activeFont.drawText(
             drawList,
             displayText,
             Vec2{x, top},
@@ -947,7 +958,7 @@ void PaintSystem::paintNodeText(const Tree& tree, DrawList& drawList,
           detail::TextInputCaretVisibleDuration) {
     const f32 caretX =
         inputTextX +
-        font.caretX(
+        activeFont.caretX(
             textState->text,
             inputState->cursor
         );

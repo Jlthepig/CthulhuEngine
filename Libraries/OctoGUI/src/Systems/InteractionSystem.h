@@ -2,7 +2,6 @@
 
 #include <vector>
 
-#include "OctoGui/Font.h"
 #include "OctoGui/Input.h"
 #include "OctoGui/Tree.h"
 
@@ -10,6 +9,7 @@ namespace octogui {
 
 class WidgetSystem;
 class EventSystem;
+class TextSystem;
 
 struct InteractionState {
   NodeHandle hovered{};
@@ -27,7 +27,7 @@ struct InteractionState {
 
 class InteractionSystem {
 public:
-  void update(Tree &tree, NodeHandle root, const InputState &input, WidgetSystem &widgets, EventSystem &events, Font *font);
+  void update(Tree &tree, NodeHandle root, const InputState &input, WidgetSystem &widgets, EventSystem &events, TextSystem &text);
 
     void suspend(Tree& tree, WidgetSystem& widgets, EventSystem& events, Vec2 mousePosition);
 
@@ -78,11 +78,11 @@ private:
 
   void updatePointerTargets(Tree& tree, NodeHandle root, const InputState& input, WidgetSystem& widgets, EventSystem& events);
 
-  void handleLeftPress(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font);
-  void updateActivePointerDrag(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font);
-  void handleLeftRelease(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font);
+  void handleLeftPress(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text);
+  void updateActivePointerDrag(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text);
+  void handleLeftRelease(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text);
 
-  void updateFocusedEditing(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font);
+  void updateFocusedEditing(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text);
 
   void markInteractionChanges(Tree& tree, const InteractionState& previous);
 

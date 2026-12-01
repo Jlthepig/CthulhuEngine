@@ -3,6 +3,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "OctoGui/Rect.h"
 #include "OctoGui/TextureBackend.h"
@@ -33,6 +34,10 @@ public:
   bool loadCustom(std::string_view name,
                   std::string_view path,
                   IconColorMode colorMode);
+  [[nodiscard]]
+  TextureHandle loadTexture(std::string_view path,
+                            TextureWrap wrap = TextureWrap::Clamp);
+  void destroyTexture(TextureHandle handle) noexcept;
 
   void shutdown() noexcept;
 
@@ -54,6 +59,7 @@ private:
   TextureBackend* textureBackend = nullptr;
   TextureHandle textureHandle{};
   std::unordered_map<std::string, CustomIconData> customIcons;
+  std::vector<TextureHandle> ownedTextures;
 };
 
 } // namespace octogui

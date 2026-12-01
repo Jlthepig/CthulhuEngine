@@ -62,7 +62,7 @@ void DrawList::addTexturedRect(Rect rect, Rect uv, TextureHandle texture,
   cmd.thickness = 0.0f;
 }
 
-void DrawList::addRoundedRectFilled(Rect rect, Color color, f32 radius) {
+void DrawList::addRoundedRectFilled(Rect rect, Color color, f32 radius, CornerStyle cornerStyle) {
   if (rect.isEmpty() || color.isTransparent()) {
     return;
   }
@@ -77,10 +77,10 @@ void DrawList::addRoundedRectFilled(Rect rect, Color color, f32 radius) {
   cmd.color = color;
   cmd.radius = clampRadius(rect, radius);
   cmd.thickness = 0.0f;
+  cmd.cornerStyle = cornerStyle;
 }
 
-void DrawList::addRoundedRectOutline(Rect rect, Color color, f32 radius,
-                                     f32 thickness) {
+void DrawList::addRoundedRectOutline(Rect rect, Color color, f32 radius, f32 thickness, CornerStyle cornerStyle) {
   if (rect.isEmpty() || color.isTransparent() || thickness <= 0.0f) {
     return;
   }
@@ -95,6 +95,7 @@ void DrawList::addRoundedRectOutline(Rect rect, Color color, f32 radius,
   cmd.color = color;
   cmd.radius = clampRadius(rect, radius);
   cmd.thickness = thickness;
+  cmd.cornerStyle = cornerStyle;
 }
 
 void DrawList::addGradientRect(Rect rect, const LinearGradient &gradient) {
@@ -107,8 +108,7 @@ void DrawList::addGradientRect(Rect rect, const LinearGradient &gradient) {
   cmd.gradient = gradient;
 }
 
-void DrawList::addGradientRoundedRect(Rect rect, const LinearGradient &gradient,
-                                      f32 radius) {
+void DrawList::addGradientRoundedRect(Rect rect, const LinearGradient &gradient, f32 radius, CornerStyle cornerStyle) {
   if (rect.isEmpty() || !gradient.enabled) {
     return;
   }
@@ -117,10 +117,10 @@ void DrawList::addGradientRoundedRect(Rect rect, const LinearGradient &gradient,
   cmd.rect = rect;
   cmd.radius = radius < 0.0f ? 0.0f : radius;
   cmd.gradient = gradient;
+  cmd.cornerStyle = cornerStyle;
 }
 
-void DrawList::addBoxShadow(Rect rect, Color color, f32 radius, Vec2 offset,
-                            f32 blur, f32 spread) {
+void DrawList::addBoxShadow(Rect rect, Color color, f32 radius, Vec2 offset, f32 blur, f32 spread, CornerStyle cornerStyle) {
   if (rect.isEmpty() || color.isTransparent()) {
     return;
   }
@@ -139,6 +139,7 @@ void DrawList::addBoxShadow(Rect rect, Color color, f32 radius, Vec2 offset,
   cmd.shadowOffset = offset;
   cmd.shadowBlur = blur;
   cmd.shadowSpread = spread;
+  cmd.cornerStyle = cornerStyle;
 }
 
 void DrawList::addLine(Vec2 from, Vec2 to, Color color, f32 thickness) {

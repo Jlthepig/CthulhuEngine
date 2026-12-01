@@ -260,6 +260,90 @@ struct StyleAccentEdgeProperty {
   }
 };
 
+struct StyleCornerStyleProperty {
+  StyleTarget target;
+
+  StyleCornerStyleProperty &operator=(CornerStyle value) noexcept {
+    if (VisualStyle *style = target.style()) {
+      if (style->cornerStyle != value) {
+        style->cornerStyle = value;
+        target.dirty();
+      }
+    }
+    return *this;
+  }
+
+  operator CornerStyle() const noexcept {
+    if (const VisualStyle *style = target.style()) {
+      return style->cornerStyle;
+    }
+    return CornerStyle::Rounded;
+  }
+};
+
+struct StyleCheckboxShapeProperty {
+  StyleTarget target;
+
+  StyleCheckboxShapeProperty &operator=(CheckboxShape value) noexcept {
+    if (VisualStyle *style = target.style()) {
+      if (style->checkboxShape != value) {
+        style->checkboxShape = value;
+        target.dirty();
+      }
+    }
+    return *this;
+  }
+
+  operator CheckboxShape() const noexcept {
+    if (const VisualStyle *style = target.style()) {
+      return style->checkboxShape;
+    }
+    return CheckboxShape::Square;
+  }
+};
+
+struct StyleBevelProperty {
+  StyleTarget target;
+
+  StyleBevelProperty &operator=(const BevelStyle &value) noexcept {
+    if (VisualStyle *style = target.style()) {
+      if (!(style->bevel == value)) {
+        style->bevel = value;
+        target.dirty();
+      }
+    }
+    return *this;
+  }
+
+  operator BevelStyle() const noexcept {
+    if (const VisualStyle *style = target.style()) {
+      return style->bevel;
+    }
+    return BevelStyle{};
+  }
+};
+
+struct StyleSurfaceTextureProperty {
+  StyleTarget target;
+
+  StyleSurfaceTextureProperty &operator=(const SurfaceTextureStyle &value) noexcept {
+    if (VisualStyle *style = target.style()) {
+      if (!(style->surfaceTexture == value)) {
+        style->surfaceTexture = value;
+        target.dirty();
+      }
+    }
+    return *this;
+  }
+
+  operator SurfaceTextureStyle() const noexcept {
+    if (const VisualStyle *style = target.style()) {
+      return style->surfaceTexture;
+    }
+    return SurfaceTextureStyle{};
+  }
+};
+
 struct StyleGradientProperty {
   StyleTarget target;
   StyleState state;
@@ -378,6 +462,10 @@ public:
   detail::StyleShadowProperty shadow;
   detail::StyleFocusRingProperty focusRing;
   detail::StyleAccentEdgeProperty accentEdge;
+  detail::StyleCornerStyleProperty cornerStyle;
+  detail::StyleCheckboxShapeProperty checkboxShape;
+  detail::StyleBevelProperty bevel;
+  detail::StyleSurfaceTextureProperty surfaceTexture;
 
   detail::StyleStateProxy normal;
   detail::StyleStateProxy hovered;
@@ -391,7 +479,8 @@ public:
       : cornerRadius{target, &VisualStyle::cornerRadius},
         borderWidth{target, &VisualStyle::borderWidth},
         pressedOffsetY{target, &VisualStyle::pressedOffsetY}, shadow{target},
-        focusRing{target}, accentEdge{target},
+        focusRing{target}, accentEdge{target}, cornerStyle{target}, 
+        checkboxShape{target}, bevel{target}, surfaceTexture{target},
         normal{target, StyleState::Normal}, hovered{target, StyleState::Hovered},
         active{target, StyleState::Active},
         disabled{target, StyleState::Disabled},

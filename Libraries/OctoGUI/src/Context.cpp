@@ -232,7 +232,8 @@ void Context::layout() {
       impl->interaction.setFocused(impl->tree, impl->widgets, impl->events, restore);
     }
 
-    impl->interaction.update(impl->tree, impl->root, impl->input, impl->widgets, impl->events, font);
+    impl->interaction.update(impl->tree, impl->root, impl->input, impl->widgets,
+                             impl->events, impl->text);
   }
 
   if (impl->tree.isLayoutDirty(impl->root) || impl->tree.hasDirtyLayoutChildren(impl->root)) {
@@ -265,10 +266,8 @@ void Context::paint() {
 
   Font *font = impl->text.font().isLoaded() ? &impl->text.font() : nullptr;
 
-  Font &secondaryFont = impl->text.font(FontSlot::Secondary);
-
-  impl->paint.paint(impl->tree, impl->root, impl->interaction.state(), font,
-                    secondaryFont.isLoaded() ? &secondaryFont : nullptr, impl->icons);
+  impl->paint.paint(impl->tree, impl->root, impl->interaction.state(),
+                    impl->text, impl->icons);
   if (impl->menus.ownsInput()) {
     impl->menus.paint(impl->tree, impl->root, font, impl->styles.theme(), impl->paint.drawList());
   } else {
@@ -929,7 +928,7 @@ bool Context::loadFont(FontSlot slot, std::string_view path, u32 pixelSize) {
 
   if (loaded && impl->tree.isValid(impl->root)) {
     impl->tree.markLayoutDirty(impl->root);
-    impl->tree.markPaintDirty(impl->root);
+    impl->tree.markStyleDirtySubtree(impl->root);
   }
 
   return loaded;
@@ -963,6 +962,14 @@ bool Context::loadIcon(
       name);
 
   return true;
+}
+
+TextureHandle Context::loadTexture(std::string_view path, TextureWrap wrap) {
+  return impl->icons.loadTexture(path, wrap);
+}
+
+void Context::destroyTexture(TextureHandle handle) noexcept {
+  impl->icons.destroyTexture(handle);
 }
 
 Font &Context::font() noexcept { return impl->text.font(); }

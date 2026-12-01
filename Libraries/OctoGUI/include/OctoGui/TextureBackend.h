@@ -19,7 +19,7 @@ public:
                                    u32 height, const void *pixels,
                                    u32 rowStrideBytes,
                                    TextureFormat format) = 0;
-
+  virtual void setTextureWrap(TextureHandle, TextureWrap) {}
   virtual void destroyTexture(TextureHandle handle) = 0;
 };
 } // namespace octogui

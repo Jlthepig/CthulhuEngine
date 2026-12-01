@@ -6,10 +6,12 @@
 #include "OctoGui/Font.h"
 #include "OctoGui/Tree.h"
 #include "OctoGui/Types.h"
+
 namespace octogui {
 
 struct InteractionState;
 class IconAtlas;
+class TextSystem;
 class PaintSystem {
 public:
   [[nodiscard]]
@@ -21,7 +23,7 @@ public:
   void beginFrame() noexcept;
 
   void paint(Tree &tree, NodeHandle root, const InteractionState &interaction,
-             Font *font, Font *secondaryFont, const IconAtlas& icons);
+             TextSystem &text, const IconAtlas &icons);
 
 private:
   struct PaintCacheEntry {
@@ -38,7 +40,7 @@ private:
   std::vector<ComboBoxOverlay> comboBoxOverlays;
 
   DrawList drawListData;
-  Font *secondaryFontData = nullptr;
+  TextSystem *textSystemData = nullptr;
 
   [[nodiscard]]
   DrawList &paintCacheFor(NodeHandle handle);

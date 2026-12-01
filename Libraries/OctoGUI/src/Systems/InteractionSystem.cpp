@@ -102,7 +102,7 @@ void InteractionSystem::markInteractionChanges(Tree& tree, const InteractionStat
   markStateChangeDirty(tree, previous.splitterActive, interaction.splitterActive);
 }
 
-void InteractionSystem::update(Tree& tree, NodeHandle root, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font) {
+void InteractionSystem::update(Tree& tree, NodeHandle root, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text) {
   const InteractionState previous = interaction;
 
   resetTransientState();
@@ -125,16 +125,16 @@ void InteractionSystem::update(Tree& tree, NodeHandle root, const InputState& in
 
   updatePointerTargets(tree, root, input, widgets, events);
 
-  handleLeftPress(tree, input, widgets, events, font);
-  updateActivePointerDrag(tree, input, widgets, events, font);
-  handleLeftRelease(tree, input, widgets, events, font);
+  handleLeftPress(tree, input, widgets, events, text);
+  updateActivePointerDrag(tree, input, widgets, events, text);
+  handleLeftRelease(tree, input, widgets, events, text);
 
   if (tree.isValid(interaction.active) &&
       !input.mouse.isDown(MouseButton::Left)) {
     interaction.active = NodeHandle{};
   }
 
-  updateFocusedEditing(tree, input, widgets, events, font);
+  updateFocusedEditing(tree, input, widgets, events, text);
 
   markInteractionChanges(tree, previous);
 }

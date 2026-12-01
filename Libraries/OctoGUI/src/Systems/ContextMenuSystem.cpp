@@ -536,7 +536,7 @@ void ContextMenuSystem::paint(const Tree& tree, NodeHandle currentRoot, Font* fo
 
         if (index == active && item.enabled)
             list.addRoundedRectFilled(
-                row, theme.surfaceHovered, theme.smallRadius);
+                row, theme.accent.withAlpha(0.18f), theme.smallRadius);
 
         const f32 left = row.x + 24.0f;
         const f32 right = row.maxX() - (item.submenu ? 28.0f : 8.0f);
@@ -572,7 +572,7 @@ void ContextMenuSystem::paint(const Tree& tree, NodeHandle currentRoot, Font* fo
             const f32 x = row.x + 7.0f;
             const f32 y = row.y + row.h * 0.5f;
             const Color color =
-                item.enabled ? theme.text : theme.textDisabled;
+                item.enabled ? theme.accent : theme.textDisabled;
 
             list.addLine({x, y}, {x + 3.0f, y + 3.0f}, color, 1.5f);
             list.addLine(

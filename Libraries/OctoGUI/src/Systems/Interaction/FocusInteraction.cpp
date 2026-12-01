@@ -1,5 +1,6 @@
 #include "Systems/InteractionSystem.h"
 #include "Systems/EventSystem.h"
+#include "Systems/TextSystem.h"
 #include "Systems/WidgetSystem.h"
 
 #include "Systems/Interaction/InteractionInternal.h"
@@ -8,7 +9,7 @@
 
 namespace octogui {
 
-void InteractionSystem::updateFocusedEditing(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font) {
+void InteractionSystem::updateFocusedEditing(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text) {
   if (!tree.isValid(interaction.focused) ||
       !interaction_detail::isTextEditingType(tree.type(interaction.focused))) {
     return;
@@ -19,7 +20,8 @@ void InteractionSystem::updateFocusedEditing(Tree& tree, const InputState& input
       interaction.focused,
       input.deltaTime);
 
-  if (!font || !font->isLoaded()) {
+  Font& activeFont = text.fontFor(tree, interaction.focused);
+  if (!activeFont.isLoaded()) {
     return;
   }
 
@@ -33,7 +35,7 @@ void InteractionSystem::updateFocusedEditing(Tree& tree, const InputState& input
     if (focusedType == NodeType::NumericInput) {
       widgets.handleNumericInputEvent(
           tree,
-          *font,
+          activeFont,
           events,
           interaction.focused,
           event,
@@ -44,7 +46,7 @@ void InteractionSystem::updateFocusedEditing(Tree& tree, const InputState& input
 
     widgets.handleTextInputEvent(
         tree,
-        *font,
+        activeFont,
         interaction.focused,
         event,
         input.clipboard);

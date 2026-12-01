@@ -6,6 +6,7 @@
 #include "OctoGui/Gradient.h"
 #include "OctoGui/Types.h"
 #include "OctoGui/Vec2.h"
+#include "OctoGui/DrawList.h"
 
 namespace octogui {
 enum class StyleState : u8 {
@@ -59,6 +60,24 @@ struct AccentEdgeStyle {
   friend constexpr bool operator==(const AccentEdgeStyle &,
                                    const AccentEdgeStyle &) noexcept = default;
 };
+
+struct BevelStyle {
+  Color topEdge = Color::transparent();
+  Color bottomEdge = Color::transparent();
+  Color innerBorder = Color::transparent();
+
+  friend constexpr bool operator==(const BevelStyle &,
+                                   const BevelStyle &) noexcept = default;
+};
+
+struct SurfaceTextureStyle {
+  TextureHandle texture{};
+  Vec2 tileSize{};
+  Color tint = Color::white();
+
+  friend constexpr bool operator==(const SurfaceTextureStyle &,
+                                   const SurfaceTextureStyle &) noexcept = default;
+};
 struct VisualStyle {
   f32 cornerRadius = 0.0f;
   f32 borderWidth = 0.0f;
@@ -67,6 +86,10 @@ struct VisualStyle {
   FocusRingStyle focusRing{};
   ShadowStyle shadow{};
   AccentEdgeStyle accentEdge{};
+  CornerStyle cornerStyle = CornerStyle::Rounded;
+  CheckboxShape checkboxShape = CheckboxShape::Square;
+  BevelStyle bevel{};
+  SurfaceTextureStyle surfaceTexture{};
 
   std::array<StateStyle, StyleStateCount> states{};
 

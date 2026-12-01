@@ -30,6 +30,7 @@ namespace octogui
 
             void updateTexture(TextureHandle handle, u32 width, u32 height, const void* pixels, TextureFormat format) override;
             void updateTextureRegion(TextureHandle, u32 x, u32 y, u32 width, u32 height, const void* pixels, u32 rowStrideBytes, TextureFormat format) override;
+            void setTextureWrap(TextureHandle handle, TextureWrap wrap) override;
 
             void destroyTexture(TextureHandle handle) override;
 
@@ -61,13 +62,13 @@ namespace octogui
             void appendRectFilled(Rect rect, Color color);
             void appendRectOutline(Rect rect, Color color, f32 thickness);
 
-            void appendRoundedRectFilled(Rect rect, Color color, f32 radius);
-            void appendRoundedRectOutline(Rect rect, Color color, f32 radius, f32 thickness);
+            void appendRoundedRectFilled(Rect rect, Color color, f32 radius, CornerStyle cornerStyle);
+            void appendRoundedRectOutline(Rect rect, Color color, f32 radius, f32 thickness, CornerStyle cornerStyle);
 
             void appendGradientRectFilled(Rect rect, const LinearGradient& gradient);
-            void appendGradientRoundedRectFilled(Rect rect, const LinearGradient& gradient, f32 radius);
+            void appendGradientRoundedRectFilled(Rect rect, const LinearGradient& gradient, f32 radius, CornerStyle cornerStyle);
 
-            void appendSoftShadow(Rect rect, Color color, f32 radius, Vec2 offset, f32 blur, f32 spread);
+            void appendSoftShadow(Rect rect, Color color, f32 radius, Vec2 offset, f32 blur, f32 spread, CornerStyle cornerStyle);
 
             void appendLine(Vec2 start, Vec2 end, Color color, f32 thickness);
 

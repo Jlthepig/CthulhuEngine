@@ -436,6 +436,17 @@ namespace octogui
             glBindTexture(GL_TEXTURE_2D, 0);
         }
 
+        void OpenGLBackend::setTextureWrap(TextureHandle handle, TextureWrap wrap) {
+            if (!isValidTexture(handle)) {return;}
+            const TextureSlot& slot = textureSlots[handle.index];
+            if (slot.id == 0) {return;}
+            const GLint glWrap = wrap == TextureWrap::Repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(slot.id));
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, glWrap);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, glWrap);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+
         void OpenGLBackend::destroyTexture(TextureHandle handle) {
             if (!isValidTexture(handle)) {return;}
 
@@ -577,15 +588,18 @@ namespace octogui
             if (command.rect.isEmpty() || command.color.isTransparent()) {return;}
             
             if (command.thickness <= 0.0f) {
-                appendRoundedRectFilled(command.rect, command.color, command.radius);
+                appendRoundedRectFilled(command.rect, command.color, command.radius,
+                                        command.cornerStyle);
             } else {
-                appendRoundedRectOutline(command.rect, command.color, command.radius, command.thickness);
+                appendRoundedRectOutline(command.rect, command.color, command.radius,
+                                          command.thickness, command.cornerStyle);
             }
         }
 
         void OpenGLBackend::drawGradientRect(const DrawCommand& command) {
             if (command.radius > 0.0f) {
-                appendGradientRoundedRectFilled(command.rect, command.gradient, command.radius);
+                appendGradientRoundedRectFilled(command.rect, command.gradient,
+                                                command.radius, command.cornerStyle);
                 return;
             }
 
@@ -594,7 +608,8 @@ namespace octogui
 
         void OpenGLBackend::drawShadow(const DrawCommand& command) {
             appendSoftShadow(command.rect, command.color, command.radius, 
-                command.shadowOffset, command.shadowBlur, command.shadowSpread);
+                command.shadowOffset, command.shadowBlur, command.shadowSpread,
+                command.cornerStyle);
         }
 
         void OpenGLBackend::drawTexturedRect(const DrawCommand& command) {
@@ -696,7 +711,8 @@ namespace octogui
             appendSolidQuad(outerBottomLeft, outerTopLeft, innerTopLeft, innerBottomLeft, color);
         }
 
-        void OpenGLBackend::appendRoundedRectFilled (Rect rect, Color color, f32 radius) {
+        void OpenGLBackend::appendRoundedRectFilled (Rect rect, Color color, f32 radius,
+                                                     CornerStyle cornerStyle) {
             if (rect.isEmpty() || color.isTransparent()) {return;}
 
             radius = clampRadius(rect, radius);
@@ -707,7 +723,9 @@ namespace octogui
             }
 
             Vec2 points[maxRoundedPoints];
-            const usize count = buildRoundedRectPerimeter(rect, radius, points, static_cast<usize>(maxRoundedPoints));
+            const int segs = cornerStyle == CornerStyle::Chamfer ? 1 : roundedSegmentsPerCorner;
+            const usize count = buildRoundedRectPerimeter(
+                rect, radius, points, static_cast<usize>(maxRoundedPoints), segs);
 
             if (count < 3) { return;}
 
@@ -722,7 +740,9 @@ namespace octogui
             }
         }
 
-        void OpenGLBackend::appendRoundedRectOutline(Rect rect, Color color, f32 radius, f32 thickness) {
+        void OpenGLBackend::appendRoundedRectOutline(Rect rect, Color color, f32 radius,
+                                                     f32 thickness,
+                                                     CornerStyle cornerStyle) {
             if (rect.isEmpty() || color.isTransparent() || thickness <= 0.0f) {return;}
 
             radius = clampRadius(rect, radius);
@@ -735,7 +755,7 @@ namespace octogui
             const Rect inner{rect.x + thickness, rect.y + thickness, rect.w - thickness * 2.0f, rect.h - thickness * 2.0f};
 
             if (inner.w <= 0.0f || inner.h <= 0.0f) {
-                appendRoundedRectFilled(rect, color, radius);
+                appendRoundedRectFilled(rect, color, radius, cornerStyle);
                 return;
             }
 
@@ -744,8 +764,11 @@ namespace octogui
             Vec2 outerPoints[maxRoundedPoints];
             Vec2 innerPoints[maxRoundedPoints];
 
-            const usize outerCount = buildRoundedRectPerimeter(rect, radius, outerPoints, static_cast<usize>(maxRoundedPoints));
-            const usize innerCount = buildRoundedRectPerimeter(inner, innerRadius, innerPoints, static_cast<usize>(maxRoundedPoints));
+            const int segs = cornerStyle == CornerStyle::Chamfer ? 1 : roundedSegmentsPerCorner;
+            const usize outerCount = buildRoundedRectPerimeter(
+                rect, radius, outerPoints, static_cast<usize>(maxRoundedPoints), segs);
+            const usize innerCount = buildRoundedRectPerimeter(
+                inner, innerRadius, innerPoints, static_cast<usize>(maxRoundedPoints), segs);
 
             const usize count = outerCount < innerCount ? outerCount : innerCount;
 
@@ -788,13 +811,17 @@ namespace octogui
             appendVertex(bottomLeft, c3);
         }
 
-        void OpenGLBackend::appendGradientRoundedRectFilled(Rect rect, const LinearGradient& gradient, f32 radius) {
+        void OpenGLBackend::appendGradientRoundedRectFilled(
+            Rect rect, const LinearGradient& gradient, f32 radius,
+            CornerStyle cornerStyle) {
             if (rect.isEmpty()) {return;}
 
             radius = clampRadius(rect, radius);
 
+            const int segs = cornerStyle == CornerStyle::Chamfer ? 1 : roundedSegmentsPerCorner;
             Vec2 points[maxRoundedPoints];
-            const usize count = buildRoundedRectPerimeter(rect, radius, points, static_cast<usize>(maxRoundedPoints));
+            const usize count = buildRoundedRectPerimeter(
+                rect, radius, points, static_cast<usize>(maxRoundedPoints), segs);
 
             if (count < 3) {return;}
 
@@ -816,7 +843,9 @@ namespace octogui
             }
         }
 
-        void OpenGLBackend::appendSoftShadow(Rect rect, Color color, f32 radius, Vec2 offset, f32 blur, f32 spread) {
+        void OpenGLBackend::appendSoftShadow(Rect rect, Color color, f32 radius,
+                                            Vec2 offset, f32 blur, f32 spread,
+                                            CornerStyle cornerStyle) {
             if (rect.isEmpty() || color.isTransparent()) {return;}
 
             if (blur < 0.0f) {blur = 0.0f;}
@@ -827,7 +856,8 @@ namespace octogui
             const f32 baseRadius = radius + spread > 0.0f ? radius + spread : 0.0f;
 
             if (blur <= 0.0f) {
-                appendRoundedRectFilled(base, color, clampRadius(base, baseRadius));
+                appendRoundedRectFilled(base, color, clampRadius(base, baseRadius),
+                                        cornerStyle);
                 return;
             }
 
@@ -845,6 +875,7 @@ namespace octogui
             int segments = static_cast<int>(std::ceil((baseRadius + blur) / 3.0f));
             if (segments < shadowMinSegmentsPerCorner) {segments = shadowMinSegmentsPerCorner;}
             if (segments > shadowMaxSegmentsPerCorner) {segments = shadowMaxSegmentsPerCorner;}
+            if (cornerStyle == CornerStyle::Chamfer) {segments = 1;}
 
             Vec2 rings[shadowRingCount + 1][maxShadowPoints];
             f32 alphas[shadowRingCount + 1];

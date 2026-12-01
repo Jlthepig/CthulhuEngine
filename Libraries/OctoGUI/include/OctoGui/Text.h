@@ -8,9 +8,9 @@ namespace octogui {
 
 enum class TextAlign : u8 { Start, Center, End };
 
-enum class FontSlot : u8 { Default, Secondary };
+enum class FontSlot : u8 { Default, Secondary, Monospace};
 
-inline constexpr usize FontSlotCount = 2;
+inline constexpr usize FontSlotCount = 3;
 
 struct TextState {
   std::string text;

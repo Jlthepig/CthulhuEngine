@@ -33,13 +33,6 @@ namespace {
 
 inline constexpr u32 DefaultIconAtlasColumns = 8;
 inline constexpr u32 DefaultIconAtlasRows = 7;
-inline constexpr u32 DefaultIconSize = 24;
-
-inline constexpr u32 DefaultIconAtlasWidth =
-    DefaultIconAtlasColumns * DefaultIconSize;
-
-inline constexpr u32 DefaultIconAtlasHeight =
-    DefaultIconAtlasRows * DefaultIconSize;
 
 inline constexpr std::array<std::string_view, 53> DefaultIconNames{
     "folder",
@@ -129,7 +122,14 @@ void IconAtlas::shutdown() noexcept {
     }
   }
 
+  for (const TextureHandle handle : ownedTextures) {
+      if (handle.isValid()) {
+        textureBackend->destroyTexture(handle);
+      }
+  }
+  
   customIcons.clear();
+  ownedTextures.clear();
   textureHandle = {};
 }
 
@@ -175,17 +175,20 @@ bool IconAtlas::loadDefault(std::string_view path) {
   }
 
   const bool validSize =
-      width == static_cast<int>(DefaultIconAtlasWidth) &&
-      height == static_cast<int>(DefaultIconAtlasHeight);
+      width > 0 && height > 0 &&
+      (static_cast<u32>(width) % DefaultIconAtlasColumns) == 0 &&
+      (static_cast<u32>(height) % DefaultIconAtlasRows) == 0 &&
+      (static_cast<u32>(width) / DefaultIconAtlasColumns) ==
+          (static_cast<u32>(height) / DefaultIconAtlasRows);
 
   if (!validSize) {
     stbi_image_free(pixels);
     return false;
   }
 
-  std::vector<u8> alpha(
-      static_cast<usize>(DefaultIconAtlasWidth) *
-      static_cast<usize>(DefaultIconAtlasHeight));
+  const u32 atlasW = static_cast<u32>(width);
+  const u32 atlasH = static_cast<u32>(height);
+  std::vector<u8> alpha(static_cast<usize>(atlasW) * static_cast<usize>(atlasH));
 
   for (usize i = 0; i < alpha.size(); ++i) {
     alpha[i] =
@@ -196,26 +199,13 @@ bool IconAtlas::loadDefault(std::string_view path) {
   stbi_image_free(pixels);
 
   if (textureHandle.isValid()) {
-    textureBackend->updateTextureRegion(
-        textureHandle,
-        0,
-        0,
-        DefaultIconAtlasWidth,
-        DefaultIconAtlasHeight,
-        alpha.data(),
-        DefaultIconAtlasWidth,
-        TextureFormat::R8);
-
+    textureBackend->updateTexture(textureHandle, atlasW, atlasH, alpha.data(),
+                                  TextureFormat::R8);
     return true;
   }
 
-  textureHandle =
-      textureBackend->createTexture(
-          DefaultIconAtlasWidth,
-          DefaultIconAtlasHeight,
-          alpha.data(),
-          TextureFormat::R8);
-
+  textureHandle = textureBackend->createTexture(atlasW, atlasH, alpha.data(),
+                                                TextureFormat::R8);
   return textureHandle.isValid();
 }
 
@@ -361,6 +351,53 @@ bool IconAtlas::lookup(
   }
 
   return false;
+}
+
+TextureHandle IconAtlas::loadTexture(std::string_view path, TextureWrap wrap) {
+  if (!textureBackend || path.empty()) {
+    return {};
+  }
+
+  const std::string filePath{path.data(), path.size()};
+  int width = 0;
+  int height = 0;
+  int channels = 0;
+  stbi_uc* pixels = stbi_load(filePath.c_str(), &width, &height, &channels, STBI_rgb_alpha);
+  if (!pixels || width <= 0 || height <= 0) {
+    if (pixels) {
+      stbi_image_free(pixels);
+    }
+    return {};
+  }
+
+  const TextureHandle handle = textureBackend->createTexture(
+      static_cast<u32>(width), static_cast<u32>(height), pixels, TextureFormat::RGBA8);
+  stbi_image_free(pixels);
+
+  if (!handle.isValid()) {
+    return {};
+  }
+
+  textureBackend->setTextureWrap(handle, wrap);
+  ownedTextures.push_back(handle);
+  return handle;
+}
+
+void IconAtlas::destroyTexture(TextureHandle handle) noexcept {
+  if (!handle.isValid()) {
+    return;
+  }
+
+  for (usize i = 0; i < ownedTextures.size(); ++i) {
+    if (ownedTextures[i] == handle) {
+      if (textureBackend) {
+        textureBackend->destroyTexture(handle);
+      }
+      ownedTextures[i] = ownedTextures.back();
+      ownedTextures.pop_back();
+      return;
+    }
+  }
 }
 
 }

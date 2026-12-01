@@ -1,5 +1,6 @@
 #include "Systems/InteractionSystem.h"
 #include "Systems/EventSystem.h"
+#include "Systems/TextSystem.h"
 #include "Systems/WidgetSystem.h"
 
 #include "Internal/LayoutGeometry.h"
@@ -212,7 +213,7 @@ void InteractionSystem::updatePointerTargets(Tree& tree, NodeHandle root, const 
   }
 }
 
-void InteractionSystem::handleLeftPress(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font) {
+void InteractionSystem::handleLeftPress(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text) {
   if (!input.mouse.pressed(MouseButton::Left)) {
     return;
   }
@@ -265,13 +266,16 @@ void InteractionSystem::handleLeftPress(Tree& tree, const InputState& input, Wid
         input.mouse.position);
   }
 
-  if (interaction_detail::isTextEditingType(activeType) && font && font->isLoaded()) {
-    widgets.beginTextInputSelection(
-        tree,
-        *font,
-        interaction.active,
-        input.mouse.position,
-        wasFocused && input.modifiers.shift);
+  if (interaction_detail::isTextEditingType(activeType)) {
+    Font& activeFont = text.fontFor(tree, interaction.active);
+    if (activeFont.isLoaded()) {
+      widgets.beginTextInputSelection(
+          tree,
+          activeFont,
+          interaction.active,
+          input.mouse.position,
+          wasFocused && input.modifiers.shift);
+    }
   }
 
   if (activeType == NodeType::NumericInput) {
@@ -282,7 +286,7 @@ void InteractionSystem::handleLeftPress(Tree& tree, const InputState& input, Wid
   }
 }
 
-void InteractionSystem::updateActivePointerDrag(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font) {
+void InteractionSystem::updateActivePointerDrag(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text) {
   if (!input.mouse.isDown(MouseButton::Left)) {
     return;
   }
@@ -342,30 +346,35 @@ void InteractionSystem::updateActivePointerDrag(Tree& tree, const InputState& in
             interaction.active,
             input.mouse.position);
 
-    if (!consumed && font && font->isLoaded()) {
-      widgets.updateTextInputSelection(
-          tree,
-          *font,
-          interaction.active,
-          input.mouse.position,
-          input.deltaTime);
+    if (!consumed) {
+      Font& activeFont = text.fontFor(tree, interaction.active);
+      if (activeFont.isLoaded()) {
+        widgets.updateTextInputSelection(
+            tree,
+            activeFont,
+            interaction.active,
+            input.mouse.position,
+            input.deltaTime);
+      }
     }
 
     return;
   }
 
-  if (activeType == NodeType::TextInput &&
-      font && font->isLoaded()) {
-    widgets.updateTextInputSelection(
-        tree,
-        *font,
-        interaction.active,
-        input.mouse.position,
-        input.deltaTime);
+  if (activeType == NodeType::TextInput) {
+    Font& activeFont = text.fontFor(tree, interaction.active);
+    if (activeFont.isLoaded()) {
+      widgets.updateTextInputSelection(
+          tree,
+          activeFont,
+          interaction.active,
+          input.mouse.position,
+          input.deltaTime);
+    }
   }
 }
 
-void InteractionSystem::handleLeftRelease(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, Font* font) {
+void InteractionSystem::handleLeftRelease(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text) {
   if (!input.mouse.released(MouseButton::Left)) {
     return;
   }
@@ -435,10 +444,11 @@ void InteractionSystem::handleLeftRelease(Tree& tree, const InputState& input, W
           tree,
           interaction.active);
     } else if (activeType == NodeType::TextInput) {
-      if (font && font->isLoaded()) {
+      Font& activeFont = text.fontFor(tree, interaction.active);
+      if (activeFont.isLoaded()) {
         widgets.updateTextInputSelection(
             tree,
-            *font,
+            activeFont,
             interaction.active,
             input.mouse.position,
             input.deltaTime);

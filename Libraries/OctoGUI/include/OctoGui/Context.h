@@ -372,6 +372,10 @@ public:
   bool loadIcon(std::string_view name,
                 std::string_view path,
                 IconColorMode colorMode = IconColorMode::Tintable);
+  [[nodiscard]]
+  TextureHandle loadTexture(std::string_view path,
+                            TextureWrap wrap = TextureWrap::Clamp);
+  void destroyTexture(TextureHandle handle) noexcept;
 
   [[nodiscard]]
   Font &font() noexcept;

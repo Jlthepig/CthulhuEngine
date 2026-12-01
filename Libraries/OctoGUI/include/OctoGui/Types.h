@@ -25,6 +25,21 @@ enum class IconColorMode : u8 {
   Original
 };
 
+enum class CornerStyle : u8 {
+  Rounded,
+  Chamfer
+};
+
+enum class CheckboxShape : u8 {
+  Square,
+  Diamond
+};
+
+enum class TextureWrap {
+  Clamp,
+  Repeat
+};
+
 // Constants
 
 inline constexpr u32 InvalidIndex = std::numeric_limits<u32>::max();

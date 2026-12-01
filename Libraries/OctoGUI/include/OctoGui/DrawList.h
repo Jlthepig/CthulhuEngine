@@ -40,6 +40,7 @@ struct DrawCommand {
 
   f32 radius = 0.0f;
   f32 thickness = 0.0f;
+  CornerStyle cornerStyle = CornerStyle::Rounded;
 
   Vec2 shadowOffset{};
   f32 shadowBlur = 0.0f;
@@ -93,16 +94,14 @@ public:
   void addTexturedRect(Rect rect, Rect uv, TextureHandle texture,
                        Color color = Color::white());
 
-  void addRoundedRectFilled(Rect rect, Color color, f32 radius);
+  void addRoundedRectFilled(Rect rect, Color color, f32 radius, CornerStyle cornerStyle = CornerStyle::Rounded);
 
-  void addRoundedRectOutline(Rect rect, Color color, f32 radius, f32 thickness);
+  void addRoundedRectOutline(Rect rect, Color color, f32 radius, f32 thickness, CornerStyle cornerStyle = CornerStyle::Rounded);
 
   void addGradientRect(Rect rect, const LinearGradient &gradient);
-  void addGradientRoundedRect(Rect rect, const LinearGradient &gradient,
-                              f32 radius);
+  void addGradientRoundedRect(Rect rect, const LinearGradient &gradient, f32 radius, CornerStyle cornerStyle = CornerStyle::Rounded);
 
-  void addBoxShadow(Rect rect, Color color, f32 radius, Vec2 offset, f32 blur,
-                    f32 spread = 0.0f);
+  void addBoxShadow(Rect rect, Color color, f32 radius, Vec2 offset, f32 blur, f32 spread = 0.0f, CornerStyle cornerStyle = CornerStyle::Rounded);
 
   void addLine(Vec2 from, Vec2 to, Color color, f32 thickness);
 

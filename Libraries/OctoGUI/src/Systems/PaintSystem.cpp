@@ -5,6 +5,7 @@
 #include "Internal/WidgetMetrics.h"
 #include "Internal/ZOrder.h"
 #include "Systems/InteractionSystem.h"
+#include "Systems/TextSystem.h"
 namespace octogui {
 namespace {
 
@@ -118,13 +119,14 @@ const DrawList &PaintSystem::drawList() const noexcept { return drawListData; }
 void PaintSystem::beginFrame() noexcept { drawListData.clear(); }
 
 void PaintSystem::paint(Tree &tree, NodeHandle root,
-                        const InteractionState &interaction, Font *font,
-                        Font *secondaryFont, const IconAtlas& icons) {
+                        const InteractionState &interaction, TextSystem &text,
+                        const IconAtlas &icons) {
   if (!tree.isValid(root)) {
     return;
   }
 
-  secondaryFontData = secondaryFont;
+  textSystemData = &text;
+  Font *defaultFont = text.font().isLoaded() ? &text.font() : nullptr;
 
   zOrderScratch.clear();
 
@@ -134,9 +136,10 @@ void PaintSystem::paint(Tree &tree, NodeHandle root,
 
   pruneComboBoxOverlays(tree);
 
-  paintNode(tree, drawListData, root, interaction, font, icons, Vec2::zero());
+  paintNode(tree, drawListData, root, interaction, defaultFont, icons,
+            Vec2::zero());
 
-  paintComboBoxOverlays(tree, root, interaction, font);
+  paintComboBoxOverlays(tree, root, interaction, defaultFont);
 }
 
 DrawList &PaintSystem::paintCacheFor(NodeHandle handle) {
@@ -180,9 +183,11 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
 
   const Rect rect = tree.rect(node);
   Font *nodeFont = font;
-
-  if (secondaryFontData && tree.fontSlot(node) == FontSlot::Secondary) {
-    nodeFont = secondaryFontData;
+  if (textSystemData) {
+    Font &slotFont = textSystemData->fontFor(tree, node);
+    if (slotFont.isLoaded()) {
+      nodeFont = &slotFont;
+    }
   }
 
   if (tree.type(node) == NodeType::Checkbox) {
@@ -202,7 +207,7 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
   }
 
   if (tree.type(node) == NodeType::ProgressBar) {
-    paintProgressBar(tree, cache, node, font, rect);
+    paintProgressBar(tree, cache, node, nodeFont, rect);
 
     tree.clearPaintDirty(node);
     tree.clearStyleDirty(node);
@@ -268,36 +273,72 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
 
     textColor = currentState.text;
 
+    const CornerStyle corners = visualStyle->cornerStyle;
     const ShadowStyle &shadow = visualStyle->shadow;
-
     if (!shadow.color.isTransparent()) {
       cache.addBoxShadow(rect, shadow.color, visualStyle->cornerRadius,
-                         shadow.offset, shadow.blur, shadow.spread);
+                         shadow.offset, shadow.blur, shadow.spread, corners);
     }
-
     if (visualStyle->cornerRadius > 0.0f) {
       if (currentState.gradient.enabled) {
         cache.addGradientRoundedRect(paintRect, currentState.gradient,
-                                     visualStyle->cornerRadius);
+                                     visualStyle->cornerRadius, corners);
       } else {
         cache.addRoundedRectFilled(paintRect, currentState.background,
-                                   visualStyle->cornerRadius);
+                                   visualStyle->cornerRadius, corners);
       }
-
-      cache.addRoundedRectOutline(paintRect, currentState.border,
-                                  visualStyle->cornerRadius,
-                                  visualStyle->borderWidth);
     } else {
       if (currentState.gradient.enabled) {
         cache.addGradientRect(paintRect, currentState.gradient);
       } else {
         cache.addRectFilled(paintRect, currentState.background);
       }
-
+    }
+    const SurfaceTextureStyle &surface = visualStyle->surfaceTexture;
+    if (surface.texture.isValid() && !surface.tint.isTransparent() &&
+        surface.tileSize.x > 0.0f && surface.tileSize.y > 0.0f) {
+      const f32 inset = corners == CornerStyle::Chamfer ? 2.0f : visualStyle->borderWidth;
+      const Rect texRect = paintRect.shrink(inset);
+      if (!texRect.isEmpty()) {
+        const Rect uv{0.0f, 0.0f, texRect.w / surface.tileSize.x,
+                      texRect.h / surface.tileSize.y};
+        cache.addTexturedRect(texRect, uv, surface.texture, surface.tint);
+      }
+    }
+    if (visualStyle->cornerRadius > 0.0f) {
+      cache.addRoundedRectOutline(paintRect, currentState.border,
+                                  visualStyle->cornerRadius,
+                                  visualStyle->borderWidth, corners);
+    } else {
       cache.addRectOutline(paintRect, currentState.border,
                            visualStyle->borderWidth);
     }
-
+    const BevelStyle &bevel = visualStyle->bevel;
+    const f32 bw = visualStyle->borderWidth;
+    if (!bevel.innerBorder.isTransparent()) {
+      const Rect inner = paintRect.shrink(bw);
+      if (!inner.isEmpty()) {
+        const f32 innerRadius =
+            visualStyle->cornerRadius > bw ? visualStyle->cornerRadius - bw : 0.0f;
+        if (innerRadius > 0.0f) {
+          cache.addRoundedRectOutline(inner, bevel.innerBorder, innerRadius, 1.0f, corners);
+        } else {
+          cache.addRectOutline(inner, bevel.innerBorder, 1.0f);
+        }
+      }
+    }
+    const f32 edgeInset = visualStyle->cornerRadius > bw ? visualStyle->cornerRadius : bw;
+    if (!bevel.topEdge.isTransparent() && paintRect.w > edgeInset * 2.0f) {
+      cache.addRectFilled(Rect{paintRect.x + edgeInset, paintRect.y + bw,
+                               paintRect.w - edgeInset * 2.0f, 1.0f},
+                          bevel.topEdge);
+    }
+    if (!bevel.bottomEdge.isTransparent() && paintRect.w > edgeInset * 2.0f &&
+        paintRect.h > bw * 2.0f + 1.0f) {
+      cache.addRectFilled(Rect{paintRect.x + edgeInset, paintRect.maxY() - bw - 1.0f,
+                               paintRect.w - edgeInset * 2.0f, 1.0f},
+                          bevel.bottomEdge);
+    }
     addAccentEdge(cache, paintRect, visualStyle->accentEdge);
     detail::addFocusRing(
       cache,
@@ -322,7 +363,7 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
   }
 
   if (tree.type(node) == NodeType::TreeView) {
-    paintTreeView(tree, cache, font, icons, node, rect);
+    paintTreeView(tree, cache, nodeFont, icons, node, rect);
   } else if (nodeFont && nodeFont->isLoaded()) {
     if (tree.type(node) == NodeType::ComboBox) {
       paintComboBoxClosed(tree, cache, *nodeFont, node, paintRect, textColor);

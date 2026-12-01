@@ -569,8 +569,6 @@ public:
     }
 
     switch (type(handle)) {
-    case NodeType::TextInput:
-    case NodeType::NumericInput:
     case NodeType::ComboBox:
     case NodeType::TreeView:
       return FontSlot::Default;
