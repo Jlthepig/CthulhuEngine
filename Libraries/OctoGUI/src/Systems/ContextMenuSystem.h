@@ -77,6 +77,8 @@ private:
     usize expanded = NoItem;
 
     bool submenuKeyboard = false;
+    Vec2 submenuAnchor{};
+    bool hasSubmenuAnchor = false;
     bool opened = false;
     bool captured = false;
     bool draining = false;

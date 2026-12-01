@@ -60,7 +60,7 @@ NodeHandle bar(Context &ctx, NodeHandle parent, float height)
     return node;
 }
 
-NodeHandle disabledIconButton(Context &ctx, NodeHandle parent, std::string_view name)
+NodeHandle disabledIconButton(Context &ctx, NodeHandle parent, std::string_view name, NodeHandle *iconOut = nullptr)
 {
     const NodeHandle button = ctx.createButton(parent, "");
     fixed(ctx, button, IconButtonSize, IconButtonSize);
@@ -74,6 +74,8 @@ NodeHandle disabledIconButton(Context &ctx, NodeHandle parent, std::string_view 
     const NodeHandle icon = ctx.createIcon(button, name);
     ctx.setIconSize(icon, IconSize);
     ctx.setIconColor(icon, ctx.theme().textMuted);
+    if (iconOut)
+        *iconOut = icon;
     ctx.setEnabled(button, false);
     styleGhostButton(ctx, button);
     return button;
@@ -96,12 +98,12 @@ NodeHandle flexibleLabel(Context &ctx, NodeHandle parent)
     return label;
 }
 
-Color assetTypeColor(const ContentBrowserEntry &entry)
+Color assetTypeColor(const ContentBrowserEntry &entry, const EditorThemeSpec &spec)
 {
     if (entry.folder)
         return Color::transparent();
     if (entry.missing)
-        return DangerColor;
+        return spec.dangerColor;
 
     switch (entry.type)
     {
@@ -129,7 +131,7 @@ std::string_view entryIcon(const ContentBrowserEntry &entry)
 void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
 {
     fillPane(ctx, parent);
-    const NodeHandle panel = ctx.createPanel(parent);
+    panel = ctx.createPanel(parent);
 
     auto layout = ctx.layoutStyle(panel);
     layout.mode = LayoutMode::Vertical;
@@ -142,9 +144,9 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
     ctx.style(panel).borderWidth = 1.0f;
 
     toolbar = bar(ctx, panel, ToolbarHeight);
-    const NodeHandle icon = ctx.createIcon(toolbar, "folder");
-    ctx.setIconSize(icon, IconSize);
-    ctx.setIconColor(icon, ctx.theme().textMuted);
+    titleIcon = ctx.createIcon(toolbar, "folder");
+    ctx.setIconSize(titleIcon, IconSize);
+    ctx.setIconColor(titleIcon, ctx.theme().textMuted);
 
     constexpr std::string_view titleText = "Content Browser";
     title = ctx.createLabel(toolbar, titleText);
@@ -157,17 +159,17 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
     fixed(ctx, titleSpacer, SpaceS, ControlHeight);
 
     importButton = ctx.createButton(toolbar, "Import");
-    fixed(ctx, importButton, 80.0f, ControlHeight);
+    fixed(ctx, importButton, 84.0f, ControlHeight);
     {
-        auto layout = ctx.layoutStyle(importButton);
-        layout.mode = LayoutMode::Horizontal;
-        layout.horizontalAlignment = Alignment::Start;
-        layout.verticalAlignment = Alignment::Center;
-        layout.padding = Padding{SpaceM, 0.0f};
+        auto importLayout = ctx.layoutStyle(importButton);
+        importLayout.mode = LayoutMode::Horizontal;
+        importLayout.horizontalAlignment = Alignment::Start;
+        importLayout.verticalAlignment = Alignment::Center;
+        importLayout.padding = Padding{SpaceM, 0.0f};
 
         ctx.setTextAlign(importButton, TextAlign::End, TextAlign::Center);
 
-        const NodeHandle importIcon = ctx.createIcon(importButton, "plus");
+        importIcon = ctx.createIcon(importButton, "plus");
         ctx.setIconSize(importIcon, IconSize);
         ctx.setIconColor(importIcon, ctx.theme().textMuted);
         fixed(ctx, importIcon, IconSize, IconSize);
@@ -178,31 +180,31 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
     searchInput = ctx.createTextInput(toolbar, "", "Search assets...");
     auto searchLayout = ctx.layoutStyle(searchInput);
     searchLayout.padding = Padding{SpaceM, SpaceXs};
-    searchLayout.minSize = Vec2{0.0f, ControlHeight};
+    searchLayout.minSize = Vec2{64.0f, ControlHeight};
     searchLayout.preferredSize = Vec2{0.0f, ControlHeight};
     searchLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
     ctx.setEnabled(searchInput, false);
 
     typeFilter = ctx.createComboBox(toolbar, {"All types", "Models", "Audio", "Scenes"}, 0);
-    fixed(ctx, typeFilter, 120.0f, ControlHeight);
+    fixed(ctx, typeFilter, 108.0f, ControlHeight);
     ctx.layoutStyle(typeFilter).padding = Padding{SpaceM, SpaceXs};
     ctx.setEnabled(typeFilter, false);
 
-    refreshButton = disabledIconButton(ctx, toolbar, "refresh");
+    refreshButton = disabledIconButton(ctx, toolbar, "refresh", &navIcons[0]);
     ctx.setTooltip(refreshButton, "Refresh project assets and folders.");
 
-    const NodeHandle toolbarSeparator = ctx.createSeparator(panel);
+    toolbarSeparator = ctx.createSeparator(panel);
     ctx.setSeparatorOrientation(toolbarSeparator, SeparatorOrientation::Horizontal);
 
-    const NodeHandle navigation = bar(ctx, panel, PanelHeaderHeight);
-    backButton = disabledIconButton(ctx, navigation, "chevron-left");
-    forwardButton = disabledIconButton(ctx, navigation, "chevron-right");
-    upButton = disabledIconButton(ctx, navigation, "chevron-up");
+    navigationBar = bar(ctx, panel, PanelHeaderHeight);
+    backButton = disabledIconButton(ctx, navigationBar, "chevron-left", &navIcons[1]);
+    forwardButton = disabledIconButton(ctx, navigationBar, "chevron-right", &navIcons[2]);
+    upButton = disabledIconButton(ctx, navigationBar, "chevron-up", &navIcons[3]);
     ctx.setTooltip(backButton, "Previous folder");
     ctx.setTooltip(forwardButton, "Next folder");
     ctx.setTooltip(upButton, "Parent folder");
 
-    breadcrumbs = ctx.createContainer(navigation);
+    breadcrumbs = ctx.createContainer(navigationBar);
     auto breadcrumbLayout = ctx.layoutStyle(breadcrumbs);
     breadcrumbLayout.mode = LayoutMode::Horizontal;
     breadcrumbLayout.verticalAlignment = Alignment::Center;
@@ -213,6 +215,7 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
 
     breadcrumbLabel = ctx.createLabel(breadcrumbs, "res://");
     ctx.style(breadcrumbLabel).all.text = ctx.theme().textMuted;
+    ctx.setFontSlot(breadcrumbLabel, FontSlot::Monospace);
 
     errorLabel = ctx.createLabel(panel, "");
     auto errorLayout = ctx.layoutStyle(errorLabel);
@@ -236,7 +239,7 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
 
     moveRow = bar(ctx, actionBar, ControlHeight);
     ctx.layoutStyle(moveRow).padding = Padding{};
-    const NodeHandle moveLabel = ctx.createLabel(moveRow, "Move to");
+    moveLabel = ctx.createLabel(moveRow, "Move to");
     fixed(ctx, moveLabel, 72.0f, ControlHeight);
 
     moveDestination = ctx.createComboBox(moveRow, {}, -1);
@@ -251,8 +254,8 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
 
     const NodeHandle actionButtons = bar(ctx, actionBar, ControlHeight);
     ctx.layoutStyle(actionButtons).padding = Padding{};
-    const NodeHandle warning = flexibleLabel(ctx, actionButtons);
-    ctx.setText(warning, "Clears scene Undo/Redo.");
+    actionWarning = flexibleLabel(ctx, actionButtons);
+    ctx.setText(actionWarning, "Clears scene Undo/Redo.");
 
     actionCancel = ctx.createButton(actionButtons, "Cancel");
     fixed(ctx, actionCancel, 68.0f, ControlHeight);
@@ -312,6 +315,95 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
     emptyLabel = ctx.createLabel(assetScroll, "No project open.");
     ctx.style(emptyLabel).all.text = ctx.theme().textMuted;
     ctx.layoutStyle(emptyLabel).clip = true;
+    applyTheme(ctx, *themeSpec, {});
+}
+
+void ContentBrowserPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, const EditorThemeTextures &textures)
+{
+    themeSpec = &spec;
+    if (!ctx.isValid(panel))
+        return;
+
+    stylePanelFrame(ctx, panel, spec, textures);
+
+    auto toolbarStyle = ctx.style(toolbar);
+    toolbarStyle.all.background = spec.panelBgSecondary;
+    toolbarStyle.all.gradient = spec.headerGradient;
+    toolbarStyle.borderWidth = 0.0f;
+    toolbarStyle.cornerRadius = 0.0f;
+    toolbarStyle.shadow = ShadowStyle{};
+    toolbarStyle.bevel = BevelStyle{spec.panelBevel.topEdge, Color::transparent(), Color::transparent()};
+
+    ctx.setIconColor(titleIcon, spec.ornamentPrimary);
+
+    std::string fullTitle;
+    if (!spec.browserPrefix.empty())
+        fullTitle.append(spec.browserPrefix);
+    fullTitle.append("Content Browser");
+    if (ctx.text(title) != fullTitle)
+        ctx.setText(title, fullTitle);
+    const float titleWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText(fullTitle).x) + 10.0f;
+    fixed(ctx, title, titleWidth, RowHeight);
+    ctx.style(title).all.text = spec.panelTitleText;
+
+    styleButtonRole(ctx, importButton, ButtonRole::Neutral, spec);
+    ctx.setIconColor(importIcon, spec.base.text);
+
+    styleInputField(ctx, searchInput, spec);
+    styleInputField(ctx, typeFilter, spec);
+    styleInputField(ctx, moveDestination, spec);
+
+    for (const NodeHandle button : {refreshButton, backButton, forwardButton, upButton})
+        styleGhostButton(ctx, button, spec);
+    for (const NodeHandle icon : navIcons)
+        ctx.setIconColor(icon, spec.base.textMuted);
+
+    ctx.style(toolbarSeparator).all.background = spec.base.border;
+    ctx.style(toolbarSeparator).all.border = spec.base.border;
+
+    auto navStyle = ctx.style(navigationBar);
+    navStyle.all.background = spec.panelBgSecondary;
+    navStyle.all.gradient = LinearGradient{};
+    navStyle.borderWidth = 0.0f;
+    navStyle.cornerRadius = 0.0f;
+    navStyle.accentEdge = AccentEdgeStyle{spec.base.border, 1.0f, 0.0f, AccentEdgeSide::Bottom};
+
+    if (ctx.isValid(breadcrumbLabel))
+    {
+        ctx.setFontSlot(breadcrumbLabel, FontSlot::Monospace);
+        ctx.style(breadcrumbLabel).all.text = spec.base.textMuted;
+    }
+    ctx.style(errorLabel).all.text = spec.dangerColor;
+    ctx.style(moveLabel).all.text = spec.base.textMuted;
+    ctx.style(actionWarning).all.text = spec.base.textMuted;
+    ctx.style(emptyLabel).all.text = spec.base.textMuted;
+
+    styleButtonRole(ctx, actionCancel, ButtonRole::Ghost, spec);
+    styleButtonRole(ctx, actionConfirm, ButtonRole::Primary, spec);
+    styleSplitter(ctx, folderSplit, spec);
+
+    auto treeStyle = ctx.style(folderTree);
+    treeStyle.all.background = Color::transparent();
+    treeStyle.borderWidth = 0.0f;
+    treeStyle.shadow = ShadowStyle{};
+    treeStyle.all.indicator = spec.treeSelectionAccent;
+    treeStyle.all.text = spec.base.text;
+
+    for (const NodeHandle node : {assetScroll, grid})
+    {
+        auto s = ctx.style(node);
+        s.all.background = Color::transparent();
+        s.all.gradient = LinearGradient{};
+        s.all.border = Color::transparent();
+        s.borderWidth = 0.0f;
+        s.bevel = BevelStyle{};
+        s.surfaceTexture = SurfaceTextureStyle{};
+        s.shadow = ShadowStyle{};
+    }
+
+    crumbPaths.clear();
+    crumbsDirty = true;
+    tilesDirty = true;
 }
 
 void ContentBrowserPanel::clearTiles(Context &ctx)
@@ -424,7 +516,8 @@ void ContentBrowserPanel::select(Context &ctx, std::size_t entryIndex)
 void ContentBrowserPanel::styleSelection(Context &ctx)
 {
     const auto entries = index.entries();
-    const Theme &theme = ctx.theme();
+    const EditorThemeSpec &spec = *themeSpec;
+    const Theme &theme = spec.base;
 
     for (const Tile &tile : tiles)
     {
@@ -432,13 +525,24 @@ void ContentBrowserPanel::styleSelection(Context &ctx)
 
         const ContentBrowserEntry &entry = entries[tile.entry];
         const bool selected = entry.folder ? selectedFolder == entry.path : selectedAsset == entry.assetId;
+        const Color baseBorder = entry.missing ? spec.dangerColor : theme.border;
 
         auto style = ctx.style(tile.button);
-        style.normal.background = selected ? theme.accent.withAlpha(0.18f) : Color::transparent();
-        style.normal.border = selected ? theme.focus : Color::transparent();
+        style.all.gradient = LinearGradient{};
+        style.borderWidth = 1.0f;
+        style.cornerRadius = theme.controlRadius;
+        style.cornerStyle = spec.cornerStyle;
+        style.bevel = spec.panelBevel;
+        style.pressedOffsetY = 0.0f;
+        style.normal.background = selected ? theme.accent.withAlpha(0.18f) : spec.panelBgSecondary;
+        style.normal.border = selected ? theme.focus : baseBorder;
         style.hovered.background = selected ? theme.accent.withAlpha(0.26f) : theme.surfaceHovered;
-        style.focused.background = selected ? theme.accent.withAlpha(0.18f) : Color::transparent();
+        style.hovered.border = selected ? theme.focus : theme.borderStrong;
+        style.active.background = theme.surfaceActive;
+        style.active.border = theme.focus;
+        style.focused.background = style.normal.background;
         style.focused.border = selected ? theme.focus : theme.borderStrong;
+        style.shadow = selected ? spec.activeGlowShadow : ShadowStyle{};
     }
 }
 
@@ -505,7 +609,7 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
         style.hovered.background = ctx.theme().surfaceHovered;
         style.active.background = ctx.theme().surfaceActive;
 
-        if (const Color typeColor = assetTypeColor(entry); !typeColor.isTransparent())
+        if (const Color typeColor = assetTypeColor(entry, *themeSpec); !typeColor.isTransparent())
         {
             AccentEdgeStyle strip;
             strip.color = typeColor;

@@ -35,6 +35,27 @@ void InspectorPanel::processEvents(Context &ctx, Engine &engine, Scribe::Session
         if (boundGeneration != engine.getSceneGeneration())
             return;
 
+        const auto sectionIt = std::find_if(sections.begin(), sections.end(), [&](const SectionBinding &candidate) {
+            return candidate.section.toggleButton == event.target;
+        });
+        if (sectionIt != sections.end() && event.type == octogui::UIEventType::Clicked)
+        {
+            sectionIt->section.collapsed = !sectionIt->section.collapsed;
+            ctx.setVisible(sectionIt->section.body, !sectionIt->section.collapsed);
+            ctx.setIcon(sectionIt->section.chevronIcon, sectionIt->section.collapsed ? "chevron-right" : "chevron-down");
+            if (sectionIt->section.collapsed)
+            {
+                if (std::find(collapsedComponents.begin(), collapsedComponents.end(), sectionIt->component) ==
+                    collapsedComponents.end())
+                    collapsedComponents.push_back(sectionIt->component);
+            }
+            else
+            {
+                std::erase(collapsedComponents, sectionIt->component);
+            }
+            continue;
+        }
+
         const auto removeBinding =
             std::find_if(removeBindings.begin(), removeBindings.end(), [&](const RemoveBinding &candidate) {
                 return candidate.button == event.target;
@@ -296,6 +317,11 @@ void InspectorPanel::refreshAssetChoices(Context &ctx, Engine &engine)
         assetChoices(assets, field->assetType, *current, labels, binding.options);
         ctx.setComboBoxItems(binding.control, labels);
         ctx.setComboBoxSelectedIndex(binding.control, findChoiceIndex(binding.options, *current));
+        const int idx = findChoiceIndex(binding.options, *current);
+        const bool isMissing = idx >= 0 && static_cast<std::size_t>(idx) < labels.size() &&
+                               (labels[static_cast<std::size_t>(idx)].find("(missing)") != std::string::npos ||
+                                labels[static_cast<std::size_t>(idx)].find("<Missing") != std::string::npos);
+        styleInputField(ctx, binding.control, *themeSpec, isMissing);
     }
 }
 

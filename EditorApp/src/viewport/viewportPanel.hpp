@@ -6,6 +6,7 @@
 
 #include "gizmoSystem.hpp"
 #include "transformValue.hpp"
+#include "editorTheme.hpp"
 
 #include "OctoGui/Context.h"
 
@@ -32,6 +33,7 @@ class ViewportPanel
 {
   public:
     void build(octogui::Context &ctx, octogui::NodeHandle viewportRoot);
+    void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec);
     void update(octogui::Context &ctx, bool editing);
 
     [[nodiscard]] bool gizmoDragActive() const noexcept
@@ -58,6 +60,12 @@ class ViewportPanel
   private:
     octogui::NodeHandle overlayNode{};
     octogui::NodeHandle header{};
+    octogui::NodeHandle pill{};
+    octogui::NodeHandle toolSeparator{};
+    octogui::NodeHandle spaceGroup{};
+    octogui::NodeHandle spaceDivider{};
+    std::array<octogui::NodeHandle, 4> mutedLabels{};
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
 
     octogui::NodeHandle selectButton{};
     octogui::NodeHandle moveButton{};

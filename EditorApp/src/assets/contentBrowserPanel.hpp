@@ -8,6 +8,7 @@
 #include "OctoGui/Context.h"
 #include "contentBrowserIndex.hpp"
 #include "assetDrag.hpp"
+#include "editorTheme.hpp"
 
 namespace Cthulhu
 {
@@ -30,7 +31,13 @@ class ContentBrowserPanel
 {
   public:
     void build(octogui::Context &ctx, octogui::NodeHandle parent);
+    void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec, const EditorThemeTextures &textures);
     void update(octogui::Context &ctx, Engine &engine, Scribe::Session &session, bool assetsChanged, bool dragOwnsInput);
+
+    [[nodiscard]] octogui::NodeHandle frameNode() const noexcept
+    {
+        return panel;
+    }
 
     Assets::AssetId beginAssetDrag(octogui::Context &ctx, const Project::Project &project);
     void reportError(octogui::Context &ctx, std::string_view message);
@@ -60,7 +67,8 @@ class ContentBrowserPanel
     };
 
     static std::string caption(octogui::Context &ctx,
-                               std::string_view text, float width);
+                               std::string_view text, float width,
+                               octogui::FontSlot slot = octogui::FontSlot::Default);
     void applyFilter(octogui::Context &ctx);
     void rebuildBreadcrumbs(octogui::Context &ctx);
 
@@ -69,6 +77,10 @@ class ContentBrowserPanel
         octogui::NodeHandle button{};
         std::size_t entry{};
     };
+
+    octogui::NodeHandle panel{}, titleIcon{}, importIcon{}, toolbarSeparator{}, navigationBar{}, moveLabel{}, actionWarning{};
+    std::array<octogui::NodeHandle, 4> navIcons{};
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
 
     void bindProject(octogui::Context &ctx, const Project::Project *project, const Assets::AssetRegistry &registry);
     void rebuildTree(octogui::Context &ctx, const Project::Project &project);

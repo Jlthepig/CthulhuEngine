@@ -44,6 +44,33 @@ bool usableViewport(Rect rect) {
            rect.w > 32.0f && rect.h > 16.0f;
 }
 
+f32 cross2D(Vec2 a, Vec2 b, Vec2 c) noexcept {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+bool pointInTriangle(Vec2 p, Vec2 a, Vec2 b, Vec2 c) noexcept {
+    const f32 d1 = cross2D(p, a, b);
+    const f32 d2 = cross2D(p, b, c);
+    const f32 d3 = cross2D(p, c, a);
+    const bool hasNeg = (d1 < 0.0f) || (d2 < 0.0f) || (d3 < 0.0f);
+    const bool hasPos = (d1 > 0.0f) || (d2 > 0.0f) || (d3 > 0.0f);
+    return !(hasNeg && hasPos);
+}
+
+bool movingTowardSubmenu(Vec2 point, Vec2 previous, Vec2 anchor, Rect parentBox, Rect childBox) noexcept {
+    const bool childRight = childBox.center().x >= parentBox.center().x;
+    const f32 dx = point.x - previous.x;
+    const bool toward = childRight ? (dx > 0.25f) : (dx < -0.25f);
+    if (!toward) {
+        return false;
+    }
+
+    const f32 nearX = childRight ? childBox.x : childBox.maxX();
+    const Vec2 nearTop{nearX, childBox.y - 6.0f};
+    const Vec2 nearBottom{nearX, childBox.maxY() + 6.0f};
+    return pointInTriangle(point, anchor, nearTop, nearBottom);
+}
+
 } // namespace
 
 bool ContextMenuSystem::open(
@@ -297,6 +324,7 @@ void ContextMenuSystem::hideSubmenu() {
         expanded = NoItem;
     }
     submenuKeyboard = false;
+    hasSubmenuAnchor = false;
 }
 
 void ContextMenuSystem::placeSubmenu() {
@@ -307,7 +335,9 @@ void ContextMenuSystem::placeSubmenu() {
 
     const Rect bounds = viewportRect.shrink(4.0f);
     const f32 width = std::min(child.preferredWidth, bounds.w);
-    const f32 x = box.maxX() + width <= bounds.maxX() ? box.maxX() : box.x - width;
+    const f32 x = box.maxX() - 2.0f + width <= bounds.maxX()
+                      ? box.maxX() - 2.0f
+                      : box.x - width + 2.0f;
 
     child.requestedPosition = {x, rowRect(expanded).y - 4.0f};
     (void)child.reflow(viewportRect);
@@ -425,11 +455,23 @@ void ContextMenuSystem::update(const Tree& tree, NodeHandle currentRoot, Rect vi
 
     if ((mouse.moved() || mouse.wheel.y != 0.0f) && (box.contains(mouse.position) || expanded == NoItem)) {
         const usize hovered = itemAt(mouse.position);
-        if (hovered != active)
-            hideSubmenu();
+        const bool inParentPadding = expanded != NoItem && hovered == NoItem && box.contains(mouse.position);
+        const bool inAimCorridor = expanded != NoItem && hovered != expanded && hasSubmenuAnchor &&
+                                   movingTowardSubmenu(mouse.position, mouse.previousPosition, submenuAnchor, box,
+                                                       items[expanded].submenu->box);
 
-        active = hovered;
-        showSubmenu(active, false);
+        if (!inParentPadding && !inAimCorridor) {
+            if (hovered != active)
+                hideSubmenu();
+
+            active = hovered;
+            showSubmenu(active, false);
+        }
+
+        if (expanded != NoItem && hovered == expanded) {
+            submenuAnchor = mouse.position;
+            hasSubmenuAnchor = true;
+        }
     }
 
     if (mouse.pressed(MouseButton::Left)) {

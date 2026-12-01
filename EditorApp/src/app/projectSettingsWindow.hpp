@@ -36,7 +36,9 @@ namespace Cthulhu::Editor
 class ProjectSettingsWindow
 {
   public:
-    [[nodiscard]] bool open(const Core::Window &parent, const std::filesystem::path &resources, const Project::ProjectConfig &config);
+    [[nodiscard]] bool open(const Core::Window &parent, const std::filesystem::path &resources, const Project::ProjectConfig &config,
+                            EditorThemeId initialTheme = EditorThemeId::Classic);
+    void applyTheme(EditorThemeId theme);
     void frame(Engine &engine, Scribe::Session &session);
     void close();
 
@@ -46,7 +48,8 @@ class ProjectSettingsWindow
   private:
     void build(const Project::ProjectConfig &config);
     void updateControls(octogui::Context &ctx, GLFWwindow *native, Engine &engine, Scribe::Session &session, bool canEdit);
-    void selectPage(std::size_t index);
+    void selectPage(std::size_t index, bool focusTab = true);
+    void applyWindowTheme();
     void applyDetails(Scribe::Session &session);
     void showMainSceneMessage(std::string_view message);
 
@@ -62,5 +65,9 @@ class ProjectSettingsWindow
     bool quitDeferred = false;
     octogui::NodeHandle closeButton{}, mainSceneValue{}, chooseMainScene{}, clearMainScene{}, mainSceneNotice{};
     octogui::NodeHandle projectName{}, windowWidth{}, windowHeight{}, applyButton{}, detailsNotice{};
+    octogui::NodeHandle sidebar{};
+    std::array<octogui::NodeHandle, 4> pageHeadings{}, pageSeparators{};
+    std::vector<octogui::NodeHandle> rowLabels;
+    std::size_t selectedPage = 0;
 };
 } // namespace Cthulhu::Editor

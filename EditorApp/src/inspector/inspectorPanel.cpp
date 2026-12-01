@@ -19,10 +19,9 @@ namespace
 {
 constexpr double degreesPerRadian = 57.29577951308232;
 
-constexpr float MinLabelWidth = 64.0f;
-constexpr float MaxLabelWidth = 128.0f;
-constexpr float AxisChipWidth = 14.0f;
-constexpr float MinNumericWidth = 40.0f;
+constexpr float MinLabelWidth = 58.0f;
+constexpr float MaxLabelWidth = 96.0f;
+constexpr float MinNumericWidth = 42.0f;
 
 // Turns descriptor names into display text << "maxWalkableSlope" -> "Max Walkable Slope",
 // Scribe calls and saved scenes keep the original names.
@@ -62,8 +61,7 @@ std::string prettyLabel(std::string_view name)
     return out;
 }
 
-NodeHandle inspectorRow(Context &ctx, NodeHandle parent, std::string_view label, float labelWidth,
-                        std::vector<NodeHandle> &labels)
+NodeHandle inspectorRow(Context &ctx, NodeHandle parent, std::string_view label, float labelWidth, std::vector<NodeHandle> &labels)
 {
     const NodeHandle row = ctx.createContainer(parent);
     auto rowLayout = ctx.layoutStyle(row);
@@ -87,12 +85,41 @@ NodeHandle inspectorRow(Context &ctx, NodeHandle parent, std::string_view label,
     return row;
 }
 
-Color transformAxisColor(std::size_t axis)
+Color transformAxisColor(std::size_t axis, const EditorThemeSpec &spec)
 {
-    constexpr Color colors[] = {Color::fromRGBA8(235, 96, 96),
-                                Color::fromRGBA8(120, 215, 100),
-                                Color::fromRGBA8(96, 150, 245)};
-    return colors[axis];
+    if (axis == 0) return spec.axisX;
+    if (axis == 1) return spec.axisY;
+    return spec.axisZ;
+}
+
+std::string_view componentIconName(std::string_view name)
+{
+    if (name == "Transform") return "move";
+    if (name.find("Mesh") != std::string_view::npos) return "box";
+    if (name.find("Physics") != std::string_view::npos) return "physics";
+    if (name.find("Camera") != std::string_view::npos) return "camera";
+    if (name.find("Character") != std::string_view::npos) return "character";
+    if (name.find("Weapon") != std::string_view::npos) return "weapon";
+    if (name.find("Audio") != std::string_view::npos) return "audio";
+    return "sliders";
+}
+
+std::string_view entityBannerIcon(const flecs::entity &entity)
+{
+    if (entity.has<Scene::TagPlayer>()) return "player";
+    if (entity.has<Scene::CameraComponent>()) return "camera";
+    if (entity.has<Scene::CharacterControllerComponent>()) return "character";
+    if (entity.has<Scene::WeaponComponent>()) return "weapon";
+    if (entity.has<Scene::AudioSourceComponent>()) return "audio";
+    if (entity.has<Scene::PhysicsComponent>()) return "physics";
+    if (entity.has<Scene::MeshComponent>()) return "mesh";
+    return "entity";
+}
+
+bool labelIndicatesMissing(std::string_view label)
+{
+    return label.find("(missing)") != std::string_view::npos ||
+           label.find("<Missing") != std::string_view::npos;
 }
 
 void fitInspectorControl(Context &ctx, NodeHandle control)
@@ -176,6 +203,13 @@ void InspectorPanel::build(Context &ctx, NodeHandle panelNode)
     layout.gap = SpaceS;
     layout.scrollY = true;
     resetContent(ctx);
+}
+
+void InspectorPanel::applyTheme(Context &ctx, Engine &engine, Scene::Scene *scene, const EditorThemeSpec &spec)
+{
+    themeSpec = &spec;
+    if (initialized)
+        rebuild(ctx, engine, scene);
 }
 
 void InspectorPanel::resetContent(Context &ctx)
@@ -262,7 +296,7 @@ void InspectorPanel::update(Context &ctx,
     const float available = ctx.tree().rect(generatedContent).w - SpaceS - SpaceM;
     if (available > 0.0f)
     {
-        const float vectorRow = 3.0f * (AxisChipWidth + MinNumericWidth) + 6.0f * SpaceS;
+        const float vectorRow = 3.0f * (AxisChipWidth + MinNumericWidth) + 3.0f * SpaceS;
         const float width = std::clamp(std::floor(available - vectorRow), MinLabelWidth, MaxLabelWidth);
         if (width != labelWidth)
         {
@@ -288,6 +322,8 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
     addComponentButton = {};
     bindings.clear();
     removeBindings.clear();
+    sections.clear();
+    const EditorThemeSpec &spec = *themeSpec;
     componentNames.clear();
     labelNodes.clear();
     entityNameLabel = {};
@@ -350,22 +386,79 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
     collectEntities(collectEntities, std::nullopt);
 
     {
-        const NodeHandle header = ctx.createContainer(generatedContent);
-        auto headerLayout = ctx.layoutStyle(header);
-        headerLayout.mode = LayoutMode::Horizontal;
-        headerLayout.verticalAlignment = Alignment::Center;
-        headerLayout.gap = SpaceM;
-        headerLayout.padding = Padding{SpaceS, 0.0f};
-        headerLayout.minSize = Vec2{0.0f, RowHeight};
-        headerLayout.preferredSize = Vec2{0.0f, RowHeight};
-        headerLayout.clip = true;
-
+#ifndef NDEBUG
+        constexpr float bannerHeight = 48.0f;
+        constexpr float stackHeight = 36.0f;
+#else
+        constexpr float bannerHeight = 40.0f;
+        constexpr float stackHeight = 22.0f;
+#endif
+        const NodeHandle banner = ctx.createPanel(generatedContent);
+        auto bannerLayout = ctx.layoutStyle(banner);
+        bannerLayout.mode = LayoutMode::Horizontal;
+        bannerLayout.verticalAlignment = Alignment::Center;
+        bannerLayout.gap = SpaceM;
+        bannerLayout.padding = Padding{SpaceM, SpaceS};
+        bannerLayout.minSize = Vec2{0.0f, bannerHeight};
+        bannerLayout.preferredSize = Vec2{0.0f, bannerHeight};
+        bannerLayout.maxSize = Vec2{InfiniteLayoutSize, bannerHeight};
+        bannerLayout.clip = true;
+        auto bannerStyle = ctx.style(banner);
+        bannerStyle.all.background = spec.panelBgSecondary;
+        bannerStyle.all.gradient = LinearGradient{};
+        bannerStyle.all.border = spec.base.border;
+        bannerStyle.borderWidth = 1.0f;
+        bannerStyle.cornerRadius = spec.base.smallRadius;
+        bannerStyle.cornerStyle = spec.cornerStyle;
+        bannerStyle.bevel = spec.panelBevel;
+        bannerStyle.shadow = ShadowStyle{};
+        const NodeHandle badge = ctx.createPanel(banner);
+        auto badgeLayout = ctx.layoutStyle(badge);
+        badgeLayout.mode = LayoutMode::Horizontal;
+        badgeLayout.horizontalAlignment = Alignment::Center;
+        badgeLayout.verticalAlignment = Alignment::Center;
+        badgeLayout.minSize = Vec2{30.0f, 30.0f};
+        badgeLayout.preferredSize = Vec2{30.0f, 30.0f};
+        badgeLayout.maxSize = Vec2{30.0f, 30.0f};
+        auto badgeStyle = ctx.style(badge);
+        badgeStyle.all.background = spec.wellBg;
+        badgeStyle.all.border = spec.wellBorder;
+        badgeStyle.borderWidth = 1.0f;
+        badgeStyle.cornerRadius = spec.base.smallRadius;
+        badgeStyle.cornerStyle = spec.cornerStyle;
+        badgeStyle.bevel = spec.wellBevel;
+        badgeStyle.shadow = ShadowStyle{};
+        const NodeHandle icon = ctx.createIcon(badge, entityBannerIcon(*entity));
+        ctx.setIconSize(icon, IconSize);
+        ctx.setIconColor(icon, spec.base.focus);
+        const NodeHandle titleStack = ctx.createContainer(banner);
+        auto stackLayout = ctx.layoutStyle(titleStack);
+        stackLayout.mode = LayoutMode::Vertical;
+        stackLayout.horizontalAlignment = Alignment::Stretch;
+        stackLayout.verticalAlignment = Alignment::Center;
+        stackLayout.minSize = Vec2{0.0f, stackHeight};
+        stackLayout.preferredSize = Vec2{0.0f, stackHeight};
+        stackLayout.maxSize = Vec2{InfiniteLayoutSize, stackHeight};
+        stackLayout.gap = 2.0f;
+        stackLayout.clip = true;
         const auto *name = entity->try_get<Scene::NameComponent>();
-        entityNameLabel = ctx.createLabel(header, name ? std::string_view{name->name} : std::string_view{"Entity"});
+        entityNameLabel = ctx.createLabel(titleStack, name ? std::string_view{name->name} : std::string_view{"Entity"});
         ctx.setFontSlot(entityNameLabel, FontSlot::Secondary);
-
-        const NodeHandle idLabel = ctx.createLabel(header, "ID " + Scene::entityIdToString(*selectedEntity));
-        ctx.style(idLabel).all.text = ctx.theme().textDisabled;
+        ctx.setTextAlign(entityNameLabel, TextAlign::Start, TextAlign::Center);
+#ifndef NDEBUG
+        ctx.layoutStyle(entityNameLabel).preferredSize = Vec2{0.0f, 18.0f};
+#else
+        ctx.layoutStyle(entityNameLabel).preferredSize = Vec2{0.0f, 22.0f};
+#endif
+        ctx.layoutStyle(entityNameLabel).clip = true;
+        ctx.style(entityNameLabel).all.text = spec.base.text;
+#ifndef NDEBUG
+        const NodeHandle idLabel = ctx.createLabel(titleStack, "ID " + Scene::entityIdToString(*selectedEntity));
+        ctx.setFontSlot(idLabel, FontSlot::Monospace);
+        ctx.layoutStyle(idLabel).preferredSize = Vec2{0.0f, 16.0f};
+        ctx.layoutStyle(idLabel).clip = true;
+        ctx.style(idLabel).all.text = spec.base.textMuted;
+#endif
     }
 
     const Scene::ComponentRegistry &registry = engine.getComponentRegistry();
@@ -378,25 +471,24 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
         componentNames.push_back(component.name);
 
         const bool isTransform = component.name == "Transform";
-        const NodeHandle section = ctx.createCollapsibleSection(generatedContent, prettyLabel(component.name), false);
-        ctx.setFontSlot(section, FontSlot::Secondary);
-        const NodeHandle content = ctx.collapsibleSectionContent(section);
-        auto sectionLayout = ctx.layoutStyle(content);
-        sectionLayout.mode = LayoutMode::Vertical;
-        sectionLayout.horizontalAlignment = Alignment::Stretch;
-        sectionLayout.gap = SpaceXs;
-        sectionLayout.padding = Padding{SpaceS, SpaceXs, SpaceM, SpaceXs};
-
-        NodeHandle firstRow{};
-        bool firstRowIsVector = false;
-        const auto row = [&](std::string_view label, bool vector) {
-            const NodeHandle created = inspectorRow(ctx, content, label, labelWidth, labelNodes);
-            if (!ctx.isValid(firstRow))
-            {
-                firstRow = created;
-                firstRowIsVector = vector;
-            }
-            return created;
+        ComponentSection section = createComponentSection(
+            ctx, generatedContent, componentIconName(component.name), prettyLabel(component.name), !component.core, spec);
+        section.collapsed =
+            std::find(collapsedComponents.begin(), collapsedComponents.end(), component.name) != collapsedComponents.end();
+        if (section.collapsed)
+        {
+            ctx.setVisible(section.body, false);
+            ctx.setIcon(section.chevronIcon, "chevron-right");
+        }
+        if (!component.core && ctx.isValid(section.removeButton))
+        {
+            ctx.setEnabled(section.removeButton, !engine.isPlaying());
+            removeBindings.push_back({section.removeButton, component.name});
+        }
+        sections.push_back({section, component.name});
+        const NodeHandle sectionBody = section.body;
+        const auto row = [&](std::string_view label) {
+            return inspectorRow(ctx, sectionBody, label, labelWidth, labelNodes);
         };
 
         for (const Scene::FieldDescriptor &field : component.fields)
@@ -420,8 +512,9 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
 
             if (field.type == Scene::FieldType::Bool)
             {
-                const NodeHandle control = ctx.createCheckbox(row(field.name, false), "", std::get<bool>(*currentValue));
+                const NodeHandle control = ctx.createCheckbox(row(field.name), "", std::get<bool>(*currentValue));
                 fitInspectorControl(ctx, control);
+                styleCheckboxControl(ctx, control, spec);
                 bind(control, 0);
                 continue;
             }
@@ -430,28 +523,43 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 field.type == Scene::FieldType::Vec3 || field.type == Scene::FieldType::Color)
             {
                 const bool isVector = field.type == Scene::FieldType::Vec3 || field.type == Scene::FieldType::Color;
-                const NodeHandle numericRow = row(field.name, isVector);
+                const NodeHandle numericRow = row(field.name);
                 const auto addNumeric = [&](NodeHandle parent, double value, std::size_t axis) {
                     NodeHandle numericParent = parent;
                     if (isVector)
                     {
+                        const NodeHandle axisWell = ctx.createContainer(parent);
+                        auto wellLayout = ctx.layoutStyle(axisWell);
+                        wellLayout.mode = LayoutMode::Horizontal;
+                        wellLayout.horizontalAlignment = Alignment::Stretch;
+                        wellLayout.verticalAlignment = Alignment::Center;
+                        wellLayout.gap = 0.0f;
+                        wellLayout.minSize = Vec2{AxisChipWidth + MinNumericWidth, ControlHeight};
+                        wellLayout.preferredSize = Vec2{0.0f, ControlHeight};
+                        wellLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
+                        numericParent = axisWell;
                         constexpr std::string_view axisNames[] = {"X", "Y", "Z"};
                         const NodeHandle axisLabel = ctx.createLabel(numericParent, axisNames[axis]);
+                        ctx.setFontSlot(axisLabel, FontSlot::Secondary);
+                        ctx.setTextAlign(axisLabel, TextAlign::Center, TextAlign::Center);
                         auto labelLayout = ctx.layoutStyle(axisLabel);
                         labelLayout.minSize = Vec2{AxisChipWidth, ControlHeight};
                         labelLayout.preferredSize = Vec2{AxisChipWidth, ControlHeight};
                         labelLayout.maxSize = Vec2{AxisChipWidth, ControlHeight};
-                
+                        const Color axisColor = transformAxisColor(axis, spec);
                         auto chip = ctx.style(axisLabel);
-                        chip.all.text = transformAxisColor(axis);
-                        chip.all.background = transformAxisColor(axis).withAlpha(0.2f);
-                        chip.cornerRadius = ctx.theme().smallRadius;
+                        chip.all.text = Color::white();
+                        chip.all.background = axisColor;
+                        chip.cornerRadius = spec.base.smallRadius;
+                        chip.cornerStyle = spec.cornerStyle;
                     }
 
                     const NumericInputType inputType = field.type == Scene::FieldType::Int ? NumericInputType::Integer
                                                                                            : NumericInputType::Float;
                     const NodeHandle control =
                         ctx.createNumericInput(numericParent, toInspectorUnits(value, field.hint), inputType);
+                    ctx.setFontSlot(control, FontSlot::Monospace);
+                    styleInputField(ctx, control, spec);
                     double minimum = field.min < field.max ? field.min : -std::numeric_limits<float>::max();
                     double maximum = field.min < field.max ? field.max : std::numeric_limits<float>::max();
                     if (field.type == Scene::FieldType::Int)
@@ -505,8 +613,9 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
 
             if (field.type == Scene::FieldType::String)
             {
-                const NodeHandle control = ctx.createTextInput(row(field.name, false), std::get<std::string>(*currentValue));
+                const NodeHandle control = ctx.createTextInput(row(field.name), std::get<std::string>(*currentValue));
                 fitInspectorControl(ctx, control);
+                styleInputField(ctx, control, spec);
                 bind(control, 0);
                 continue;
             }
@@ -548,41 +657,13 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             }
 
             const int selectedIndex = findChoiceIndex(options, *currentValue);
-            const NodeHandle control = ctx.createComboBox(row(field.name, false), labels, selectedIndex);
+            const NodeHandle control = ctx.createComboBox(row(field.name), labels, selectedIndex);
             fitInspectorControl(ctx, control);
+            const bool isMissing = selectedIndex >= 0 &&
+                                   static_cast<std::size_t>(selectedIndex) < labels.size() &&
+                                   labelIndicatesMissing(labels[static_cast<std::size_t>(selectedIndex)]);
+            styleInputField(ctx, control, spec, isMissing);
             bind(control, 0, std::move(options));
-        }
-
-        if (!component.core)
-        {
-            NodeHandle removeParent = firstRow;
-            if (!ctx.isValid(removeParent) || firstRowIsVector)
-            {
-                removeParent = ctx.createContainer(content);
-                auto removeRowLayout = ctx.layoutStyle(removeParent);
-                removeRowLayout.mode = LayoutMode::Horizontal;
-                removeRowLayout.horizontalAlignment = Alignment::End;
-                removeRowLayout.verticalAlignment = Alignment::Center;
-                removeRowLayout.minSize = Vec2{0.0f, IconButtonSize};
-                removeRowLayout.preferredSize = Vec2{0.0f, IconButtonSize};
-            }
-
-            const NodeHandle removeButton = ctx.createButton(removeParent, "");
-            auto buttonLayout = ctx.layoutStyle(removeButton);
-            buttonLayout.mode = LayoutMode::Horizontal;
-            buttonLayout.horizontalAlignment = Alignment::Center;
-            buttonLayout.verticalAlignment = Alignment::Center;
-            buttonLayout.padding = Padding{};
-            buttonLayout.minSize = Vec2{IconButtonSize, IconButtonSize};
-            buttonLayout.preferredSize = Vec2{IconButtonSize, IconButtonSize};
-            buttonLayout.maxSize = Vec2{IconButtonSize, IconButtonSize};
-            styleGhostButton(ctx, removeButton);
-            ctx.setTooltip(removeButton, "Remove component");
-            const NodeHandle trashIcon = ctx.createIcon(removeButton, "trash");
-            ctx.setIconSize(trashIcon, IconSize);
-            ctx.setIconColor(trashIcon, ctx.theme().textMuted);
-            ctx.setEnabled(removeButton, !engine.isPlaying());
-            removeBindings.push_back({removeButton, component.name});
         }
     }
 
@@ -630,23 +711,13 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
         }
 
         fitInspectorControl(ctx, addComponentCombo);
-
+        styleInputField(ctx, addComponentCombo, spec);
         addComponentButton = ctx.createButton(addRow, "Add");
         auto buttonLayout = ctx.layoutStyle(addComponentButton);
-        buttonLayout.minSize = Vec2{48.0f, ControlHeight};
-        buttonLayout.preferredSize = Vec2{48.0f, ControlHeight};
-        buttonLayout.maxSize = Vec2{48.0f, ControlHeight};
-        {
-            const Theme &theme = ctx.theme();
-            auto style = ctx.style(addComponentButton);
-            style.borderWidth = 0.0f;
-            style.normal.background = theme.accent;
-            style.normal.text = theme.accentText;
-            style.hovered.background = theme.accentHovered;
-            style.hovered.text = theme.accentText;
-            style.active.background = theme.accentActive;
-            style.active.text = theme.accentText;
-        }
+        buttonLayout.minSize = Vec2{56.0f, ControlHeight};
+        buttonLayout.preferredSize = Vec2{56.0f, ControlHeight};
+        buttonLayout.maxSize = Vec2{56.0f, ControlHeight};
+        styleButtonRole(ctx, addComponentButton, ButtonRole::Primary, spec);
 
         const bool canAdd = !availableComponents.empty() && !engine.isPlaying();
         ctx.setEnabled(addComponentCombo, canAdd);

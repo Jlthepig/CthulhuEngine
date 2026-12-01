@@ -27,6 +27,7 @@ constexpr f32 HierarchyIndentWidth = 16.0f;
 constexpr f32 HierarchyChevronWidth = 16.0f;
 constexpr f32 HierarchyTextGap = 4.0f;
 constexpr f32 HierarchyIndentCap = 85.0f;
+constexpr f32 HierarchyIconWidth = 16.0f;
 
 std::string_view entityIcon(const flecs::entity &entity)
 {
@@ -114,7 +115,7 @@ bool hierarchyItemTextRect(Context &ctx, NodeHandle treeView, TreeViewItemId ite
     const f32 contentWidth = std::max(0.0f, outer.w - padding.horizontal());
 
     const f32 indent = std::min(static_cast<f32>(visible->depth) * HierarchyIndentWidth, HierarchyIndentCap);
-    const f32 textX = contentX + indent + HierarchyChevronWidth + HierarchyTextGap + IconSize + HierarchyTextGap;
+    const f32 textX = contentX + indent + HierarchyChevronWidth + HierarchyTextGap + HierarchyIconWidth + HierarchyTextGap;
     const f32 textWidth = contentX + contentWidth - textX - 4.0f;
 
     if (textWidth <= 0.0f)
@@ -147,16 +148,34 @@ void HierarchyPanel::build(Context &ctx, NodeHandle parent)
 {
     fillWithChild(ctx, parent);
 
-    IconButton action{};
-    hierarchy = createTitledPanel(ctx, parent, "sidebar-left", "Hierarchy", &action);
-    createEntityButton = action.button;
-    createEntityIcon = action.icon;
-    hierarchyTree = ctx.createTreeView(hierarchy);
+    titledPanel = createTitledPanel(ctx, parent, "sidebar-left", "Hierarchy", true);
+    hierarchy = titledPanel.panel;
+    createEntityButton = titledPanel.action.button;
+    createEntityIcon = titledPanel.action.icon;
+
+    hierarchyTree = ctx.createTreeView(titledPanel.body);
     ctx.setTreeViewMaxIndentWidth(hierarchyTree, HierarchyIndentCap);
-    ctx.style(hierarchyTree).all.indicator = ctx.theme().focus;
     auto layout = ctx.layoutStyle(hierarchyTree);
     layout.minSize = Vec2{0.0f, 120.0f};
     layout.preferredSize = Vec2{0.0f, 0.0f};
+
+    applyTheme(ctx, *themeSpec, {});
+}
+
+void HierarchyPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, const EditorThemeTextures &textures)
+{
+    themeSpec = &spec;
+    styleTitledPanel(ctx, titledPanel, spec, textures, spec.hierarchyPrefix, "Hierarchy");
+
+    auto treeStyle = ctx.style(hierarchyTree);
+    treeStyle.all.background = Color::transparent();
+    treeStyle.borderWidth = 0.0f;
+    treeStyle.shadow = ShadowStyle{};
+    treeStyle.all.indicator = spec.treeSelectionAccent;
+    treeStyle.all.text = spec.base.text;
+
+    if (ctx.isValid(hierarchyRenameInput))
+        styleInputField(ctx, hierarchyRenameInput, spec);
 }
 
 void HierarchyPanel::rebuildHierarchy(Context &ctx,
@@ -601,6 +620,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
 
         hierarchyRenameEntity = selectedEntity();
         hierarchyRenameItem = item;
+        styleInputField(ctx, hierarchyRenameInput, *themeSpec);
 
         auto inputLayout = ctx.layoutStyle(hierarchyRenameInput);
         inputLayout.padding = Padding{3.0f, 1.0f};

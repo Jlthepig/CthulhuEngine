@@ -16,8 +16,8 @@ namespace Cthulhu::Editor
 class ProjectInputEditor
 {
   public:
-    void build(octogui::Context &ctx, octogui::NodeHandle page, octogui::NodeHandle overlay, 
-              const Project::ProjectInputMap &input);
+    void build(octogui::Context &ctx, octogui::NodeHandle page, octogui::NodeHandle overlay, const Project::ProjectInputMap &input);
+    void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec);
     void update(octogui::Context &ctx, GLFWwindow *window, EditorDialog &dialog,
                 octogui::NodeHandle activated, octogui::NodeHandle entered, bool canEdit);
     void setEditable(octogui::Context &ctx, bool canEdit);
@@ -64,6 +64,10 @@ class ProjectInputEditor
     Handle actions{}, actionList{}, name{}, nameError{};
     Handle captureBackdrop{}, captureTitle{}, captureInput{}, captureMessage{};
     Handle lookSensitivity{}, lookInvert{};
+    Handle captureCard{}, captureListen{}, captureHint{};
+    std::vector<Handle> staticMutedLabels;
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+
     std::string filterText, rejectedName, renameError;
     float clickAge = 1.0f;
     bool renaming = false;

@@ -309,6 +309,9 @@ NodeHandle Context::createContainer(NodeHandle parent) {
   StyleProxy containerStyle = style(handle);
   containerStyle.all.background = Color::transparent();
   containerStyle.all.border = Color::transparent();
+  containerStyle.borderWidth = 0.0f;
+  containerStyle.bevel = BevelStyle{};
+  containerStyle.surfaceTexture = SurfaceTextureStyle{};
   containerStyle.shadow = ShadowStyle{};
 
   return handle;

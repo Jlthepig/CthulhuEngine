@@ -44,7 +44,13 @@ bool EditorUi::init(GLFWwindow *glfwWindow, const std::filesystem::path &resourc
     }
     (void)ctx.loadFont(octogui::FontSlot::Monospace, fallbackBody, EditorFontSize);
 
-    // Shared engine logo across all themes (per design directive).
+    // Shared engine logo and single unified v2 icon atlas across all themes.
+    const auto defaultAtlas = (resourcesRoot / "editor" / "icons" / "octogui_icons_v2.png").string();
+    if (!ctx.loadDefaultIconAtlas(defaultAtlas))
+    {
+        Log::Print("EDITOR ICONS NOT LOADED: " + defaultAtlas, "Editor", LogType::LOG_WARNING);
+    }
+
     (void)ctx.loadIcon("Cthulhu",
                        (resourcesRoot / "editor" / "icons" / "cthulhu.png").string(),
                        octogui::IconColorMode::Original);
@@ -64,10 +70,6 @@ bool EditorUi::init(GLFWwindow *glfwWindow, const std::filesystem::path &resourc
 void EditorUi::destroyThemeTextures() noexcept
 {
     ctx.destroyTexture(textures.grain);
-    ctx.destroyTexture(textures.corners);
-    ctx.destroyTexture(textures.statusSigil);
-    ctx.destroyTexture(textures.topBarRelief);
-    ctx.destroyTexture(textures.inspectorRelief);
     textures = {};
 }
 
@@ -91,42 +93,14 @@ void EditorUi::applyTheme(EditorThemeId id)
     loadOrFallback(octogui::FontSlot::Secondary, spec.headingFontFile, spec.headingFontSize, "Roboto-SemiBold.ttf");
     loadOrFallback(octogui::FontSlot::Monospace, spec.monoFontFile, spec.monoFontSize, "Roboto-Medium.ttf");
 
-    const auto defaultAtlas = (resourcesRoot / "editor" / "icons" / "octogui_icons_v2.png").string();
-    bool atlasLoaded = false;
-    if (!spec.assetFolder.empty())
+    if (!spec.assetFolder.empty() && spec.hasGrain)
     {
-        const auto themeDir = resourcesRoot / "editor" / "themes" / spec.assetFolder;
-        const auto themeAtlas = themeDir / "icons.png";
-        if (std::filesystem::exists(themeAtlas))
-            atlasLoaded = ctx.loadDefaultIconAtlas(themeAtlas.string());
-
-        if (spec.hasGrain)
-            textures.grain = ctx.loadTexture((themeDir / "grain.png").string(), octogui::TextureWrap::Repeat);
-        if (spec.hasCorners)
-            textures.corners = ctx.loadTexture((themeDir / "corners.png").string(), octogui::TextureWrap::Clamp);
-        if (spec.hasStatusSigil)
-            textures.statusSigil = ctx.loadTexture((themeDir / "status_sigil.png").string(), octogui::TextureWrap::Clamp);
-        if (spec.hasTopBarRelief)
-            textures.topBarRelief = ctx.loadTexture((themeDir / "topbar_relief.png").string(), octogui::TextureWrap::Clamp);
-        if (spec.hasInspectorRelief)
-            textures.inspectorRelief = ctx.loadTexture((themeDir / "inspector_relief.png").string(), octogui::TextureWrap::Clamp);
-    }
-
-    if (!atlasLoaded && !ctx.loadDefaultIconAtlas(defaultAtlas))
-    {
-        Log::Print("EDITOR ICONS NOT LOADED: " + defaultAtlas, "Editor", LogType::LOG_WARNING);
+        const auto grainPath = resourcesRoot / "editor" / "themes" / spec.assetFolder / "grain.png";
+        if (std::filesystem::exists(grainPath))
+            textures.grain = ctx.loadTexture(grainPath.string(), octogui::TextureWrap::Repeat);
     }
 
     ctx.setTheme(spec.base);
-
-    auto panel = ctx.defaultStyle(octogui::NodeType::Container);
-    panel.cornerStyle = spec.cornerStyle;
-    panel.bevel = spec.panelBevel;
-    panel.shadow = spec.panelShadow;
-    if (textures.grain.isValid())
-        panel.surfaceTexture = octogui::SurfaceTextureStyle{textures.grain, octogui::Vec2{128.0f, 128.0f}, octogui::Color::white()};
-    else
-        panel.surfaceTexture = octogui::SurfaceTextureStyle{};
 
     auto button = ctx.defaultStyle(octogui::NodeType::Button);
     button.cornerStyle = spec.cornerStyle;
@@ -160,13 +134,6 @@ void EditorUi::applyTheme(EditorThemeId id)
     checkbox.cornerStyle = spec.cornerStyle;
     checkbox.all.background = spec.wellBg;
     checkbox.normal.border = spec.base.borderStrong;
-
-    auto tree = ctx.defaultStyle(octogui::NodeType::TreeView);
-    tree.all.background = octogui::Color::transparent();
-    tree.borderWidth = 0.0f;
-    tree.shadow = octogui::ShadowStyle{};
-    tree.surfaceTexture = octogui::SurfaceTextureStyle{};
-    tree.all.indicator = spec.treeSelectionAccent;
 }
 
 void EditorUi::shutdown()

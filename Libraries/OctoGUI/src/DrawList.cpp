@@ -35,15 +35,7 @@ void DrawList::addRectOutline(Rect rect, Color color, f32 thickness) {
 }
 
 void DrawList::addImage(TextureHandle texture, Rect rect, Color tint) {
-  if (!texture.isValid() || rect.isEmpty() || tint.isTransparent()) {
-    return;
-  }
-
-  DrawCommand &cmd = add(DrawCommandType::Rect);
-  cmd.rect = rect;
-  cmd.color = tint;
-  cmd.texture = texture;
-  cmd.thickness = 0.0f;
+  addTexturedRect(rect, Rect{0.0f, 0.0f, 1.0f, 1.0f}, texture, tint);
 }
 
 void DrawList::addTexturedRect(Rect rect, Rect uv, TextureHandle texture,

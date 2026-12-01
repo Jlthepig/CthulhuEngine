@@ -110,7 +110,7 @@ std::string bindingLabel(InputBinding binding)
     return "Key " + std::to_string(key);
 }
 
-NodeHandle iconButton(Context &ctx, NodeHandle parent, std::string_view icon, std::string_view tooltip)
+NodeHandle iconButton(Context &ctx, NodeHandle parent, std::string_view icon, std::string_view tooltip, const EditorThemeSpec &spec)
 {
     const auto button = ctx.createButton(parent, "");
     auto layout = ctx.layoutStyle(button);
@@ -120,11 +120,11 @@ NodeHandle iconButton(Context &ctx, NodeHandle parent, std::string_view icon, st
     layout.maxSize = Vec2{IconButtonSize, IconButtonSize};
     layout.horizontalAlignment = Alignment::Center;
     layout.verticalAlignment = Alignment::Center;
-    styleGhostButton(ctx, button);
+    styleGhostButton(ctx, button, spec);
 
     const auto image = ctx.createIcon(button, icon);
     ctx.setIconSize(image, IconSize);
-    ctx.setIconColor(image, ctx.theme().textMuted);
+    ctx.setIconColor(image, spec.base.textMuted);
     ctx.setTooltip(button, tooltip);
     return button;
 }
@@ -149,6 +149,7 @@ std::string lowered(std::string_view text)
 
 void ProjectInputEditor::build(Context &ctx, NodeHandle page, NodeHandle overlay, const ProjectInputMap &input)
 {
+    staticMutedLabels.clear();
     saved = draft = input;
     renaming = invalidRename = false;
     rejectedName.clear();
@@ -181,22 +182,28 @@ void ProjectInputEditor::build(Context &ctx, NodeHandle page, NodeHandle overlay
 
     const auto controls = ctx.createCollapsibleSection(page, "Built-in Controls", false);
     const auto controlBody = ctx.collapsibleSectionContent(controls);
-    (void)mutedLabel(ctx, controlBody, "Choose which action drives each built-in FPS control.");
+    staticMutedLabels.push_back(mutedLabel(ctx, controlBody, "Choose which action drives each built-in FPS control."));
     for (std::size_t i = 0; i < assignments.size(); ++i)
     {
         const auto line = row(ctx, controlBody);
         const auto label = mutedLabel(ctx, line, controlLabels[i]);
+        staticMutedLabels.push_back(label);
         ctx.layoutStyle(label).preferredSize = Vec2{128.0f, 0.0f};
         assignments[i] = ctx.createComboBox(line, {});
+        auto assignLayout = ctx.layoutStyle(assignments[i]);
+        assignLayout.minSize = Vec2{180.0f, ControlHeight};
+        assignLayout.preferredSize = Vec2{220.0f, ControlHeight};
+        assignLayout.maxSize = Vec2{260.0f, ControlHeight};
         noBindings[i] = ctx.createLabel(line, "No bindings");
         ctx.style(noBindings[i]).all.text = WarningColor;
     }
 
     const auto look = ctx.createCollapsibleSection(page, "Mouse Look", false);
     const auto lookBody = ctx.collapsibleSectionContent(look);
-    (void)mutedLabel(ctx, lookBody, "How the mouse turns the player's view in Play.");
+    staticMutedLabels.push_back(mutedLabel(ctx, lookBody, "How the mouse turns the player's view in Play."));
     const auto sensitivityLine = row(ctx, lookBody);
     const auto sensitivityLabel = mutedLabel(ctx, sensitivityLine, "Sensitivity");
+    staticMutedLabels.push_back(sensitivityLabel);
     ctx.layoutStyle(sensitivityLabel).preferredSize = Vec2{128.0f, 0.0f};
     lookSensitivity = ctx.createNumericInput(sensitivityLine, draft.look.sensitivity);
     ctx.layoutStyle(lookSensitivity).preferredSize = Vec2{120.0f, 0.0f};
@@ -218,46 +225,98 @@ void ProjectInputEditor::build(Context &ctx, NodeHandle page, NodeHandle overlay
     backdropLayout.verticalAlignment = Alignment::Center;
     backdropLayout.padding = Padding{SpaceL};
 
-    const auto card = ctx.createPanel(captureBackdrop);
-    ctx.style(card).all.background = ctx.theme().surfaceRaised;
-    ctx.style(card).shadow = ctx.theme().elevationHigh;
-    ctx.style(card).cornerRadius = 6.0f;
-    auto cardLayout = ctx.layoutStyle(card);
+    captureCard = ctx.createPanel(captureBackdrop);
+    ctx.style(captureCard).all.background = ctx.theme().surfaceRaised;
+    ctx.style(captureCard).shadow = ctx.theme().elevationHigh;
+    ctx.style(captureCard).cornerRadius = 6.0f;
+    auto cardLayout = ctx.layoutStyle(captureCard);
     cardLayout.preferredSize = Vec2{380.0f, 0.0f};
     cardLayout.fitContentY = true;
     cardLayout.padding = Padding{SpaceXl};
     cardLayout.gap = SpaceL;
 
-    captureTitle = ctx.createLabel(card, "");
+    captureTitle = ctx.createLabel(captureCard, "");
     ctx.setFontSlot(captureTitle, FontSlot::Secondary);
     ctx.layoutStyle(captureTitle).preferredSize = Vec2{0.0f, RowHeight};
     ctx.layoutStyle(captureTitle).clip = true;
 
-    const auto listen = ctx.createPanel(card);
-    auto listenStyle = ctx.style(listen);
+    captureListen = ctx.createPanel(captureCard);
+    auto listenStyle = ctx.style(captureListen);
     listenStyle.all.background = ctx.theme().surface;
     listenStyle.all.border = ctx.theme().focus;
     listenStyle.borderWidth = 1.0f;
     listenStyle.cornerRadius = ctx.theme().controlRadius;
     listenStyle.shadow = ShadowStyle{};
-    auto listenLayout = ctx.layoutStyle(listen);
+    auto listenLayout = ctx.layoutStyle(captureListen);
     listenLayout.mode = LayoutMode::Vertical;
     listenLayout.horizontalAlignment = Alignment::Center;
     listenLayout.verticalAlignment = Alignment::Center;
     listenLayout.preferredSize = Vec2{0.0f, 64.0f};
 
-    captureInput = ctx.createLabel(listen, "");
+    captureInput = ctx.createLabel(captureListen, "");
     ctx.setFontSlot(captureInput, FontSlot::Secondary);
 
-    captureMessage = ctx.createLabel(card, "");
+    captureMessage = ctx.createLabel(captureCard, "");
     ctx.layoutStyle(captureMessage).preferredSize = Vec2{0.0f, RowHeight};
     ctx.layoutStyle(captureMessage).clip = true;
-    const auto hint = mutedLabel(ctx, card, "Press any key or mouse button. Escape cancels.");
-    ctx.layoutStyle(hint).preferredSize = Vec2{0.0f, RowHeight};
+    captureHint = mutedLabel(ctx, captureCard, "Press any key or mouse button. Escape cancels.");
+    ctx.layoutStyle(captureHint).preferredSize = Vec2{0.0f, RowHeight};
     ctx.setVisible(captureBackdrop, false);
 
     noticeText(ctx, newNameError, {});
     showNotice(ctx, {});
+    applyTheme(ctx, *themeSpec);
+}
+
+void ProjectInputEditor::applyTheme(Context &ctx, const EditorThemeSpec &spec)
+{
+    themeSpec = &spec;
+    if (!ctx.isValid(filter))
+        return;
+
+    styleInputField(ctx, filter, spec);
+    styleInputField(ctx, newName, spec);
+    styleButtonRole(ctx, addAction, ButtonRole::Neutral, spec);
+    styleButtonRole(ctx, revert, ButtonRole::Ghost, spec);
+    ctx.style(newNameError).all.text = spec.dangerColor;
+    ctx.style(notice).all.text = spec.base.textMuted;
+
+    for (const Handle label : staticMutedLabels)
+        ctx.style(label).all.text = spec.base.textMuted;
+
+    for (std::size_t i = 0; i < assignments.size(); ++i)
+    {
+        styleInputField(ctx, assignments[i], spec);
+        ctx.style(noBindings[i]).all.text = spec.warningColor;
+    }
+
+    styleInputField(ctx, lookSensitivity, spec);
+    ctx.setFontSlot(lookSensitivity, FontSlot::Monospace);
+    styleCheckboxControl(ctx, lookInvert, spec);
+
+    auto cardStyle = ctx.style(captureCard);
+    cardStyle.all.background = spec.base.surfaceRaised;
+    cardStyle.all.border = spec.base.borderStrong;
+    cardStyle.borderWidth = 1.0f;
+    cardStyle.cornerRadius = spec.base.panelRadius;
+    cardStyle.cornerStyle = spec.cornerStyle;
+    cardStyle.bevel = spec.panelBevel;
+    cardStyle.shadow = spec.base.elevationHigh;
+
+    auto listenStyle = ctx.style(captureListen);
+    listenStyle.all.background = spec.wellBg;
+    listenStyle.all.border = spec.base.focus;
+    listenStyle.borderWidth = 1.0f;
+    listenStyle.cornerRadius = spec.base.controlRadius;
+    listenStyle.cornerStyle = spec.cornerStyle;
+    listenStyle.bevel = spec.wellBevel;
+    listenStyle.shadow = ShadowStyle{};
+
+    ctx.style(captureTitle).all.text = spec.panelTitleText;
+    ctx.setFontSlot(captureInput, FontSlot::Monospace);
+    ctx.style(captureInput).all.text = spec.base.focus;
+    ctx.style(captureHint).all.text = spec.base.textMuted;
+
     refresh(ctx);
 }
 
@@ -319,6 +378,7 @@ void ProjectInputEditor::refresh(Context &ctx)
     const auto needle = lowered(filterText);
     for (const auto &action : draft.actions)
     {
+        const EditorThemeSpec &spec = *themeSpec;
         const bool current = action.id == selected;
         const bool editing = renaming && current;
         if (!editing && !needle.empty() && lowered(action.name).find(needle) == std::string::npos)
@@ -329,9 +389,12 @@ void ProjectInputEditor::refresh(Context &ctx)
 
         const auto header = ctx.createPanel(actionList);
         auto headerStyle = ctx.style(header);
-        headerStyle.all.background = current ? ctx.theme().surfaceActive : ctx.theme().surface;
-        headerStyle.borderWidth = 0.0f;
-        headerStyle.cornerRadius = ctx.theme().controlRadius;
+        headerStyle.all.background = current ? spec.base.accent.withAlpha(0.16f) : spec.panelBgSecondary;
+        headerStyle.all.gradient = LinearGradient{};
+        headerStyle.all.border = current ? spec.base.focus : spec.base.border;
+        headerStyle.borderWidth = 1.0f;
+        headerStyle.cornerRadius = spec.base.controlRadius;
+        headerStyle.cornerStyle = spec.cornerStyle;
         headerStyle.shadow = ShadowStyle{};
         auto headerLayout = ctx.layoutStyle(header);
         headerLayout.mode = LayoutMode::Horizontal;
@@ -343,13 +406,14 @@ void ProjectInputEditor::refresh(Context &ctx)
         if (editing)
         {
             name = ctx.createTextInput(header, pendingName.empty() ? std::string_view(action.name) : std::string_view(pendingName), "Action name");
+            styleInputField(ctx, name, spec);
             ctx.layoutStyle(name).preferredSize = Vec2{220.0f, ControlHeight};
             ctx.layoutStyle(name).clip = true;
         }
         else
         {
             entry.label = ctx.createButton(header, action.name);
-            styleGhostButton(ctx, entry.label);
+            styleGhostButton(ctx, entry.label, spec);
             ctx.setTextAlign(entry.label, TextAlign::Start, TextAlign::Center);
             ctx.setFontSlot(entry.label, FontSlot::Secondary);
             auto labelLayout = ctx.layoutStyle(entry.label);
@@ -367,19 +431,27 @@ void ProjectInputEditor::refresh(Context &ctx)
             usedBy += usedBy.empty() ? "Used by " : ", ";
             usedBy += controlLabels[i];
         }
-        const auto used = mutedLabel(ctx, header, usedBy);
-        ctx.layoutStyle(used).preferredSize = Vec2{};
+        const auto usedHost = ctx.createContainer(header);
+        auto usedHostLayout = ctx.layoutStyle(usedHost);
+        usedHostLayout.mode = LayoutMode::Stack;
+        usedHostLayout.horizontalAlignment = Alignment::Stretch;
+        usedHostLayout.verticalAlignment = Alignment::Center;
+        usedHostLayout.minSize = Vec2{0.0f, ControlHeight};
+        usedHostLayout.preferredSize = Vec2{0.0f, ControlHeight};
+        usedHostLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
+        usedHostLayout.clip = true;
+        const auto used = mutedLabel(ctx, usedHost, usedBy);
         ctx.setTooltip(used, usedBy);
 
-        entry.addBinding = iconButton(ctx, header, "plus", "Add binding");
-        entry.remove = iconButton(ctx, header, "trash", "Delete action");
+        entry.addBinding = iconButton(ctx, header, "plus", "Add binding", spec);
+        entry.remove = iconButton(ctx, header, "trash", "Delete action", spec);
 
         if (editing)
         {
             nameError = ctx.createLabel(actionList, "");
             ctx.layoutStyle(nameError).clip = true;
             ctx.layoutStyle(nameError).padding = Padding{SpaceL, 0.0f};
-            ctx.style(nameError).all.text = DangerColor;
+            ctx.style(nameError).all.text = spec.dangerColor;
             noticeText(ctx, nameError, renameError);
             if (nameFocused)
                 ctx.setFocused(name);
@@ -402,8 +474,21 @@ void ProjectInputEditor::refresh(Context &ctx)
             lineLayout.gap = SpaceS;
 
             const auto label = ctx.createLabel(line, bindingLabel(binding));
-            ctx.layoutStyle(label).preferredSize = Vec2{196.0f, 0.0f};
-            ctx.layoutStyle(label).clip = true;
+            ctx.setFontSlot(label, FontSlot::Monospace);
+            ctx.setTextAlign(label, TextAlign::Center, TextAlign::Center);
+            auto chipLayout = ctx.layoutStyle(label);
+            chipLayout.minSize = Vec2{32.0f, ControlHeight - 2.0f};
+            chipLayout.preferredSize = Vec2{0.0f, ControlHeight - 2.0f};
+            chipLayout.padding = Padding{SpaceM, 0.0f};
+            chipLayout.clip = true;
+            auto chipStyle = ctx.style(label);
+            chipStyle.all.background = spec.wellBg;
+            chipStyle.all.border = spec.wellBorder;
+            chipStyle.borderWidth = 1.0f;
+            chipStyle.cornerRadius = spec.base.smallRadius;
+            chipStyle.cornerStyle = spec.cornerStyle;
+            chipStyle.bevel = spec.wellBevel;
+            chipStyle.all.text = spec.wellText;
 
             std::string overlap;
             for (const auto &other : draft.actions)
@@ -413,14 +498,22 @@ void ProjectInputEditor::refresh(Context &ctx)
                 overlap += overlap.empty() ? "Also bound to " : ", ";
                 overlap += other.name;
             }
-            const auto warning = ctx.createLabel(line, overlap);
-            ctx.layoutStyle(warning).preferredSize = Vec2{};
+            const auto warningHost = ctx.createContainer(line);
+            auto warningHostLayout = ctx.layoutStyle(warningHost);
+            warningHostLayout.mode = LayoutMode::Stack;
+            warningHostLayout.horizontalAlignment = Alignment::Stretch;
+            warningHostLayout.verticalAlignment = Alignment::Center;
+            warningHostLayout.minSize = Vec2{0.0f, ControlHeight};
+            warningHostLayout.preferredSize = Vec2{0.0f, ControlHeight};
+            warningHostLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
+            warningHostLayout.clip = true;
+            const auto warning = ctx.createLabel(warningHost, overlap);
             ctx.layoutStyle(warning).clip = true;
-            ctx.style(warning).all.text = WarningColor;
+            ctx.style(warning).all.text = spec.warningColor;
             ctx.setTooltip(warning, overlap);
 
-            entry.bindings.push_back({iconButton(ctx, line, "refresh", "Replace binding"),
-                                      iconButton(ctx, line, "close", "Remove binding")});
+            entry.bindings.push_back({iconButton(ctx, line, "refresh", "Replace binding", spec),
+                                      iconButton(ctx, line, "close", "Remove binding", spec)});
         }
     }
 
@@ -762,7 +855,7 @@ void ProjectInputEditor::showCapture(Context &ctx, std::string_view input, std::
 {
     ctx.setText(captureInput, input);
     noticeText(ctx, captureMessage, message);
-    ctx.style(captureMessage).all.text = error ? DangerColor : ctx.theme().textMuted;
+    ctx.style(captureMessage).all.text = error ? themeSpec->dangerColor : ctx.theme().textMuted;
 }
 
 void ProjectInputEditor::startCapture(Context &ctx, GLFWwindow *window, std::optional<std::size_t> index)

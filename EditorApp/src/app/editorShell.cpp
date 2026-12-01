@@ -34,8 +34,14 @@ void fillWithChild(Context &ctx, NodeHandle pane)
 
 void seeThrough(Context &ctx, NodeHandle node)
 {
-    ctx.style(node).all.background = Color::transparent();
-    ctx.style(node).shadow = ShadowStyle{};
+    auto style = ctx.style(node);
+    style.all.background = Color::transparent();
+    style.all.gradient = LinearGradient{};
+    style.all.border = Color::transparent();
+    style.borderWidth = 0.0f;
+    style.bevel = BevelStyle{};
+    style.surfaceTexture = SurfaceTextureStyle{};
+    style.shadow = ShadowStyle{};
 }
 
 void fixedSize(Context &ctx, NodeHandle node, f32 width, f32 height)
@@ -45,11 +51,12 @@ void fixedSize(Context &ctx, NodeHandle node, f32 width, f32 height)
     layout.preferredSize = Vec2{width, height};
 }
 
-void verticalSeparator(Context &ctx, NodeHandle parent, f32 height)
+NodeHandle verticalSeparator(Context &ctx, NodeHandle parent, f32 height)
 {
     const NodeHandle separator = ctx.createSeparator(parent);
     ctx.setSeparatorOrientation(separator, SeparatorOrientation::Vertical);
     fixedSize(ctx, separator, 1.0f, height);
+    return separator;
 }
 
 IconButton iconButton(Context &ctx, NodeHandle parent, std::string_view icon)
@@ -66,8 +73,13 @@ IconButton iconButton(Context &ctx, NodeHandle parent, std::string_view icon)
 
     auto style = ctx.style(result.button);
     style.all.background = Color::transparent();
+    style.all.gradient = LinearGradient{};
     style.borderWidth = 0.0f;
     style.cornerRadius = 0.0f;
+    style.pressedOffsetY = 0.0f;
+    style.bevel = BevelStyle{};
+    style.shadow = ShadowStyle{};
+    style.focusRing = FocusRingStyle{};
     style.hovered.background = ctx.theme().surfaceHovered;
     style.active.background = ctx.theme().surfaceActive;
 
@@ -76,10 +88,25 @@ IconButton iconButton(Context &ctx, NodeHandle parent, std::string_view icon)
     return result;
 }
 
-void styleToggle(Context &ctx, const IconButton &toggle, bool on)
+void styleToggle(Context &ctx, const IconButton &toggle, bool on, const EditorThemeSpec &spec)
 {
-    const Theme &theme = ctx.theme();
-    ctx.style(toggle.button).normal.background = on ? theme.accent : Color::transparent();
+    const Theme &theme = spec.base;
+    auto style = ctx.style(toggle.button);
+    style.all.gradient = LinearGradient{};
+    style.borderWidth = 0.0f;
+    style.cornerRadius = 0.0f;
+    style.pressedOffsetY = 0.0f;
+    style.bevel = BevelStyle{};
+    style.focusRing = FocusRingStyle{};
+    style.normal.background = on ? theme.accent : Color::transparent();
+    style.focused.background = style.normal.background;
+    style.hovered.background = on ? theme.accentHovered : theme.surfaceHovered;
+    style.active.background = on ? theme.accentActive : theme.surfaceActive;
+    style.shadow = on ? spec.activeGlowShadow : ShadowStyle{};
+    if (on && spec.activeToolBottomLed)
+        style.accentEdge = AccentEdgeStyle{theme.focus, 2.0f, 3.0f, AccentEdgeSide::Bottom};
+    else
+        style.accentEdge = AccentEdgeStyle{};
     ctx.setIconColor(toggle.icon, on ? theme.accentText : theme.text);
 }
 
@@ -102,11 +129,13 @@ void EditorShell::build(Context &ctx)
     fillWithChild(ctx, root);
 
     const NodeHandle editorContent = ctx.createContainer(root);
+    editorContentNode = editorContent;
+    seeThrough(ctx, editorContent);
     auto editorLayout = ctx.layoutStyle(editorContent);
     editorLayout.mode = LayoutMode::Vertical;
     editorLayout.horizontalAlignment = Alignment::Stretch;
 
-    const NodeHandle topBar = ctx.createPanel(editorContent);
+    topBar = ctx.createPanel(editorContent);
     fixedBar(ctx, topBar, TopBarHeight);
     ctx.style(topBar).shadow = TopBarShadow;
     ctx.setZLayer(topBar, 1);
@@ -114,7 +143,6 @@ void EditorShell::build(Context &ctx)
     topLayout.gap = SpaceM;
     topLayout.padding = Padding{SpaceL, 0.0f};
     topLayout.horizontalAlignment = Alignment::Start;
-
     const NodeHandle topLeft = ctx.createContainer(topBar);
     auto leftLayout = ctx.layoutStyle(topLeft);
     leftLayout.mode = LayoutMode::Horizontal;
@@ -123,24 +151,21 @@ void EditorShell::build(Context &ctx)
     leftLayout.minSize = Vec2{0.0f, ControlHeight};
     leftLayout.preferredSize = Vec2{0.0f, ControlHeight};
     leftLayout.clip = true;
-
     const NodeHandle logo = ctx.createIcon(topLeft, "Cthulhu");
     ctx.setIconSize(logo, LogoSize);
-
-    verticalSeparator(ctx, topLeft, IconSize);
-
+    brandWordmark = ctx.createLabel(topLeft, "CTHULHU");
+    ctx.setFontSlot(brandWordmark, FontSlot::Secondary);
+    ctx.setTextAlign(brandWordmark, TextAlign::Start, TextAlign::Center);
+    brandSep = verticalSeparator(ctx, topLeft, IconSize);
     const char *menuNames[] = {"File", "Edit", "View", "Project"};
     NodeHandle *menuButtons[] = {&fileButton, &editButton, &viewButton, &projectButton};
-
     for (std::size_t i = 0; i < std::size(menuNames); ++i)
     {
         const auto button = ctx.createButton(topLeft, menuNames[i]);
         *menuButtons[i] = button;
         fixedSize(ctx, button, 0.0f, ControlHeight);
-        // 10 px each side: OctoGUI adds 8 px after the text when sizing to it.
         ctx.layoutStyle(button).padding = Padding{SpaceM + SpaceXs, 0.0f, SpaceXs, 0.0f};
         ctx.setTextAlign(button, TextAlign::Start, TextAlign::Center);
-
         auto style = ctx.style(button);
         style.all.background = Color::transparent();
         style.all.gradient = LinearGradient{};
@@ -150,8 +175,7 @@ void EditorShell::build(Context &ctx)
         style.hovered.background = ctx.theme().surfaceHovered;
         style.active.background = ctx.theme().surfaceActive;
     }
-
-    const NodeHandle playGroup = ctx.createPanel(topBar);
+    playGroup = ctx.createPanel(topBar);
     auto groupLayout = ctx.layoutStyle(playGroup);
     groupLayout.mode = LayoutMode::Horizontal;
     groupLayout.verticalAlignment = Alignment::Center;
@@ -162,27 +186,25 @@ void EditorShell::build(Context &ctx)
     groupLayout.minSize = groupSize;
     groupLayout.preferredSize = groupSize;
     groupLayout.maxSize = groupSize;
-
     auto groupStyle = ctx.style(playGroup);
     groupStyle.all.background = ctx.theme().surfaceRaised;
     groupStyle.all.border = ctx.theme().border;
     groupStyle.borderWidth = 1.0f;
     groupStyle.cornerRadius = ctx.theme().controlRadius;
     groupStyle.shadow = ShadowStyle{};
-
     playButton = iconButton(ctx, playGroup, "play");
-    verticalSeparator(ctx, playGroup, ControlHeight);
+    playSeparators[0] = verticalSeparator(ctx, playGroup, ControlHeight);
     playCurrentSceneButton = iconButton(ctx, playGroup, "play-current-scene");
-    verticalSeparator(ctx, playGroup, ControlHeight);
+    playSeparators[1] = verticalSeparator(ctx, playGroup, ControlHeight);
     pauseButton = iconButton(ctx, playGroup, "pause");
-    verticalSeparator(ctx, playGroup, ControlHeight);
+    playSeparators[2] = verticalSeparator(ctx, playGroup, ControlHeight);
     stopButton = iconButton(ctx, playGroup, "stop");
-
-    (void)ctx.createContainer(topBar);
-
-    styleToggle(ctx, playButton, false);
-    styleToggle(ctx, playCurrentSceneButton, false);
-
+    const NodeHandle topRight = ctx.createContainer(topBar);
+    auto rightLayout = ctx.layoutStyle(topRight);
+    rightLayout.minSize = Vec2{0.0f, ControlHeight};
+    rightLayout.preferredSize = Vec2{0.0f, ControlHeight};
+    styleToggle(ctx, playButton, false, *themeSpec);
+    styleToggle(ctx, playCurrentSceneButton, false, *themeSpec);
     const auto setPlayTooltip = [&](NodeHandle button, std::string text, Shortcuts::Action action) {
         const auto shortcut = Shortcuts::label(action);
         if (!shortcut.empty())
@@ -192,83 +214,69 @@ void EditorShell::build(Context &ctx)
     setPlayTooltip(playButton.button, "Play Main Scene", Shortcuts::Action::TogglePlay);
     setPlayTooltip(playCurrentSceneButton.button, "Play Current Scene", Shortcuts::Action::PlayCurrentScene);
     setPlayTooltip(stopButton.button, "Stop", Shortcuts::Action::TogglePlay);
-
-    styleToggle(ctx, pauseButton, false);
+    styleToggle(ctx, pauseButton, false, *themeSpec);
     ctx.setEnabled(pauseButton.button, false);
     ctx.setEnabled(stopButton.button, false);
     ctx.setIconColor(pauseButton.icon, ctx.theme().textDisabled);
     ctx.setIconColor(stopButton.icon, ctx.theme().textDisabled);
-
     ctx.setIconColor(playButton.icon, ctx.theme().textDisabled);
     ctx.setIconColor(playCurrentSceneButton.icon, ctx.theme().textDisabled);
-
     // left >> hierarchy viewport and browser. right >> inspector.
-    const NodeHandle workspace = ctx.createSplitContainer(editorContent, SplitOrientation::Horizontal, 0.80f);
+    workspaceSplit = ctx.createSplitContainer(editorContent, SplitOrientation::Horizontal, 0.80f);
+    const NodeHandle workspace = workspaceSplit;
     ctx.setSplitMinimumSizes(workspace, 444.0f, 280.0f);
     styleSplitter(ctx, workspace);
     seeThrough(ctx, workspace);
-
     const NodeHandle mainPane = ctx.splitFirstPane(workspace);
+    mainPaneNode = mainPane;
     fillWithChild(ctx, mainPane);
     seeThrough(ctx, mainPane);
-
     // top >> hierarchy and viewport. bottom >> content browser
     const NodeHandle mainContent = ctx.createSplitContainer(mainPane, SplitOrientation::Vertical, 0.72f);
     ctx.setSplitMinimumSizes(mainContent, 260.0f, 180.0f);
     styleSplitter(ctx, mainContent);
     seeThrough(ctx, mainContent);
-
-     const NodeHandle upperPane = ctx.splitFirstPane(mainContent);
+    const NodeHandle upperPane = ctx.splitFirstPane(mainContent);
+    upperPaneNode = upperPane;
     fillWithChild(ctx, upperPane);
     seeThrough(ctx, upperPane);
-
     const NodeHandle hierarchyViewport = ctx.createSplitContainer(upperPane, SplitOrientation::Horizontal, 0.18f);
     ctx.setSplitMinimumSizes(hierarchyViewport, 180.0f, 260.0f);
     styleSplitter(ctx, hierarchyViewport);
     seeThrough(ctx, hierarchyViewport);
-
     hierarchyPanelUI.build(ctx, ctx.splitFirstPane(hierarchyViewport));
-
     const auto viewportPane = ctx.splitSecondPane(hierarchyViewport);
+    viewportPaneNode = viewportPane;
     ctx.layoutStyle(viewportPane).mode = LayoutMode::Vertical;
     ctx.layoutStyle(viewportPane).gap = 0.0f;
     ctx.layoutStyle(viewportPane).clip = true;
     seeThrough(ctx, viewportPane);
-
     buildSceneTabBar(ctx, viewportPane);
     sceneNode = ctx.createContainer(viewportPane);
     fillWithChild(ctx, sceneNode);
     seeThrough(ctx, sceneNode);
     viewportPanelUI.build(ctx, sceneNode);
-
     const NodeHandle inspectorPane = ctx.splitSecondPane(workspace);
     fillWithChild(ctx, inspectorPane);
-    const NodeHandle inspector = createTitledPanel(ctx, inspectorPane, "sliders", "Inspector");
-    inspectorUI.build(ctx, inspector);
-
+    inspectorTitled = createTitledPanel(ctx, inspectorPane, "sliders", "Inspector");
+    inspectorUI.build(ctx, inspectorTitled.body);
     contentBrowserUI.build(ctx, ctx.splitSecondPane(mainContent));
-
-    for (const NodeHandle pane : {ctx.splitFirstPane(hierarchyViewport), viewportPane, inspectorPane,
-                                  ctx.splitSecondPane(mainContent)})
-        ctx.layoutStyle(pane).padding = Padding{SpaceXs};
-    ctx.layoutStyle(workspace).padding = Padding{SpaceXs};
-
-    const NodeHandle statusBar = ctx.createPanel(editorContent);
+    ctx.layoutStyle(workspace).padding = Padding{themeSpec->seamGap};
+    statusBar = ctx.createPanel(editorContent);
     fixedBar(ctx, statusBar, StatusBarHeight);
     ctx.layoutStyle(statusBar).gap = SpaceM;
-
+    ctx.layoutStyle(statusBar).padding = Padding{SpaceL, 0.0f};
     cameraStatusLabel = ctx.createLabel(statusBar, "");
     ctx.style(cameraStatusLabel).all.text = ctx.theme().textMuted;
     ctx.setVisible(cameraStatusLabel, false);
-
     (void)ctx.createContainer(statusBar);
-
     missingAssetsButton = ctx.createButton(statusBar, "Missing Assets...");
     fixedSize(ctx, missingAssetsButton, 0.0f, StatusBarHeight - 2.0f * SpaceXs);
     ctx.layoutStyle(missingAssetsButton).padding = Padding{SpaceM, 0.0f};
     {
         auto style = ctx.style(missingAssetsButton);
         style.all.background = Color::transparent();
+        style.all.gradient = LinearGradient{};
         style.borderWidth = 0.0f;
         style.all.text = ctx.theme().textMuted;
         style.hovered.background = ctx.theme().surfaceHovered;
@@ -276,8 +284,8 @@ void EditorShell::build(Context &ctx)
         style.active.background = ctx.theme().surfaceActive;
         style.disabled.text = ctx.theme().textDisabled;
     }
-
     sceneStatusLabel = ctx.createLabel(statusBar, "");
+    ctx.setFontSlot(sceneStatusLabel, FontSlot::Monospace);
     ctx.style(sceneStatusLabel).all.text = ctx.theme().textMuted;
 
     exitDialog.build(ctx, root, editorContent);
@@ -289,6 +297,120 @@ void EditorShell::build(Context &ctx)
     layoutSettings = loadEditorLayout();
     lastLayoutAttempt = layoutSettings;
     applyLayout(ctx);
+}
+
+void EditorShell::applyTheme(EditorUi &ui, Engine &engine)
+{
+    auto &ctx = ui.context();
+    activeTheme = ui.activeThemeId();
+    const EditorThemeSpec &spec = ui.themeSpec();
+    const EditorThemeTextures &textures = ui.themeTextures();
+    themeSpec = &spec;
+
+    const auto gutter = spec.base.background;
+    engine.getRenderer().setScreenClearColor(glm::vec4(gutter.r, gutter.g, gutter.b, 1.0f));
+
+    for (const NodeHandle node : {ctx.root(), editorContentNode, workspaceSplit, mainPaneNode,
+                                  layoutSplits[1], upperPaneNode, layoutSplits[2],
+                                  viewportPaneNode, sceneNode})
+    {
+        if (ctx.isValid(node))
+            seeThrough(ctx, node);
+    }
+
+    auto topStyle = ctx.style(topBar);
+    topStyle.all.background = spec.base.surface;
+    topStyle.all.gradient = spec.topBarGradient;
+    topStyle.all.border = Color::transparent();
+    topStyle.borderWidth = 0.0f;
+    topStyle.cornerRadius = 0.0f;
+    topStyle.bevel = spec.panelBevel;
+    topStyle.shadow = spec.topBarShadow;
+    topStyle.accentEdge = AccentEdgeStyle{spec.base.border, 1.0f, 0.0f, AccentEdgeSide::Bottom};
+
+    const float wordmarkWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText("CTHULHU").x) + 4.0f;
+    fixedSize(ctx, brandWordmark, wordmarkWidth, ControlHeight);
+    ctx.layoutStyle(brandWordmark).maxSize = Vec2{wordmarkWidth, ControlHeight};
+    ctx.style(brandWordmark).all.text = spec.panelTitleText;
+
+    ctx.style(brandSep).all.background = spec.base.borderStrong;
+    ctx.style(brandSep).all.border = spec.base.borderStrong;
+
+    for (const NodeHandle button : {fileButton, editButton, viewButton, projectButton})
+    {
+        styleGhostButton(ctx, button, spec);
+        ctx.style(button).normal.text = spec.base.text;
+        ctx.style(button).hovered.text = spec.base.text;
+    }
+
+    auto groupStyle = ctx.style(playGroup);
+    groupStyle.all.background = spec.wellBg;
+    groupStyle.all.gradient = LinearGradient{};
+    groupStyle.all.border = spec.wellBorder;
+    groupStyle.borderWidth = 1.0f;
+    groupStyle.cornerRadius = spec.base.controlRadius;
+    groupStyle.cornerStyle = spec.cornerStyle;
+    groupStyle.bevel = spec.wellBevel;
+    groupStyle.shadow = ShadowStyle{};
+
+    for (const NodeHandle sep : playSeparators)
+    {
+        ctx.style(sep).all.background = spec.wellBorder;
+        ctx.style(sep).all.border = spec.wellBorder;
+    }
+
+    ctx.layoutStyle(workspaceSplit).padding = Padding{spec.seamGap};
+    for (std::size_t i = 0; i < 3; ++i)
+        styleSplitter(ctx, layoutSplits[i], spec);
+
+    applySceneTabTheme(ctx);
+    styleTitledPanel(ctx, inspectorTitled, spec, textures, spec.inspectorPrefix, "Inspector");
+    hierarchyPanelUI.applyTheme(ctx, spec, textures);
+    viewportPanelUI.applyTheme(ctx, spec);
+    inspectorUI.applyTheme(ctx, engine, engine.getActiveScene(), spec);
+    contentBrowserUI.applyTheme(ctx, spec, textures);
+    exitDialog.applyTheme(ctx, spec);
+    projectSettingsWindow.applyTheme(activeTheme);
+
+    auto statusStyle = ctx.style(statusBar);
+    statusStyle.all.background = spec.panelBgSecondary;
+    statusStyle.all.gradient = LinearGradient{};
+    statusStyle.borderWidth = 0.0f;
+    statusStyle.cornerRadius = 0.0f;
+    statusStyle.shadow = ShadowStyle{};
+    statusStyle.accentEdge = AccentEdgeStyle{spec.base.border, 1.0f, 0.0f, AccentEdgeSide::Top};
+
+    ctx.style(cameraStatusLabel).all.text = spec.base.textMuted;
+    ctx.style(sceneStatusLabel).all.text = spec.base.textMuted;
+
+    {
+        auto style = ctx.style(missingAssetsButton);
+        style.all.background = Color::transparent();
+        style.all.gradient = LinearGradient{};
+        style.borderWidth = 0.0f;
+        style.cornerRadius = spec.base.smallRadius;
+        style.cornerStyle = spec.cornerStyle;
+        style.pressedOffsetY = 0.0f;
+        style.shadow = ShadowStyle{};
+        style.normal.text = spec.warningColor;
+        style.hovered.background = spec.warningColor.withAlpha(0.16f);
+        style.hovered.text = spec.warningColor;
+        style.active.background = spec.warningColor.withAlpha(0.26f);
+        style.active.text = spec.warningColor;
+        style.disabled.text = spec.base.textDisabled;
+    }
+
+    // Reset all transport buttons so none inherit default control bevels/focus rings.
+    styleToggle(ctx, playButton, false, spec);
+    styleToggle(ctx, playCurrentSceneButton, false, spec);
+    styleToggle(ctx, pauseButton, false, spec);
+    styleToggle(ctx, stopButton, false, spec);
+
+    // Force transport button colors/states to refresh immediately with the new palette.
+    lastPlaying = !engine.isPlaying();
+    lastPaused = !lastPaused;
+    lastCanPlay = !lastCanPlay;
+    updatePlayControls(ctx, engine);
 }
 
 void EditorShell::setPlayInputCaptured(Engine &engine, bool captured)
@@ -344,13 +466,13 @@ void EditorShell::updatePlayControls(Context &ctx, Engine &engine)
 
     if (playingChanged || canPlay != lastCanPlay)
     {
-        ctx.setIconColor(playButton.icon, canPlay ? LiveColor : ctx.theme().textDisabled);
+        ctx.setIconColor(playButton.icon, canPlay ? themeSpec->liveColor : ctx.theme().textDisabled);
         ctx.setIconColor(playCurrentSceneButton.icon, canPlay ? ctx.theme().text : ctx.theme().textDisabled);
     }
 
     if (paused != lastPaused || playingChanged)
     {
-        styleToggle(ctx, pauseButton, paused);
+        styleToggle(ctx, pauseButton, paused, *themeSpec);
 
         if (!playing)
             ctx.setIconColor(pauseButton.icon, ctx.theme().textDisabled);
@@ -507,7 +629,7 @@ bool EditorShell::frame(EditorUi &ui, Engine &engine, Scribe::Session &session, 
             routeInput(&engine, engine.getDeltaTime());
         }
 
-       update(ctx, engine, session, windowFocused ? shortcut : Shortcuts::Action::None);
+       update(ui, engine, session, windowFocused ? shortcut : Shortcuts::Action::None);
     }
 
     const bool canCapture =
@@ -593,8 +715,10 @@ bool EditorShell::frame(EditorUi &ui, Engine &engine, Scribe::Session &session, 
     return true;
 }
 
-void EditorShell::update(Context &ctx, Engine &engine, Scribe::Session &session, Shortcuts::Action shortcut)
+void EditorShell::update(EditorUi &ui, Engine &engine, Scribe::Session &session, Shortcuts::Action shortcut)
 {
+    auto &ctx = ui.context();
+
     assetFeedback.clear();
     assetPreviewPosition.reset();
     contentBrowserUI.clearFolderDropHighlight(ctx);
@@ -770,7 +894,7 @@ void EditorShell::update(Context &ctx, Engine &engine, Scribe::Session &session,
                         hierarchyPanelUI.selectedEntity(),
                         uiEvents, inputGeneration, assetsChanged);
 
-    if (updateFileMenu(ctx, engine, session) || updateEditViewMenus(ctx, engine, session) || updateProjectMenu(ctx, engine, session))
+    if (updateFileMenu(ctx, engine, session) || updateEditViewMenus(ui, engine, session) || updateProjectMenu(ctx, engine, session))
         return;
 
     if (shortcut != Shortcuts::Action::None && inputGeneration == engine.getSceneGeneration() && executeCommand(ctx, engine, session, shortcut))

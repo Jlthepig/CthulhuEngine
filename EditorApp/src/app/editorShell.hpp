@@ -48,7 +48,8 @@ class EditorShell
 {
   public:
     void build(Context &ctx);
-    void update(Context &ctx, Engine &engine, Scribe::Session &session, Shortcuts::Action shortcut);
+    void applyTheme(EditorUi &ui, Engine &engine);
+    void update(EditorUi &ui, Engine &engine, Scribe::Session &session, Shortcuts::Action shortcut);
 
     [[nodiscard]] bool frame(EditorUi &ui, Engine &engine, Scribe::Session &session, void (*routeInput)(void *, float));
 
@@ -78,6 +79,7 @@ class EditorShell
     };
 
     void buildSceneTabBar(Context &ctx, NodeHandle parent);
+    void applySceneTabTheme(Context &ctx);
     void setPlayInputCaptured(Engine &engine, bool captured);
     void updatePlayControls(Context &ctx, Engine &engine);
     void startScenePlay(Context &ctx, Engine &engine, Scribe::Session &session, bool currentScene);
@@ -104,7 +106,7 @@ class EditorShell
     Scribe::Result saveSceneTabs(Context &ctx, Engine &engine, Scribe::Session &session);
 
     std::vector<SceneTab> sceneTabs;
-    NodeHandle tabBar{}, tabRow{}, previousTabs{}, nextTabs{};
+    NodeHandle tabBar{}, tabRow{}, previousTabs{}, nextTabs{}, previousTabsIcon{}, nextTabsIcon{};
     std::size_t activeTab{};
     std::size_t firstVisibleTab{};
     std::optional<std::size_t> closingTab;
@@ -128,13 +130,22 @@ class EditorShell
     void captureLayout(Context &ctx);
     void applyLayout(Context &ctx);
     bool changeLayout(Context &ctx, Shortcuts::Action action);
-    bool updateEditViewMenus(Context &ctx, Engine &engine, Scribe::Session &session);
+    bool updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Session &session);
     bool updateProjectMenu(Context &ctx, Engine &engine, Scribe::Session &session);
 
     std::vector<std::string> recentScenes;
     std::filesystem::path recentProject;
     std::uint64_t fileMenuGeneration{};
     bool closingAllScenes = false;
+
+    NodeHandle editorContentNode{}, mainPaneNode{}, upperPaneNode{}, viewportPaneNode{};
+    NodeHandle topBar{}, brandWordmark{}, brandSep{};
+    NodeHandle playGroup{};
+    std::array<NodeHandle, 3> playSeparators{};
+    NodeHandle workspaceSplit{}, statusBar{};
+    TitledPanel inspectorTitled{};
+    EditorThemeId activeTheme = EditorThemeId::Classic;
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
 
     IconButton playButton{};
     IconButton playCurrentSceneButton{};

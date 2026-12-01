@@ -1,8 +1,10 @@
+#include <cassert>
+
 #include <GLFW/glfw3.h>
 
 #include "editorShell.hpp"
-
-#include <cassert>
+#include "editorUi.hpp"
+#include "editorAppearance.hpp"
 
 #include "engine.hpp"
 #include "input.hpp"
@@ -17,6 +19,10 @@ using Action = Shortcuts::Action;
 
 constexpr u64 OpenRecent = 100;
 constexpr u64 RecentScene = 101;
+
+constexpr u64 AppearanceMenu = 1000;
+constexpr u64 LayoutMenu = 1001;
+constexpr u64 AppearanceThemeBase = 1100;
 
 static_assert(static_cast<u64>(Action::Count) < OpenRecent);
 
@@ -294,8 +300,9 @@ bool EditorShell::updateFileMenu(Context &ctx, Engine &engine, Scribe::Session &
     return true;
 }
 
-bool EditorShell::updateEditViewMenus(Context &ctx, Engine &engine, Scribe::Session &session)
+bool EditorShell::updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Session &session)
 {
+    auto &ctx = ui.context();
     const bool idle =
         !session.transformEditActive() &&
         !assetDrag.asset.isValid() &&
@@ -324,6 +331,15 @@ bool EditorShell::updateEditViewMenus(Context &ctx, Engine &engine, Scribe::Sess
     {
         if (idle)
         {
+            if (choice.action >= AppearanceThemeBase &&
+                choice.action < AppearanceThemeBase + EditorThemeCount)
+            {
+                const auto chosen = static_cast<EditorThemeId>(choice.action - AppearanceThemeBase);
+                ui.applyTheme(chosen);
+                saveEditorAppearance(chosen);
+                applyTheme(ui, engine);
+                return true;
+            }
             (void)executeCommand(ctx, engine, session, static_cast<Action>(choice.action));
         }
         return true;
@@ -350,9 +366,28 @@ bool EditorShell::updateEditViewMenus(Context &ctx, Engine &engine, Scribe::Sess
         commandItem(Action::ResetLayout, "Reset to Default", true)
     };
 
+    const EditorThemeId currentTheme = ui.activeThemeId();
+    std::vector<ContextMenuItem> appearanceItems;
+    appearanceItems.reserve(EditorThemeCount + 1);
+    for (const EditorThemeId id : allEditorThemes())
+    {
+        const auto &spec = editorThemeSpec(id);
+        appearanceItems.push_back({
+            AppearanceThemeBase + static_cast<u64>(id),
+            spec.displayName,
+            true,
+            {},
+            {},
+            false,
+            id == currentTheme
+        });
+        if (id == EditorThemeId::Classic)
+            appearanceItems.push_back(separator);
+    }
+
     const ContextMenuItem viewItems[] = {
-        {1000, "Appearance (unavailable)", false},
-        {1001, "Editor Layout", true, layoutItems},
+        {AppearanceMenu, "Appearance", true, appearanceItems},
+        {LayoutMenu, "Editor Layout", true, layoutItems},
         separator,
         commandItem(
             Action::ToggleHierarchy, "Hierarchy",

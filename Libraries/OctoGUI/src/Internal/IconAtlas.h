@@ -58,6 +58,8 @@ public:
 private:
   TextureBackend* textureBackend = nullptr;
   TextureHandle textureHandle{};
+  u32 atlasWidth = 0;
+  u32 atlasHeight = 0;
   std::unordered_map<std::string, CustomIconData> customIcons;
   std::vector<TextureHandle> ownedTextures;
 };

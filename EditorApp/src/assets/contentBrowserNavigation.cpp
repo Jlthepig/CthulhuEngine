@@ -24,9 +24,9 @@ std::string_view breadcrumbName(std::string_view path)
 }
 } // namespace
 
-std::string ContentBrowserPanel::caption(Context &ctx, std::string_view text, float width)
+std::string ContentBrowserPanel::caption(Context &ctx, std::string_view text, float width, FontSlot slot)
 {
-    Font &font = ctx.font();
+    Font &font = ctx.font(slot);
     if (font.measureText(text).x <= width) return std::string(text);
 
     constexpr std::string_view suffix = "...";
@@ -145,7 +145,8 @@ void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
         for (const std::string &path : crumbPaths)
         {
             const std::string_view name = breadcrumbName(path);
-            crumbWidths.push_back(std::clamp(std::ceil(ctx.font().measureText(name).x) + 12.0f, 36.0f, 144.0f));
+            crumbWidths.push_back(
+                std::clamp(std::ceil(ctx.font(FontSlot::Monospace).measureText(name).x) + 16.0f, 36.0f, 160.0f));
         }
     }
 
@@ -182,6 +183,7 @@ void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
 
     const auto separator = [&](std::string_view text, float width) {
         const NodeHandle node = ctx.createLabel(breadcrumbs, text);
+        ctx.setFontSlot(node, FontSlot::Monospace);
         auto layout = ctx.layoutStyle(node);
         layout.minSize = Vec2{width, RowHeight};
         layout.preferredSize = Vec2{width, RowHeight};
@@ -193,7 +195,8 @@ void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
 
     const auto button = [&](std::size_t i) {
         const std::string_view name = breadcrumbName(crumbPaths[i]);
-        const NodeHandle node = ctx.createButton(breadcrumbs, caption(ctx, name, crumbWidths[i] - 12.0f));
+        const NodeHandle node = ctx.createButton(breadcrumbs, caption(ctx, name, crumbWidths[i] - 16.0f, FontSlot::Monospace));
+        ctx.setFontSlot(node, FontSlot::Monospace);
         auto layout = ctx.layoutStyle(node);
         layout.minSize = Vec2{crumbWidths[i], RowHeight};
         layout.preferredSize = Vec2{crumbWidths[i], RowHeight};
@@ -202,6 +205,11 @@ void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
         layout.clip = true;
 
         auto style = ctx.style(node);
+        style.all.gradient = LinearGradient{};
+        style.borderWidth = 0.0f;
+        style.bevel = BevelStyle{};
+        style.pressedOffsetY = 0.0f;
+        style.disabled.text = ctx.theme().text;
         style.normal.background = Color::transparent();
         style.normal.border = Color::transparent();
         style.shadow = ShadowStyle{};

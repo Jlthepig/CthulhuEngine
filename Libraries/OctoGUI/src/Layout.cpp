@@ -371,7 +371,9 @@ void layoutHorizontal(Tree &tree, NodeHandle node, Rect contentRect,
       if (style.verticalAlignment == Alignment::Stretch) {
         crossSize = contentRect.h;
       } else {
-        f32 desiredCross = childStyle.preferredSize.y;
+        f32 desiredCross = childStyle.fitContentY
+                               ? childDesiredHeight(tree, child)
+                               : childStyle.preferredSize.y;
 
         if (desiredCross < 0.0f) {
           desiredCross = childStyle.minSize.y;

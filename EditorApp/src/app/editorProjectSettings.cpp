@@ -22,7 +22,7 @@ void EditorShell::shutdown(Context &ctx)
     saveLayout(ctx, true);
 }
 
-bool ProjectSettingsWindow::open(const Core::Window &parent, const std::filesystem::path &resources, const Project::ProjectConfig &config)
+bool ProjectSettingsWindow::open(const Core::Window &parent, const std::filesystem::path &resources, const Project::ProjectConfig &config, EditorThemeId initialTheme)
 {
     if (window)
     {
@@ -41,7 +41,7 @@ bool ProjectSettingsWindow::open(const Core::Window &parent, const std::filesyst
         return false;
 
     ui.emplace();
-    if (!ui->init(created->getWindow(), resources))
+    if (!ui->init(created->getWindow(), resources, initialTheme))
     {
         ui.reset();
         glfwMakeContextCurrent(previous);
@@ -54,6 +54,22 @@ bool ProjectSettingsWindow::open(const Core::Window &parent, const std::filesyst
     glfwMakeContextCurrent(previous);
     window->show();
     return true;
+}
+
+void ProjectSettingsWindow::applyTheme(EditorThemeId theme)
+{
+    if (!window || !ui)
+        return;
+
+    GLFWwindow *native = window->getWindow();
+    GLFWwindow *previous = glfwGetCurrentContext();
+    glfwMakeContextCurrent(native);
+    if (glfwGetCurrentContext() == native)
+    {
+        ui->applyTheme(theme);
+        applyWindowTheme();
+    }
+    glfwMakeContextCurrent(previous);
 }
 
 bool ProjectSettingsWindow::deferQuit()
@@ -324,6 +340,7 @@ void ProjectSettingsWindow::updateControls(Context &ctx, GLFWwindow *native, Eng
 
 void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
 {
+    rowLabels.clear();
     auto &ctx = ui->context();
     const auto root = ctx.ensureRoot();
     ctx.layoutStyle(root).mode = LayoutMode::Stack;
@@ -339,7 +356,7 @@ void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
     ctx.layoutStyle(body).verticalAlignment = Alignment::Stretch;
     ctx.layoutStyle(body).gap = SpaceL;
 
-    const auto sidebar = ctx.createPanel(body);
+    sidebar = ctx.createPanel(body);
     ctx.style(sidebar).borderWidth = 0.0f;
     ctx.layoutStyle(sidebar).preferredSize = Vec2{164.0f, 0.0f};
     ctx.layoutStyle(sidebar).padding = Padding{SpaceM};
@@ -364,11 +381,11 @@ void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
         ctx.style(pages[i]).borderWidth = 0.0f;
         ctx.style(pages[i]).shadow = ShadowStyle{};
 
-        const auto heading = ctx.createLabel(pages[i], titles[i]);
-        ctx.setFontSlot(heading, FontSlot::Secondary);
-        ctx.layoutStyle(heading).preferredSize = Vec2{0.0f, PanelHeaderHeight};
-        ctx.style(heading).all.text = ctx.theme().textMuted;
-        (void)ctx.createSeparator(pages[i]);
+        pageHeadings[i] = ctx.createLabel(pages[i], titles[i]);
+        ctx.setFontSlot(pageHeadings[i], FontSlot::Secondary);
+        ctx.layoutStyle(pageHeadings[i]).preferredSize = Vec2{0.0f, PanelHeaderHeight};
+        ctx.style(pageHeadings[i]).all.text = ctx.theme().textMuted;
+        pageSeparators[i] = ctx.createSeparator(pages[i]);
     }
 
     const auto addRow = [&](NodeHandle page, std::string_view label)
@@ -385,11 +402,13 @@ void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
         ctx.style(name).all.text = ctx.theme().textMuted;
         ctx.layoutStyle(name).preferredSize = Vec2{128.0f, 0.0f};
 
+        rowLabels.push_back(name);
         return row;
     };
 
     projectName = ctx.createTextInput(addRow(pages[0], "Project Name"), config.name);
     mainSceneValue = ctx.createLabel(addRow(pages[1], "Main Scene"), "None");
+    ctx.setFontSlot(mainSceneValue, FontSlot::Monospace);
     ctx.layoutStyle(mainSceneValue).preferredSize = Vec2{};
     ctx.layoutStyle(mainSceneValue).clip = true;
 
@@ -412,6 +431,10 @@ void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
 
     windowWidth = ctx.createTextInput(addRow(pages[2], "Width"), std::to_string(config.windowWidth));
     windowHeight = ctx.createTextInput(addRow(pages[2], "Height"), std::to_string(config.windowHeight));
+    ctx.setFontSlot(windowWidth, FontSlot::Monospace);
+    ctx.setFontSlot(windowHeight, FontSlot::Monospace);
+
+    
 
     for (const auto field : {projectName, windowWidth, windowHeight})
     {
@@ -441,6 +464,46 @@ void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
 
     inputDialog.build(ctx, root, contentRoot, 500.0f);
     selectPage(0);
+    applyWindowTheme();
+}
+
+void ProjectSettingsWindow::applyWindowTheme()
+{
+    auto &ctx = ui->context();
+    const EditorThemeSpec &spec = ui->themeSpec();
+    const EditorThemeTextures &textures = ui->themeTextures();
+
+    stylePanelFrame(ctx, sidebar, spec, textures);
+
+    for (std::size_t i = 0; i < pages.size(); ++i)
+    {
+        ctx.style(pageHeadings[i]).all.text = spec.panelTitleText;
+        ctx.style(pageSeparators[i]).all.background = spec.base.border;
+        ctx.style(pageSeparators[i]).all.border = spec.base.border;
+    }
+
+    for (const NodeHandle label : rowLabels)
+        ctx.style(label).all.text = spec.base.textMuted;
+
+    styleInputField(ctx, projectName, spec);
+    styleInputField(ctx, windowWidth, spec);
+    styleInputField(ctx, windowHeight, spec);
+    ctx.setFontSlot(windowWidth, FontSlot::Monospace);
+    ctx.setFontSlot(windowHeight, FontSlot::Monospace);
+    ctx.setFontSlot(mainSceneValue, FontSlot::Monospace);
+    ctx.style(mainSceneValue).all.text = spec.base.text;
+
+    styleButtonRole(ctx, chooseMainScene, ButtonRole::Neutral, spec);
+    styleButtonRole(ctx, clearMainScene, ButtonRole::Ghost, spec);
+    ctx.style(mainSceneNotice).all.text = spec.base.textMuted;
+    ctx.style(detailsNotice).all.text = spec.base.textMuted;
+
+    styleButtonRole(ctx, applyButton, ButtonRole::Primary, spec);
+    styleButtonRole(ctx, closeButton, ButtonRole::Ghost, spec);
+
+    inputEditor.applyTheme(ctx, spec);
+    inputDialog.applyTheme(ctx, spec);
+    selectPage(selectedPage, false);
 }
 
 void ProjectSettingsWindow::applyDetails(Scribe::Session &session)
@@ -504,16 +567,18 @@ void ProjectSettingsWindow::showMainSceneMessage(std::string_view message)
     ctx.setVisible(mainSceneNotice, !message.empty());
 }
 
-void ProjectSettingsWindow::selectPage(std::size_t index)
+void ProjectSettingsWindow::selectPage(std::size_t index, bool focusTab)
 {
+    selectedPage = index;
     auto &ctx = ui->context();
+    const EditorThemeSpec &spec = ui->themeSpec();
+    const Theme &theme = spec.base;
     for (std::size_t i = 0; i < pages.size(); ++i)
     {
         ctx.setVisible(pages[i], i == index);
 
         const bool selected = i == index;
-        const Theme &theme = ctx.theme();
-        styleButtonRole(ctx, tabs[i], ButtonRole::Ghost);
+        styleButtonRole(ctx, tabs[i], ButtonRole::Ghost, spec);
         auto style = ctx.style(tabs[i]);
         const Color background = selected ? theme.accent.withAlpha(0.18f) : Color::transparent();
         const Color text = selected ? theme.text : theme.textMuted;
@@ -535,7 +600,8 @@ void ProjectSettingsWindow::selectPage(std::size_t index)
         style.accentEdge = edge;
     }
     ctx.setVisible(detailsNotice, index != inputPage);
-    ctx.setFocused(tabs[index]);
+    if (focusTab)
+        ctx.setFocused(tabs[index]);
 }
 
 bool EditorShell::updateProjectMenu(Context &ctx, Engine &engine, Scribe::Session &session)
@@ -549,7 +615,7 @@ bool EditorShell::updateProjectMenu(Context &ctx, Engine &engine, Scribe::Sessio
     if (ctx.pollContextMenuSelection(choice, projectButton))
     {
         if (canOpenSettings && choice.action == OpenSettings && !projectSettingsWindow.open(*engine.getWindow(),
-            engine.getEngineResourceRoot(), project->getConfig()))
+            engine.getEngineResourceRoot(), project->getConfig(), activeTheme))
         {
             contentBrowserUI.reportError(ctx, "Could not open Project Settings. See the log.");
         }

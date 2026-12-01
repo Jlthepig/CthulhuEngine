@@ -30,7 +30,7 @@ void EditorDialog::build(Context &ctx, NodeHandle root, NodeHandle editorContent
     backdropLayout.clip = true;
     backdropLayout.scrollY = true;
 
-    const auto card = ctx.createPanel(backdrop);
+    card = ctx.createPanel(backdrop);
     ctx.style(card).all.background = ctx.theme().surfaceRaised;
     ctx.style(card).shadow = ctx.theme().elevationHigh;
     ctx.style(card).cornerRadius = 6.0f;
@@ -120,7 +120,49 @@ void EditorDialog::build(Context &ctx, NodeHandle root, NodeHandle editorContent
     }
     ctx.setText(buttons.back(), "Cancel");
 
+    applyTheme(ctx, *themeSpec);
     ctx.setVisible(backdrop, false);
+}
+
+void EditorDialog::applyTheme(Context &ctx, const EditorThemeSpec &spec)
+{
+    themeSpec = &spec;
+    if (!ctx.isValid(card))
+        return;
+
+    auto cardStyle = ctx.style(card);
+    cardStyle.all.background = spec.base.surfaceRaised;
+    cardStyle.all.border = spec.base.borderStrong;
+    cardStyle.borderWidth = 1.0f;
+    cardStyle.cornerRadius = spec.base.panelRadius;
+    cardStyle.cornerStyle = spec.cornerStyle;
+    cardStyle.bevel = spec.panelBevel;
+    cardStyle.shadow = spec.base.elevationHigh;
+
+    ctx.style(titleLabel).all.text = spec.panelTitleText;
+    ctx.style(messageLabel).all.text = spec.base.textMuted;
+    ctx.style(noticeLabel).all.text = spec.base.textMuted;
+    ctx.style(errorLabel).all.text = spec.dangerColor;
+
+    for (std::size_t i = 0; i < choices.size(); ++i)
+    {
+        ctx.style(choiceLabels[i]).all.text = spec.base.textMuted;
+        styleInputField(ctx, choices[i], spec);
+    }
+
+    auto detailsStyle = ctx.style(details);
+    detailsStyle.all.background = spec.wellBg;
+    detailsStyle.all.border = spec.wellBorder;
+    detailsStyle.borderWidth = 1.0f;
+    detailsStyle.cornerRadius = spec.base.controlRadius;
+    detailsStyle.cornerStyle = spec.cornerStyle;
+    detailsStyle.bevel = spec.wellBevel;
+
+    for (std::size_t i = 0; i < detailRows.size(); ++i)
+        ctx.style(detailRows[i]).all.text = i == 0 ? spec.base.text : spec.base.textMuted;
+
+    for (std::size_t i = 0; i < buttons.size(); ++i)
+        styleButtonRole(ctx, buttons[i], buttonRoles[i], spec);
 }
 
 void EditorDialog::show(Context &ctx, std::string_view title, std::string_view message, std::string_view primary, std::string_view secondary, std::string_view cancel,
@@ -140,10 +182,10 @@ void EditorDialog::show(Context &ctx, std::string_view title, std::string_view m
     ctx.setText(buttons[1], secondary);
     ctx.setVisible(buttons[1], !secondary.empty());
     ctx.setEnabled(buttons[0], true);
-    // Cancel is a ghost button unless it is the only choice, like an "OK" notice.
-    styleButtonRole(ctx, buttons[0], primaryRole);
-    styleButtonRole(ctx, buttons[1], secondaryRole);
-    styleButtonRole(ctx, buttons.back(), primary.empty() && secondary.empty() ? ButtonRole::Primary : ButtonRole::Ghost);
+    
+    buttonRoles = {primaryRole, secondaryRole, primary.empty() && secondary.empty() ? ButtonRole::Primary : ButtonRole::Ghost};
+    for (std::size_t i = 0; i < buttons.size(); ++i)
+        styleButtonRole(ctx, buttons[i], buttonRoles[i], *themeSpec);
 
     for (std::size_t i = 0; i < choices.size(); ++i)
         setChoices(ctx, i, {}, {});

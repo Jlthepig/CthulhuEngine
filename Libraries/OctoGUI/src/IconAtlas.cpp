@@ -131,6 +131,8 @@ void IconAtlas::shutdown() noexcept {
   customIcons.clear();
   ownedTextures.clear();
   textureHandle = {};
+  atlasWidth = 0;
+  atlasHeight = 0;
 }
 
 bool IconAtlas::isLoaded() const noexcept {
@@ -201,12 +203,19 @@ bool IconAtlas::loadDefault(std::string_view path) {
   if (textureHandle.isValid()) {
     textureBackend->updateTexture(textureHandle, atlasW, atlasH, alpha.data(),
                                   TextureFormat::R8);
+    atlasWidth = atlasW;
+    atlasHeight = atlasH;
     return true;
   }
 
   textureHandle = textureBackend->createTexture(atlasW, atlasH, alpha.data(),
                                                 TextureFormat::R8);
-  return textureHandle.isValid();
+  if (textureHandle.isValid()) {
+    atlasWidth = atlasW;
+    atlasHeight = atlasH;
+    return true;
+  }
+  return false;
 }
 
 bool IconAtlas::loadCustom(
@@ -345,8 +354,17 @@ bool IconAtlas::lookup(
         1.0f /
         static_cast<f32>(DefaultIconAtlasRows);
 
+    const f32 halfTexelU =
+        atlasWidth > 0 ? 0.5f / static_cast<f32>(atlasWidth) : 0.0f;
+    const f32 halfTexelV =
+        atlasHeight > 0 ? 0.5f / static_cast<f32>(atlasHeight) : 0.0f;
+
     icon.texture = textureHandle;
-    icon.uv = Rect{u, v, width, height};
+    icon.uv = Rect{
+        u + halfTexelU,
+        v + halfTexelV,
+        width - 2.0f * halfTexelU,
+        height - 2.0f * halfTexelV};
     return true;
   }
 

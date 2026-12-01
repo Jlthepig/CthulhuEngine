@@ -15,11 +15,10 @@ namespace
 {
 constexpr float TabMinWidth = 96.0f;
 constexpr float TabMaxWidth = 220.0f;
-constexpr float TabHeight = PanelHeaderHeight;
+constexpr float TabHeight = SceneTabHeight;
 constexpr float TabGap = 1.0f;
 constexpr float ArrowWidth = IconButtonSize;
 constexpr std::string_view DirtyDot = "\xE2\x80\xA2";
-constexpr Color ActiveTabHovered = Color::fromRGBA8(37, 43, 43);
 }
 
 void styleTabButton(Context &ctx, NodeHandle button)
@@ -27,7 +26,10 @@ void styleTabButton(Context &ctx, NodeHandle button)
     auto style = ctx.style(button);
     style.all.background = Color::transparent();
     style.all.gradient = LinearGradient{};
+    style.all.border = Color::transparent();
     style.borderWidth = 0.0f;
+    style.bevel = BevelStyle{};
+    style.shadow = ShadowStyle{};
     style.focusRing = FocusRingStyle{};
     style.pressedOffsetY = 0.0f;
     style.hovered.background = ctx.theme().surfaceHovered;
@@ -66,9 +68,9 @@ void EditorShell::buildSceneTabBar(Context &ctx, NodeHandle parent)
     bar.clip = true;
     ctx.style(tabBar).all.background = ctx.theme().surface;
 
-    previousTabs = tabIconButton(ctx, tabBar, "chevron-left", "Previous scene tabs");
+    previousTabs = tabIconButton(ctx, tabBar, "chevron-left", "Previous scene tabs", &previousTabsIcon);
     tabRow = ctx.createContainer(tabBar);
-    nextTabs = tabIconButton(ctx, tabBar, "chevron-right", "Next scene tabs");
+    nextTabs = tabIconButton(ctx, tabBar, "chevron-right", "Next scene tabs", &nextTabsIcon);
     ctx.setVisible(previousTabs, false);
     ctx.setVisible(nextTabs, false);
     
@@ -78,6 +80,53 @@ void EditorShell::buildSceneTabBar(Context &ctx, NodeHandle parent)
     row.verticalAlignment = Alignment::Stretch;
     row.gap = TabGap;
     row.clip = true;
+}
+
+void EditorShell::applySceneTabTheme(Context &ctx)
+{
+    const EditorThemeSpec &spec = *themeSpec;
+    auto barStyle = ctx.style(tabBar);
+    barStyle.all.background = spec.panelBgSecondary;
+    barStyle.all.gradient = LinearGradient{};
+    barStyle.all.border = Color::transparent();
+    barStyle.borderWidth = 0.0f;
+    barStyle.cornerRadius = 0.0f;
+    barStyle.bevel = BevelStyle{};
+    barStyle.shadow = ShadowStyle{};
+    barStyle.accentEdge = AccentEdgeStyle{spec.base.border, 1.0f, 0.0f, AccentEdgeSide::Bottom};
+
+    for (const auto button : {previousTabs, nextTabs})
+        styleGhostButton(ctx, button, spec);
+    if (ctx.isValid(previousTabsIcon))
+        ctx.setIconColor(previousTabsIcon, spec.base.textMuted);
+    if (ctx.isValid(nextTabsIcon))
+        ctx.setIconColor(nextTabsIcon, spec.base.textMuted);
+
+    for (auto &tab : sceneTabs)
+    {
+        const auto label = ctx.text(tab.button);
+        tab.width = std::clamp(std::ceil(ctx.font().measureText(label).x) + SpaceM + SpaceXs + 8.0f + ArrowWidth,
+                               TabMinWidth, TabMaxWidth);
+        ctx.layoutStyle(tab.root).preferredSize = Vec2{tab.width, TabHeight};
+        auto title = ctx.layoutStyle(tab.button);
+        title.minSize = Vec2{tab.width - ArrowWidth, TabHeight};
+        title.maxSize = Vec2{tab.width - ArrowWidth, TabHeight};
+
+        auto rootStyle = ctx.style(tab.root);
+        rootStyle.all.gradient = LinearGradient{};
+        rootStyle.all.border = Color::transparent();
+        rootStyle.borderWidth = 0.0f;
+        rootStyle.bevel = BevelStyle{};
+        rootStyle.shadow = ShadowStyle{};
+
+        for (const auto node : {tab.button, tab.close})
+        {
+            styleTabButton(ctx, node);
+            ctx.style(node).hovered.background = Color::transparent();
+            ctx.style(node).active.background = Color::transparent();
+        }
+        ctx.style(tab.button).hovered.text = spec.base.text;
+    }
 }
 
 void EditorShell::addSceneTab(Context &ctx)
@@ -363,30 +412,40 @@ void EditorShell::updateSceneTabs(Context &ctx, Engine &engine, Scribe::Session 
         ctx.setEnabled(tab.button, canSwitch);
         ctx.setEnabled(tab.close, canSwitch);
        
+        const EditorThemeSpec &spec = *themeSpec;
+        const Theme &theme = spec.base;
         const bool active = i == activeTab;
         const bool hovered = canSwitch && (ctx.isHovered(tab.button) || ctx.isHovered(tab.close));
         Color background = Color::transparent();
         if (active)
-            background = hovered ? ActiveTabHovered : ctx.theme().surfaceRaised;
+            background = hovered ? theme.surfaceHovered : theme.surfaceRaised;
         else if (canSwitch && ctx.isPressed(tab.button))
-            background = ctx.theme().surfaceRaised;
+            background = theme.surfaceActive;
         else if (hovered)
-            background = ctx.theme().surfaceRaised.withAlpha(0.6f);
-        ctx.style(tab.root).all.background = background;
+            background = theme.surfaceHovered.withAlpha(0.65f);
+        auto tabRootStyle = ctx.style(tab.root);
+        tabRootStyle.all.background = background;
+        tabRootStyle.all.gradient = LinearGradient{};
+        tabRootStyle.all.border = Color::transparent();
+        tabRootStyle.borderWidth = 0.0f;
+        tabRootStyle.bevel = BevelStyle{};
+        tabRootStyle.shadow = ShadowStyle{};
+        tabRootStyle.cornerRadius = active ? theme.smallRadius : 0.0f;
+        tabRootStyle.cornerStyle = spec.cornerStyle;
         AccentEdgeStyle edge;
-
         if (active)
         {
-            edge.color = ctx.theme().focus;
+            edge.color = theme.focus;
             edge.width = 2.0f;
             edge.side = AccentEdgeSide::Top;
         }
-        ctx.style(tab.root).accentEdge = edge;
-        ctx.style(tab.button).normal.text = active ? ctx.theme().text : ctx.theme().textMuted;
-
+        tabRootStyle.accentEdge = edge;
+        ctx.style(tab.button).normal.text = active ? theme.text : theme.textMuted;
+        ctx.style(tab.button).hovered.text = theme.text;
+        ctx.style(tab.close).all.text = theme.focus;
         const bool showDot = tab.dirty && !ctx.isHovered(tab.close);
         ctx.setVisible(tab.closeIcon, !showDot);
-        ctx.setIconColor(tab.closeIcon, canSwitch && ctx.isHovered(tab.close) ? ctx.theme().text : ctx.theme().textMuted);
+        ctx.setIconColor(tab.closeIcon, canSwitch && ctx.isHovered(tab.close) ? theme.text : theme.textMuted);
 
         if (ctx.text(tab.close) != (showDot ? DirtyDot : std::string_view{}))
             ctx.setText(tab.close, showDot ? DirtyDot : std::string_view{});

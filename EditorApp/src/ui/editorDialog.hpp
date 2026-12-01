@@ -17,6 +17,7 @@ class EditorDialog
 {
   public:
     void build(octogui::Context &ctx, octogui::NodeHandle root, octogui::NodeHandle editorContent, float width = 680.0f);
+    void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec);
     void show(octogui::Context &ctx, std::string_view title, std::string_view message, std::string_view primary, std::string_view secondary, std::string_view cancel = "Cancel",
               ButtonRole primaryRole = ButtonRole::Primary, ButtonRole secondaryRole = ButtonRole::Neutral);
     void setDetails(octogui::Context &ctx, std::span<const std::string> lines);
@@ -36,10 +37,12 @@ class EditorDialog
     [[nodiscard]] DialogChoice pollChoice(octogui::Context &ctx) const;
 
   private:
-    octogui::NodeHandle content{}, backdrop{}, titleLabel{}, messageLabel{}, errorLabel{};
+    octogui::NodeHandle content{}, backdrop{}, card{}, titleLabel{}, messageLabel{}, errorLabel{};
     std::array<octogui::NodeHandle, 3> buttons{};
+    std::array<ButtonRole, 3> buttonRoles{ButtonRole::Primary, ButtonRole::Neutral, ButtonRole::Ghost};
     octogui::NodeHandle details{}, noticeLabel{}, previousFocus{};
     std::vector<octogui::NodeHandle> detailRows;
     std::array<octogui::NodeHandle, 2> choiceRows{}, choiceLabels{}, choices{};
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
 };
 } // namespace Cthulhu::Editor

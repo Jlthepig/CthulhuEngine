@@ -5,6 +5,7 @@
 
 #include "editorShell.hpp"
 #include "editorUi.hpp"
+#include "editorAppearance.hpp"
 #include "engine.hpp"
 #include "input.hpp"
 #include "log_utils.hpp"
@@ -154,11 +155,10 @@ int main(int argc, char *argv[])
     engine.setWorldMode(Cthulhu::WorldMode::Edit);
 
     Cthulhu::Editor::EditorUi ui;
-
-    const auto gutter = ui.context().theme().background;
+    const auto savedTheme = Cthulhu::Editor::loadEditorAppearance();
+    const auto gutter = Cthulhu::Editor::editorThemeSpec(savedTheme).base.background;
     engine.getRenderer().setScreenClearColor(glm::vec4(gutter.r, gutter.g, gutter.b, 1.0f));
-
-    if (!ui.init(engine.getWindow()->getWindow(), engine.getEngineResourceRoot()))
+    if (!ui.init(engine.getWindow()->getWindow(), engine.getEngineResourceRoot(), savedTheme))
     {
         engine.shutdown();
         return -1;
@@ -168,6 +168,7 @@ int main(int argc, char *argv[])
 
     Cthulhu::Editor::EditorShell shell;
     shell.build(ui.context());
+    shell.applyTheme(ui, engine);
     viewportPanel = &shell.viewport();
 
     ui.setSceneNode(shell.sceneArea());

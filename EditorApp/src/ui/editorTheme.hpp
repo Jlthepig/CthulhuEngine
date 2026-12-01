@@ -11,10 +11,6 @@ namespace Cthulhu::Editor
 struct EditorThemeTextures
 {
     octogui::TextureHandle grain{};
-    octogui::TextureHandle corners{};
-    octogui::TextureHandle statusSigil{};
-    octogui::TextureHandle topBarRelief{};
-    octogui::TextureHandle inspectorRelief{};
 };
 
 struct EditorThemeSpec

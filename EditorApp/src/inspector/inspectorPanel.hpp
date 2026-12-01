@@ -11,6 +11,7 @@
 #include "OctoGui/Event.h"
 #include "componentRegistry.hpp"
 #include "assetDrag.hpp"
+#include "editorPanels.hpp"
 
 namespace Cthulhu
 {
@@ -39,6 +40,7 @@ class InspectorPanel
 {
   public:
     void build(octogui::Context &ctx, octogui::NodeHandle panel);
+    void applyTheme(octogui::Context &ctx, Engine &engine, Scene::Scene *scene, const EditorThemeSpec &spec);
     void update(octogui::Context &ctx,
                 Engine &engine,
                 Scribe::Session &session,
@@ -47,6 +49,9 @@ class InspectorPanel
                 std::span<const octogui::UIEvent> events,
                 std::uint64_t inputGeneration,
                 bool assetsChanged);
+    
+    [[nodiscard]] octogui::NodeHandle contentNode() const noexcept { return content; }
+    [[nodiscard]] octogui::NodeHandle generatedNode() const noexcept { return generatedContent; }
     
     AssetDropFeedback assetDrop(octogui::Context &ctx, Engine &engine, Scribe::Session &session, const Assets::AssetRecord &asset, bool commit, octogui::DrawList &feedback);
 
@@ -92,6 +97,14 @@ class InspectorPanel
     octogui::NodeHandle addComponentCombo{};
     octogui::NodeHandle addComponentButton{};
 
+    struct SectionBinding
+    {
+        ComponentSection section{};
+        std::string component;
+    };
+    std::vector<SectionBinding> sections;
+    std::vector<std::string> collapsedComponents;
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
     struct RemoveBinding
     {
         octogui::NodeHandle button{};
@@ -101,7 +114,7 @@ class InspectorPanel
     std::vector<RemoveBinding> removeBindings;
     std::vector<octogui::NodeHandle> labelNodes;
     octogui::NodeHandle entityNameLabel{};
-    float labelWidth = 128.0f;
+    float labelWidth = 96.0f;
     bool initialized = false;
 
     void resetContent(octogui::Context &ctx);

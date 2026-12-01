@@ -8,6 +8,7 @@
 
 #include "OctoGui/Context.h"
 #include "entityId.hpp"
+#include "editorPanels.hpp"
 
 namespace Cthulhu
 {
@@ -31,7 +32,13 @@ class HierarchyPanel
 {
   public:
     void build(octogui::Context &ctx, octogui::NodeHandle parent);
+    void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec, const EditorThemeTextures &textures);
     void update(octogui::Context &ctx, Engine &engine,Scribe::Session &session,std::span<const Scribe::ChangeEvent> changes);
+
+    [[nodiscard]] octogui::NodeHandle frameNode() const noexcept
+    {
+        return titledPanel.panel;
+    }
 
     [[nodiscard]] std::optional<Scene::EntityId> selectedEntity() const noexcept
     {
@@ -75,6 +82,9 @@ class HierarchyPanel
     octogui::NodeHandle hierarchyTree{};
     octogui::NodeHandle createEntityButton{};
     octogui::NodeHandle createEntityIcon{};
+
+    TitledPanel titledPanel{};
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
 
     bool createPlayerRequested = false;
 

@@ -23,7 +23,7 @@ EditorThemeSpec makeClassic() noexcept
     EditorThemeSpec s{};
     s.id = EditorThemeId::Classic;
     s.displayName = "Classic Cthulhu";
-    s.badgeText = "CLASSIC";
+    s.badgeText = "";
     s.assetFolder = "";
     s.base = cthulhuTheme();
 
@@ -231,7 +231,7 @@ EditorThemeSpec makeIronworks() noexcept
     s.headingFontSize = 16;
     s.monoFontFile = "JetBrainsMono-Medium.ttf";
     s.monoFontSize = 13;
-    s.hasGrain = true;
+    s.hasGrain = false;
     s.hasCorners = true;
     s.hasStatusSigil = true;
     s.hasTopBarRelief = true;

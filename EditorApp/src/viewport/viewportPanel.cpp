@@ -22,36 +22,62 @@ namespace Cthulhu::Editor
 {
 namespace
 {
-struct IconButton
+struct ToolIconButton
 {
     NodeHandle button{};
     NodeHandle icon{};
 };
 
-constexpr Color SnapMoveColor = Color::fromRGBA8(235, 96, 96);
-constexpr Color SnapRotateColor = Color::fromRGBA8(120, 215, 100);
-constexpr Color SnapScaleColor = Color::fromRGBA8(96, 150, 245);
-
-void styleToggle(Context &ctx, NodeHandle button, NodeHandle icon, bool on)
+void styleToggle(Context &ctx, NodeHandle button, NodeHandle icon, bool on, const EditorThemeSpec &spec)
 {
-    const Theme &theme = ctx.theme();
+    const Theme &theme = spec.base;
     auto style = ctx.style(button);
-    style.normal.background = on ? theme.accent.withAlpha(0.25f) : Color::transparent();
-    style.normal.border = Color::transparent();
-    style.hovered.background = on ? theme.accent.withAlpha(0.35f) : theme.surfaceHovered;
-    style.active.background = on ? theme.accent.withAlpha(0.45f) : theme.surfaceActive;
+    style.cornerRadius = theme.smallRadius;
+    style.cornerStyle = spec.cornerStyle;
+    style.borderWidth = on ? 1.0f : 0.0f;
+    style.pressedOffsetY = 0.0f;
+    style.all.gradient = LinearGradient{};
+    style.bevel = BevelStyle{};
+    style.focusRing = FocusRingStyle{};
+    style.normal.background = on ? theme.accent.withAlpha(0.24f) : Color::transparent();
+    style.normal.border = on ? theme.focus : Color::transparent();
+    style.hovered.background = on ? theme.accent.withAlpha(0.34f) : theme.surfaceHovered;
+    style.hovered.border = on ? theme.focus : Color::transparent();
+    style.active.background = on ? theme.accent.withAlpha(0.42f) : theme.surfaceActive;
+    style.active.border = on ? theme.focus : Color::transparent();
+    style.focused.background = style.normal.background;
+    style.focused.border = theme.focus;
+    style.shadow = on ? spec.activeGlowShadow : ShadowStyle{};
+    if (on && spec.activeToolBottomLed)
+        style.accentEdge = AccentEdgeStyle{theme.focus, 2.0f, 3.0f, AccentEdgeSide::Bottom};
+    else
+        style.accentEdge = AccentEdgeStyle{};
     ctx.setIconColor(icon, on ? theme.focus : theme.text);
 }
 
-void styleSegment(Context &ctx, NodeHandle button, bool on)
+void styleSegment(Context &ctx, NodeHandle button, bool on, const EditorThemeSpec &spec)
 {
-    const Theme &theme = ctx.theme();
+    const Theme &theme = spec.base;
     auto style = ctx.style(button);
-    style.normal.background = on ? theme.accent.withAlpha(0.25f) : Color::transparent();
+    style.all.gradient = LinearGradient{};
+    style.borderWidth = 0.0f;
+    style.cornerRadius = 0.0f;
+    style.pressedOffsetY = 0.0f;
+    style.bevel = BevelStyle{};
+    style.shadow = ShadowStyle{};
+    style.focusRing = FocusRingStyle{};
+    style.normal.background = on ? theme.accent.withAlpha(0.24f) : Color::transparent();
     style.normal.text = on ? theme.focus : theme.textMuted;
-    style.hovered.background = on ? theme.accent.withAlpha(0.35f) : theme.surfaceHovered;
+    style.focused.background = style.normal.background;
+    style.focused.text = style.normal.text;
+    style.hovered.background = on ? theme.accent.withAlpha(0.34f) : theme.surfaceHovered;
     style.hovered.text = on ? theme.focus : theme.text;
-    style.active.background = on ? theme.accent.withAlpha(0.45f) : theme.surfaceActive;
+    style.active.background = on ? theme.accent.withAlpha(0.42f) : theme.surfaceActive;
+    style.active.text = on ? theme.focus : theme.text;
+    if (on && spec.activeToolBottomLed)
+        style.accentEdge = AccentEdgeStyle{theme.focus, 2.0f, 4.0f, AccentEdgeSide::Bottom};
+    else
+        style.accentEdge = AccentEdgeStyle{};
 }
 
 NodeHandle makeMutedLabel(Context &ctx, NodeHandle parent, std::string_view text)
@@ -61,9 +87,9 @@ NodeHandle makeMutedLabel(Context &ctx, NodeHandle parent, std::string_view text
     return label;
 }
 
-IconButton makeToolButton(Context &ctx, NodeHandle parent, std::string_view iconName)
+ToolIconButton makeToolButton(Context &ctx, NodeHandle parent, std::string_view iconName)
 {
-    IconButton result{};
+    ToolIconButton result{};
     result.button = ctx.createButton(parent, "");
     auto layout = ctx.layoutStyle(result.button);
     layout.mode = LayoutMode::Horizontal;
@@ -95,14 +121,27 @@ NodeHandle makeSnapIcon(Context &ctx, NodeHandle parent, std::string_view name, 
 NodeHandle makeSnapInput(Context &ctx, NodeHandle parent, float value, float step)
 {
     NodeHandle input = ctx.createNumericInput(parent, value, NumericInputType::Float);
+    ctx.setFontSlot(input, FontSlot::Monospace);
     ctx.setNumericRange(input, 0.0, 1000.0);
     ctx.setNumericStep(input, step);
     auto layout = ctx.layoutStyle(input);
-    layout.padding = Padding{SpaceS, SpaceXs};
-    layout.minSize = Vec2{54.0f, ControlHeight};
-    layout.preferredSize = Vec2{54.0f, ControlHeight};
-    layout.maxSize = Vec2{54.0f, ControlHeight};
+    layout.padding = Padding{5.0f, 2.0f};
+    layout.minSize = Vec2{56.0f, ControlHeight};
+    layout.preferredSize = Vec2{56.0f, ControlHeight};
+    layout.maxSize = Vec2{56.0f, ControlHeight};
     return input;
+}
+
+NodeHandle makeUnitLabel(Context &ctx, NodeHandle parent, std::string_view text)
+{
+    const NodeHandle label = ctx.createLabel(parent, text);
+    ctx.setTextAlign(label, TextAlign::Center, TextAlign::Center);
+    auto layout = ctx.layoutStyle(label);
+    layout.minSize = Vec2{14.0f, ControlHeight};
+    layout.preferredSize = Vec2{14.0f, ControlHeight};
+    layout.maxSize = Vec2{14.0f, ControlHeight};
+    ctx.style(label).all.text = ctx.theme().textMuted;
+    return label;
 }
 } // namespace
 
@@ -126,7 +165,7 @@ void ViewportPanel::build(Context &ctx, NodeHandle viewportRoot)
     headerLayout.preferredSize = Vec2{0.0f, ToolbarHeight};
     headerLayout.maxSize = Vec2{InfiniteLayoutSize, ToolbarHeight};
 
-    const NodeHandle pill = ctx.createContainer(header);
+    pill = ctx.createContainer(header);
     auto pillLayout = ctx.layoutStyle(pill);
     pillLayout.mode = LayoutMode::Horizontal;
     pillLayout.horizontalAlignment = Alignment::Start;
@@ -144,32 +183,32 @@ void ViewportPanel::build(Context &ctx, NodeHandle viewportRoot)
         pillStyle.shadow = ShadowStyle{};
     }
 
-    const IconButton select = makeToolButton(ctx, pill, "cursor");
+    const ToolIconButton select = makeToolButton(ctx, pill, "cursor");
     selectButton = select.button;
     selectIcon = select.icon;
 
-    const IconButton move = makeToolButton(ctx, pill, "move");
+    const ToolIconButton move = makeToolButton(ctx, pill, "move");
     moveButton = move.button;
     moveIcon = move.icon;
 
-    const IconButton rotate = makeToolButton(ctx, pill, "rotation");
+    const ToolIconButton rotate = makeToolButton(ctx, pill, "rotation");
     rotateButton = rotate.button;
     rotateIcon = rotate.icon;
 
-    const IconButton scale = makeToolButton(ctx, pill, "scale");
+    const ToolIconButton scale = makeToolButton(ctx, pill, "scale");
     scaleButton = scale.button;
     scaleIcon = scale.icon;
 
     {
-        NodeHandle sep = ctx.createSeparator(pill);
-        ctx.setSeparatorOrientation(sep, SeparatorOrientation::Vertical);
-        auto layout = ctx.layoutStyle(sep);
+        toolSeparator = ctx.createSeparator(pill);
+        ctx.setSeparatorOrientation(toolSeparator, SeparatorOrientation::Vertical);
+        auto layout = ctx.layoutStyle(toolSeparator);
         layout.minSize = Vec2{1.0f, IconSize};
         layout.preferredSize = Vec2{1.0f, IconSize};
         layout.maxSize = Vec2{1.0f, IconSize};
     }
 
-    const NodeHandle spaceGroup = ctx.createContainer(pill);
+    spaceGroup = ctx.createContainer(pill);
     {
         auto layout = ctx.layoutStyle(spaceGroup);
         layout.mode = LayoutMode::Horizontal;
@@ -200,14 +239,17 @@ void ViewportPanel::build(Context &ctx, NodeHandle viewportRoot)
         auto style = ctx.style(button);
         style.borderWidth = 0.0f;
         style.cornerRadius = 0.0f;
+        style.bevel = BevelStyle{};
+        style.shadow = ShadowStyle{};
+        style.focusRing = FocusRingStyle{};
         return button;
     };
 
     worldButton = makeSegment("World");
     {
-        NodeHandle divider = ctx.createSeparator(spaceGroup);
-        ctx.setSeparatorOrientation(divider, SeparatorOrientation::Vertical);
-        auto layout = ctx.layoutStyle(divider);
+        spaceDivider = ctx.createSeparator(spaceGroup);
+        ctx.setSeparatorOrientation(spaceDivider, SeparatorOrientation::Vertical);
+        auto layout = ctx.layoutStyle(spaceDivider);
         layout.minSize = Vec2{1.0f, ControlHeight - 2.0f};
         layout.preferredSize = Vec2{1.0f, ControlHeight - 2.0f};
         layout.maxSize = Vec2{1.0f, ControlHeight - 2.0f};
@@ -216,19 +258,69 @@ void ViewportPanel::build(Context &ctx, NodeHandle viewportRoot)
 
     (void)ctx.createContainer(pill);
 
-    (void)makeMutedLabel(ctx, pill, "Snapping");
+    mutedLabels[0] = makeMutedLabel(ctx, pill, "Snapping");
+    snapMoveIcon = makeSnapIcon(ctx, pill, "move", themeSpec->axisX);
+    snapMoveInput = makeSnapInput(ctx, pill, snapMoveValue, 0.1f);
+    mutedLabels[1] = makeUnitLabel(ctx, pill, "m");
+    snapRotateIcon = makeSnapIcon(ctx, pill, "rotation", themeSpec->axisY);
+    snapRotateInput = makeSnapInput(ctx, pill, snapRotateValue, 1.0f);
+    mutedLabels[2] = makeUnitLabel(ctx, pill, "\xC2\xB0");
+    snapScaleIcon = makeSnapIcon(ctx, pill, "scale", themeSpec->axisZ);
+    snapScaleInput = makeSnapInput(ctx, pill, snapScaleValue, 0.05f);
+    mutedLabels[3] = makeUnitLabel(ctx, pill, "\xC3\x97");
+    applyTheme(ctx, *themeSpec);
+}
 
-    snapMoveIcon = makeSnapIcon(ctx, pill, "move", SnapMoveColor);
-    snapMoveInput = makeSnapInput(ctx, pill, snapMoveValue, 0.1);
-    (void)makeMutedLabel(ctx, pill, "m");
+void ViewportPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec)
+{
+    themeSpec = &spec;
+    if (!ctx.isValid(pill))
+        return;
 
-    snapRotateIcon = makeSnapIcon(ctx, pill, "rotation", SnapRotateColor);
-    snapRotateInput = makeSnapInput(ctx, pill, snapRotateValue, 1.0);
-    (void)makeMutedLabel(ctx, pill, "\xC2\xB0");
+    for (const NodeHandle node : {overlayNode, header})
+    {
+        auto style = ctx.style(node);
+        style.all.background = Color::transparent();
+        style.all.gradient = LinearGradient{};
+        style.all.border = Color::transparent();
+        style.borderWidth = 0.0f;
+        style.bevel = BevelStyle{};
+        style.surfaceTexture = SurfaceTextureStyle{};
+        style.shadow = ShadowStyle{};
+    }
 
-    snapScaleIcon = makeSnapIcon(ctx, pill, "scale", SnapScaleColor);
-    snapScaleInput = makeSnapInput(ctx, pill, snapScaleValue, 0.05);
-    (void)makeMutedLabel(ctx, pill, "\xC3\x97");
+    auto pillStyle = ctx.style(pill);
+    pillStyle.all.background = spec.panelBgSecondary;
+    pillStyle.all.gradient = spec.headerGradient;
+    pillStyle.cornerRadius = 0.0f;
+    pillStyle.borderWidth = 0.0f;
+    pillStyle.shadow = ShadowStyle{};
+    pillStyle.bevel = BevelStyle{spec.panelBevel.topEdge, Color::transparent(), Color::transparent()};
+    pillStyle.accentEdge = AccentEdgeStyle{spec.base.border, 1.0f, 0.0f, AccentEdgeSide::Bottom};
+
+    auto groupStyle = ctx.style(spaceGroup);
+    groupStyle.all.background = spec.wellBg;
+    groupStyle.all.gradient = LinearGradient{};
+    groupStyle.all.border = spec.wellBorder;
+    groupStyle.borderWidth = 1.0f;
+    groupStyle.cornerRadius = spec.base.controlRadius;
+    groupStyle.cornerStyle = spec.cornerStyle;
+    groupStyle.bevel = spec.wellBevel;
+
+    for (const NodeHandle sep : {toolSeparator, spaceDivider})
+    {
+        ctx.style(sep).all.background = spec.base.border;
+        ctx.style(sep).all.border = spec.base.border;
+    }
+
+    for (const NodeHandle label : mutedLabels)
+        ctx.style(label).all.text = spec.base.textMuted;
+
+    for (const NodeHandle input : {snapMoveInput, snapRotateInput, snapScaleInput})
+    {
+        ctx.setFontSlot(input, FontSlot::Monospace);
+        styleInputField(ctx, input, spec);
+    }
 
     refreshToggles(ctx);
 }
@@ -627,22 +719,21 @@ void ViewportPanel::setSpace(Context &ctx, GizmoSpace space)
 
 void ViewportPanel::refreshToggles(Context &ctx)
 {
-    styleToggle(ctx, selectButton, selectIcon, currentMode == GizmoMode::Select);
-    styleToggle(ctx, moveButton, moveIcon, currentMode == GizmoMode::Move);
-    styleToggle(ctx, rotateButton, rotateIcon, currentMode == GizmoMode::Rotate);
-    styleToggle(ctx, scaleButton, scaleIcon, currentMode == GizmoMode::Scale);
+    const EditorThemeSpec &spec = *themeSpec;
+    styleToggle(ctx, selectButton, selectIcon, currentMode == GizmoMode::Select, spec);
+    styleToggle(ctx, moveButton, moveIcon, currentMode == GizmoMode::Move, spec);
+    styleToggle(ctx, rotateButton, rotateIcon, currentMode == GizmoMode::Rotate, spec);
+    styleToggle(ctx, scaleButton, scaleIcon, currentMode == GizmoMode::Scale, spec);
 
-    styleSegment(ctx, worldButton, currentSpace == GizmoSpace::World);
-    styleSegment(ctx, localButton, currentSpace == GizmoSpace::Local);
+    styleSegment(ctx, worldButton, currentSpace == GizmoSpace::World, spec);
+    styleSegment(ctx, localButton, currentSpace == GizmoSpace::Local, spec);
 
-    // The active tool's snap icon stays bright and the others dim, so the
-    // colour reads as "this tool's snap" rather than an axis.
     const auto snapColor = [&](Color color, GizmoMode mode) {
         return currentMode == mode || currentMode == GizmoMode::Select ? color : color.withAlpha(0.4f);
     };
-    ctx.setIconColor(snapMoveIcon, snapColor(SnapMoveColor, GizmoMode::Move));
-    ctx.setIconColor(snapRotateIcon, snapColor(SnapRotateColor, GizmoMode::Rotate));
-    ctx.setIconColor(snapScaleIcon, snapColor(SnapScaleColor, GizmoMode::Scale));
+    ctx.setIconColor(snapMoveIcon, snapColor(spec.axisX, GizmoMode::Move));
+    ctx.setIconColor(snapRotateIcon, snapColor(spec.axisY, GizmoMode::Rotate));
+    ctx.setIconColor(snapScaleIcon, snapColor(spec.axisZ, GizmoMode::Scale));
 }
 
 } // namespace Cthulhu::Editor
