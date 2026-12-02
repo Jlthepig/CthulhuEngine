@@ -1,5 +1,5 @@
-#include "editorShell.hpp"
 #include "editorMetrics.hpp"
+#include "editorShell.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -19,7 +19,7 @@ constexpr float TabHeight = SceneTabHeight;
 constexpr float TabGap = 1.0f;
 constexpr float ArrowWidth = IconButtonSize;
 constexpr std::string_view DirtyDot = "\xE2\x80\xA2";
-}
+} // namespace
 
 void styleTabButton(Context &ctx, NodeHandle button)
 {
@@ -36,10 +36,13 @@ void styleTabButton(Context &ctx, NodeHandle button)
     style.active.background = ctx.theme().surfaceActive;
 }
 
-NodeHandle tabIconButton(Context &ctx, NodeHandle parent, std::string_view icon, std::string_view tooltip,
+NodeHandle tabIconButton(Context &ctx,
+                         NodeHandle parent,
+                         std::string_view icon,
+                         std::string_view tooltip,
                          NodeHandle *iconOut = nullptr)
 {
-    const auto button = ctx.createButton(parent,"");
+    const auto button = ctx.createButton(parent, "");
     auto layout = ctx.layoutStyle(button);
     layout.mode = LayoutMode::Horizontal;
     layout.minSize = {ArrowWidth, TabHeight};
@@ -73,7 +76,7 @@ void EditorShell::buildSceneTabBar(Context &ctx, NodeHandle parent)
     nextTabs = tabIconButton(ctx, tabBar, "chevron-right", "Next scene tabs", &nextTabsIcon);
     ctx.setVisible(previousTabs, false);
     ctx.setVisible(nextTabs, false);
-    
+
     auto row = ctx.layoutStyle(tabRow);
     row.mode = LayoutMode::Horizontal;
     row.preferredSize = {0.0f, TabHeight};
@@ -106,7 +109,8 @@ void EditorShell::applySceneTabTheme(Context &ctx)
     {
         const auto label = ctx.text(tab.button);
         tab.width = std::clamp(std::ceil(ctx.font().measureText(label).x) + SpaceM + SpaceXs + 8.0f + ArrowWidth,
-                               TabMinWidth, TabMaxWidth);
+                               TabMinWidth,
+                               TabMaxWidth);
         ctx.layoutStyle(tab.root).preferredSize = Vec2{tab.width, TabHeight};
         auto title = ctx.layoutStyle(tab.button);
         title.minSize = Vec2{tab.width - ArrowWidth, TabHeight};
@@ -183,7 +187,10 @@ void EditorShell::restoreSceneView(Engine &engine)
     (void)Core::Input::getScrollDeltaY();
 }
 
-Scribe::Result EditorShell::selectSceneTab(Engine &engine, Scribe::Session &session, std::size_t index, bool keepCurrent)
+Scribe::Result EditorShell::selectSceneTab(Engine &engine,
+                                           Scribe::Session &session,
+                                           std::size_t index,
+                                           bool keepCurrent)
 {
     assert(index < sceneTabs.size());
     if (index == activeTab)
@@ -208,14 +215,18 @@ Scribe::Result EditorShell::selectSceneTab(Engine &engine, Scribe::Session &sess
     return Scribe::Result::applied();
 }
 
-Scribe::Result EditorShell::closeSceneTab(Context &ctx, Engine &engine, Scribe::Session &session,std::size_t index, std::size_t returnTab)
+Scribe::Result EditorShell::closeSceneTab(Context &ctx,
+                                          Engine &engine,
+                                          Scribe::Session &session,
+                                          std::size_t index,
+                                          std::size_t returnTab)
 {
     assert(index < sceneTabs.size() && returnTab < sceneTabs.size());
     const bool closingActive = index == activeTab;
     const auto *scene = engine.getActiveScene();
     // Keep the final untouched placeholder instead of destroying and recreating it.
-    if (closingActive && sceneTabs.size() == 1 && scene && !scene->hasResourcePath() &&
-        !scene->isDirty() && scene->getEntityCount() == 0)
+    if (closingActive && sceneTabs.size() == 1 && scene && !scene->hasResourcePath() && !scene->isDirty() &&
+        scene->getEntityCount() == 0)
         return Scribe::Result::noChange();
 
     if (closingActive && sceneTabs.size() > 1)
@@ -228,7 +239,8 @@ Scribe::Result EditorShell::closeSceneTab(Context &ctx, Engine &engine, Scribe::
     }
     else
     {
-        const auto result = closingActive ? session.closeActiveSceneDocument() : session.closeInactiveSceneDocument(sceneTabs[index].document);
+        const auto result = closingActive ? session.closeActiveSceneDocument()
+                                          : session.closeInactiveSceneDocument(sceneTabs[index].document);
         if (!result.ok())
             return result;
     }
@@ -269,7 +281,14 @@ void EditorShell::requestSceneTabClose(Context &ctx, Engine &engine, Scribe::Ses
     {
         closingTab = index;
         closeReturnTab = activeTab;
-        exitDialog.show(ctx, "Save changes before closing?", dirtyName->empty() ? "Untitled" : *dirtyName, "Save", "Discard Changes", "Cancel", ButtonRole::Primary, ButtonRole::Destructive);
+        exitDialog.show(ctx,
+                        "Save changes before closing?",
+                        dirtyName->empty() ? "Untitled" : *dirtyName,
+                        "Save",
+                        "Discard Changes",
+                        "Cancel",
+                        ButtonRole::Primary,
+                        ButtonRole::Destructive);
     }
     else
     {
@@ -297,9 +316,8 @@ void EditorShell::handleSceneTabClose(Context &ctx, Engine &engine, Scribe::Sess
         }
     }
 
-    const auto result = choice == DialogChoice::Cancel
-                            ? selectSceneTab(engine, session, closeReturnTab)
-                            : closeSceneTab(ctx, engine, session, index, closeReturnTab);
+    const auto result = choice == DialogChoice::Cancel ? selectSceneTab(engine, session, closeReturnTab)
+                                                       : closeSceneTab(ctx, engine, session, index, closeReturnTab);
     if (!result.ok() && choice != DialogChoice::Cancel)
     {
         exitDialog.setError(ctx, result.error);
@@ -314,7 +332,8 @@ void EditorShell::handleSceneTabClose(Context &ctx, Engine &engine, Scribe::Sess
 void EditorShell::updateSceneTabs(Context &ctx, Engine &engine, Scribe::Session &session)
 {
     const auto request = contentBrowserUI.takeSceneOpenRequest();
-    const bool canSwitch = !engine.isPlaying() && !session.transformEditActive() && !assetDrag.asset.isValid() && !assetDrag.ownsInput && !ctx.contextMenuOwnsInput();
+    const bool canSwitch = !engine.isPlaying() && !session.transformEditActive() && !assetDrag.asset.isValid() &&
+                           !assetDrag.ownsInput && !ctx.contextMenuOwnsInput();
     const auto previousActive = activeTab;
     if (canSwitch && request.isValid())
     {
@@ -411,7 +430,7 @@ void EditorShell::updateSceneTabs(Context &ctx, Engine &engine, Scribe::Session 
         ctx.setVisible(tab.root, i >= firstVisibleTab && i < firstVisibleTab + visible);
         ctx.setEnabled(tab.button, canSwitch);
         ctx.setEnabled(tab.close, canSwitch);
-       
+
         const EditorThemeSpec &spec = *themeSpec;
         const Theme &theme = spec.base;
         const bool active = i == activeTab;
@@ -465,7 +484,8 @@ void EditorShell::updateSceneTabs(Context &ctx, Engine &engine, Scribe::Session 
             // Fit the tab to its title: text, title padding, OctoGUI's 8 px text
             // allowance and the close slot, clamped to a sensible range.
             tab.width = std::clamp(std::ceil(ctx.font().measureText(label).x) + SpaceM + SpaceXs + 8.0f + ArrowWidth,
-                                   TabMinWidth, TabMaxWidth);
+                                   TabMinWidth,
+                                   TabMaxWidth);
             ctx.layoutStyle(tab.root).preferredSize = Vec2{tab.width, TabHeight};
             auto title = ctx.layoutStyle(tab.button);
             title.minSize = Vec2{tab.width - ArrowWidth, TabHeight};
@@ -475,8 +495,7 @@ void EditorShell::updateSceneTabs(Context &ctx, Engine &engine, Scribe::Session 
     }
 }
 
-Scribe::Result EditorShell::saveSceneTabs(
-    Context &ctx, Engine &engine, Scribe::Session &session)
+Scribe::Result EditorShell::saveSceneTabs(Context &ctx, Engine &engine, Scribe::Session &session)
 {
     const auto returnTab = activeTab;
     Scribe::Result result = Scribe::Result::applied();
@@ -484,9 +503,7 @@ Scribe::Result EditorShell::saveSceneTabs(
     for (std::size_t i = 0; i < sceneTabs.size(); ++i)
     {
         const auto *document = sceneTabs[i].document;
-        const bool dirty = document
-            ? document->snapshot.dirty
-            : engine.unsavedEditSceneName().has_value();
+        const bool dirty = document ? document->snapshot.dirty : engine.unsavedEditSceneName().has_value();
 
         if (!dirty)
             continue;
@@ -502,15 +519,11 @@ Scribe::Result EditorShell::saveSceneTabs(
 
     if (!sceneTabs.empty())
     {
-        const auto restored =
-            selectSceneTab(engine, session, returnTab);
+        const auto restored = selectSceneTab(engine, session, returnTab);
 
         if (!restored.ok())
         {
-            return Scribe::Result::failed(
-                result.error.empty()
-                    ? restored.error
-                    : result.error + " " + restored.error);
+            return Scribe::Result::failed(result.error.empty() ? restored.error : result.error + " " + restored.error);
         }
     }
 

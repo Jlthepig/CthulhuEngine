@@ -4,8 +4,8 @@
 #include "componentCommands.hpp"
 #include "components.hpp"
 #include "engine.hpp"
-#include "session.hpp"
 #include "scopedFlag.hpp"
+#include "session.hpp"
 
 namespace Cthulhu::Scribe
 {
@@ -56,10 +56,10 @@ Result Session::beginTransformEdit(std::span<const Scene::EntityId> selection)
         return a.id < b.id;
     });
 
-    const auto duplicate = std::adjacent_find(
-        transformBefore.begin(),
-        transformBefore.end(),
-        [](const TransformValue &a, const TransformValue &b) { return a.id == b.id; });
+    const auto duplicate =
+        std::adjacent_find(transformBefore.begin(),
+                           transformBefore.end(),
+                           [](const TransformValue &a, const TransformValue &b) { return a.id == b.id; });
 
     if (duplicate != transformBefore.end())
     {
@@ -131,13 +131,15 @@ Result Session::finishTransformEdit(bool commit)
     }
 
     Context context{*scene, events};
-    
+
     const auto &targets = commit ? transformAfter : transformBefore;
     std::vector<TransformValue> survivors;
-    for (const auto &v : targets) {
-        if (scene->findEntity(v.id)) survivors.push_back(v);
+    for (const auto &v : targets)
+    {
+        if (scene->findEntity(v.id))
+            survivors.push_back(v);
     }
-    
+
     const Result result = Commands::writeTransforms(context, survivors);
     const bool lostTarget = survivors.size() != targets.size();
     const bool changed = commit && !lostTarget && transformBefore != transformAfter;
@@ -147,15 +149,15 @@ Result Session::finishTransformEdit(bool commit)
         engine.setTransformOwner(nullptr);
     }
     history.endMerge();
-    if (!result.ok() || lostTarget) {
+    if (!result.ok() || lostTarget)
+    {
         transformBefore.clear();
         transformAfter.clear();
         return Result::failed("TRANSFORM TARGET LOST DURING PREVIEW");
     }
     if (changed)
     {
-        history.record(Commands::completedTransformEdit(
-            std::move(transformBefore), std::move(transformAfter)));
+        history.record(Commands::completedTransformEdit(std::move(transformBefore), std::move(transformAfter)));
         refreshDirty(*scene);
     }
     else if (transformWasDirty)

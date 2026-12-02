@@ -28,7 +28,11 @@ void setVectorAxis(glm::vec3 &value, std::size_t axis, float component)
 }
 } // namespace
 
-void InspectorPanel::processEvents(Context &ctx, Engine &engine, Scribe::Session &session, std::span<const octogui::UIEvent> events, bool assetsChanged)
+void InspectorPanel::processEvents(Context &ctx,
+                                   Engine &engine,
+                                   Scribe::Session &session,
+                                   std::span<const octogui::UIEvent> events,
+                                   bool assetsChanged)
 {
     for (const auto &event : events)
     {
@@ -42,7 +46,8 @@ void InspectorPanel::processEvents(Context &ctx, Engine &engine, Scribe::Session
         {
             sectionIt->section.collapsed = !sectionIt->section.collapsed;
             ctx.setVisible(sectionIt->section.body, !sectionIt->section.collapsed);
-            ctx.setIcon(sectionIt->section.chevronIcon, sectionIt->section.collapsed ? "chevron-right" : "chevron-down");
+            ctx.setIcon(sectionIt->section.chevronIcon,
+                        sectionIt->section.collapsed ? "chevron-right" : "chevron-down");
             if (sectionIt->section.collapsed)
             {
                 if (std::find(collapsedComponents.begin(), collapsedComponents.end(), sectionIt->component) ==
@@ -84,10 +89,11 @@ void InspectorPanel::processEvents(Context &ctx, Engine &engine, Scribe::Session
                 const int index = ctx.comboBoxSelectedIndex(addComponentCombo);
                 if (index >= 0 && static_cast<std::size_t>(index) < availableComponents.size())
                 {
-                    const auto result = session.addComponent(*selectedEntity, availableComponents[static_cast<std::size_t>(index)]);
+                    const auto result =
+                        session.addComponent(*selectedEntity, availableComponents[static_cast<std::size_t>(index)]);
                     if (!result.ok())
                     {
-                        Log::Print("ADD COMPONENT FAILED: " + result.error,"Editor", LogType::LOG_ERROR);
+                        Log::Print("ADD COMPONENT FAILED: " + result.error, "Editor", LogType::LOG_ERROR);
                     }
                     else
                     {
@@ -296,22 +302,26 @@ void InspectorPanel::syncTransform(Context &ctx, Engine &engine, Scribe::Session
 void InspectorPanel::refreshAssetChoices(Context &ctx, Engine &engine)
 {
     Scene::Scene *scene = engine.getActiveScene();
-    if (!scene || !selectedEntity) return;
+    if (!scene || !selectedEntity)
+        return;
 
     const auto entity = scene->findEntity(*selectedEntity);
-    if (!entity) return;
+    if (!entity)
+        return;
 
     const auto &components = engine.getComponentRegistry();
     const auto &assets = engine.getAssetManager().getRegistry();
 
     for (Binding &binding : bindings)
     {
-        if (binding.type != Scene::FieldType::AssetRef) continue;
+        if (binding.type != Scene::FieldType::AssetRef)
+            continue;
 
         const auto *component = components.find(binding.component);
         const auto *field = component ? Scene::findField(*component, binding.field) : nullptr;
         const auto current = components.getField(*entity, binding.component, binding.field);
-        if (!field || !current) continue;
+        if (!field || !current)
+            continue;
 
         std::vector<std::string> labels;
         assetChoices(assets, field->assetType, *current, labels, binding.options);
@@ -409,7 +419,8 @@ void InspectorPanel::refreshValues(Context &ctx, Engine &engine)
                 ctx.setText(binding.control, value);
             }
         }
-        else if (binding.type == Scene::FieldType::Enum || binding.type == Scene::FieldType::AssetRef || binding.type == Scene::FieldType::EntityRef)
+        else if (binding.type == Scene::FieldType::Enum || binding.type == Scene::FieldType::AssetRef ||
+                 binding.type == Scene::FieldType::EntityRef)
         {
             const int index = findChoiceIndex(binding.options, *current);
             if (ctx.comboBoxSelectedIndex(binding.control) != index)

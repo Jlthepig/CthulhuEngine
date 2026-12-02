@@ -14,8 +14,6 @@ namespace Cthulhu::Scene
 class SceneLoader
 {
   public:
-    static bool load(const std::string &path,
-                     Scene &scene,
-                     const Assets::AssetRegistry &registry);
+    static bool load(const std::string &path, Scene &scene, const Assets::AssetRegistry &registry);
 };
 } // namespace Cthulhu::Scene

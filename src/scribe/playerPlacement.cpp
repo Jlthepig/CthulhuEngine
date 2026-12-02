@@ -29,8 +29,12 @@ std::string uniqueName(const Scene::Scene &scene, const std::string &base)
 class PlacePlayerCommand final : public Command
 {
   public:
-    PlacePlayerCommand(Scene::EntityId playerId, Scene::EntityId cameraId, std::string playerName, std::string cameraName,
-                       glm::vec3 position, float yaw)
+    PlacePlayerCommand(Scene::EntityId playerId,
+                       Scene::EntityId cameraId,
+                       std::string playerName,
+                       std::string cameraName,
+                       glm::vec3 position,
+                       float yaw)
         : playerId(playerId),
           cameraId(cameraId),
           playerName(std::move(playerName)),
@@ -158,8 +162,12 @@ EntityResult Session::placePlayer(glm::vec3 position, float yaw)
     const auto playerId = freshId({});
     const auto cameraId = freshId(playerId);
 
-    Result result = execute(std::make_unique<PlacePlayerCommand>(playerId, cameraId, uniqueName(*scene, "Player"),
-                                                                 uniqueName(*scene, "Camera"), position, yaw));
+    Result result = execute(std::make_unique<PlacePlayerCommand>(playerId,
+                                                                 cameraId,
+                                                                 uniqueName(*scene, "Player"),
+                                                                 uniqueName(*scene, "Camera"),
+                                                                 position,
+                                                                 yaw));
     return {result, result.status == Result::Status::Applied ? playerId : Scene::EntityId{}};
 }
 } // namespace Cthulhu::Scribe

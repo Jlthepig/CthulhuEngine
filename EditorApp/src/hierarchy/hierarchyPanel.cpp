@@ -1,11 +1,12 @@
+#include "hierarchyPanel.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <string>
 #include <string_view>
 
-#include "hierarchyPanel.hpp"
-#include "editorPanels.hpp"
 #include "editorMetrics.hpp"
+#include "editorPanels.hpp"
 
 #include "components.hpp"
 #include "engine.hpp"
@@ -28,6 +29,10 @@ constexpr f32 HierarchyChevronWidth = 16.0f;
 constexpr f32 HierarchyTextGap = 4.0f;
 constexpr f32 HierarchyIndentCap = 85.0f;
 constexpr f32 HierarchyIconWidth = 16.0f;
+
+constexpr u64 CreateEntityAction = 1;
+constexpr u64 CreateFpsMenu = 2;
+constexpr u64 CreatePlayerAction = 3;
 
 std::string_view entityIcon(const flecs::entity &entity)
 {
@@ -115,7 +120,8 @@ bool hierarchyItemTextRect(Context &ctx, NodeHandle treeView, TreeViewItemId ite
     const f32 contentWidth = std::max(0.0f, outer.w - padding.horizontal());
 
     const f32 indent = std::min(static_cast<f32>(visible->depth) * HierarchyIndentWidth, HierarchyIndentCap);
-    const f32 textX = contentX + indent + HierarchyChevronWidth + HierarchyTextGap + HierarchyIconWidth + HierarchyTextGap;
+    const f32 textX = contentX + indent + HierarchyChevronWidth + HierarchyTextGap + HierarchyIconWidth +
+                      HierarchyTextGap;
     const f32 textWidth = contentX + contentWidth - textX - 4.0f;
 
     if (textWidth <= 0.0f)
@@ -137,10 +143,6 @@ void fillWithChild(Context &ctx, NodeHandle pane)
     layout.horizontalAlignment = Alignment::Stretch;
     layout.verticalAlignment = Alignment::Stretch;
 }
-
-constexpr u64 CreateEntityAction = 1;
-constexpr u64 CreateFpsMenu = 2;
-constexpr u64 CreatePlayerAction = 3;
 
 } // namespace
 
@@ -325,8 +327,12 @@ void HierarchyPanel::refreshSelectionHighlights(Context &ctx)
     }
 }
 
-void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &session, std::span<const Scribe::ChangeEvent> changes)
+void HierarchyPanel::update(Context &ctx,
+                            Engine &engine,
+                            Scribe::Session &session,
+                            std::span<const Scribe::ChangeEvent> changes)
 {
+    // Inline rename cleanup
     auto closeHierarchyRename = [&]() {
         if (!ctx.isValid(hierarchyRenameInput))
         {
@@ -345,6 +351,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
     hierarchyClickAge = std::min(1.0f, hierarchyClickAge + ctx.input().deltaTime);
     Scene::Scene *activeScene = engine.getActiveScene();
 
+    // Entity drag-and-drop
     if (!engine.isPlaying() && !ctx.isValid(hierarchyRenameInput) && ctx.isFocused(hierarchyTree))
     {
         Context::TreeViewDrop drop{};
@@ -443,6 +450,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         }
     }
 
+    // Scene change processing
     bool hierarchyDirty = false;
     for (const Scribe::ChangeEvent &event : changes)
     {
@@ -476,6 +484,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         hierarchyClickAge = 1.0f;
     }
 
+    // Hierarchy synchronisation
     if (!activeScene)
     {
         if (hierarchyInitialized)
@@ -508,6 +517,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         updateSelection(ctx);
     }
 
+    // Rename input and requests
     bool enterPressed = false;
     bool escapePressed = false;
 
@@ -517,7 +527,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         {
             continue;
         }
-        
+
         enterPressed = enterPressed || event.key == Key::Enter || event.key == Key::KeypadEnter;
         escapePressed = escapePressed || event.key == Key::Escape;
     }
@@ -528,13 +538,11 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
     {
         const auto *state = ctx.tree().treeViewState(hierarchyTree);
 
-        if (engine.isPlaying() || requestedRename != selectedEntity() ||
-            !ctx.isFocused(hierarchyTree))
+        if (engine.isPlaying() || requestedRename != selectedEntity() || !ctx.isFocused(hierarchyTree))
         {
             requestedRename.reset();
         }
-        else if (state && !state->visibleItemsDirty &&
-                !state->scrollToSelectionPending)
+        else if (state && !state->visibleItemsDirty && !state->scrollToSelectionPending)
         {
             renameRequested = true;
             requestedRename.reset();
@@ -584,6 +592,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         }
     }
 
+    // Inline rename lifecycle
     auto beginHierarchyRename = [&]() {
         if (!activeScene || !selectedEntity())
         {
@@ -672,7 +681,8 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         closeHierarchyRename();
     };
 
-    if (renameRequested && !engine.isPlaying() && activeScene && selectedEntity() && !ctx.isValid(hierarchyRenameInput) && ctx.isFocused(hierarchyTree))
+    if (renameRequested && !engine.isPlaying() && activeScene && selectedEntity() &&
+        !ctx.isValid(hierarchyRenameInput) && ctx.isFocused(hierarchyTree))
     {
         beginHierarchyRename();
     }
@@ -704,6 +714,7 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         }
     }
 
+    // Entity creation menu
     ContextMenuSelection createChoice;
     if (ctx.pollContextMenuSelection(createChoice, createEntityButton) && !engine.isPlaying())
     {
@@ -737,12 +748,13 @@ void HierarchyPanel::update(Context &ctx, Engine &engine, Scribe::Session &sessi
         (void)ctx.openContextMenu(createEntityButton, {button.x, button.maxY()}, createItems);
     }
 
+    // Selection and visual state
     const bool canCreate = activeScene && !engine.isPlaying();
     refreshSelectionHighlights(ctx);
     ctx.setEnabled(createEntityButton, canCreate);
     ctx.setIconColor(createEntityIcon, canCreate ? ctx.theme().textMuted : ctx.theme().textDisabled);
 
-     if (activeScene)
+    if (activeScene)
     {
         for (const auto &[id, item] : hierarchyEntityItems)
         {

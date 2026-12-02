@@ -45,7 +45,8 @@ void GameplayInput::gather()
         for (const Project::InputBinding binding : inputMap.actions[i].bindings)
         {
             const bool key = binding.device == Project::InputDevice::Key;
-            const Input::ButtonEdges edges = key ? Input::getKeyEdges(binding.code) : Input::getMouseButtonEdges(binding.code);
+            const Input::ButtonEdges edges = key ? Input::getKeyEdges(binding.code)
+                                                 : Input::getMouseButtonEdges(binding.code);
 
             state.pendingPresses = addCount(state.pendingPresses, edges.presses);
             state.pendingReleases = addCount(state.pendingReleases, edges.releases);

@@ -98,8 +98,14 @@ bool EditorShell::handleExit(Context &ctx, Engine &engine, Scribe::Session &sess
             uiEvents.push_back(event);
     }
 
-    inspectorUI.update(ctx, engine, session, engine.getActiveScene(), hierarchyPanelUI.selectedEntity(),
-                       uiEvents, generation, false);
+    inspectorUI.update(ctx,
+                       engine,
+                       session,
+                       engine.getActiveScene(),
+                       hierarchyPanelUI.selectedEntity(),
+                       uiEvents,
+                       generation,
+                       false);
     session.endMerge();
 
     std::string dirtyNames;
@@ -126,14 +132,14 @@ bool EditorShell::handleExit(Context &ctx, Engine &engine, Scribe::Session &sess
 
     glfwSetInputMode(engine.getWindow()->getWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     Core::Input::resetMouseTracking();
-    exitDialog.show(
-        ctx,
-        closingAllScenes
-            ? "Save changes before closing all scenes?"
-            : "Save changes before exiting?",
-        dirtyNames,
-        dirtyCount == 1 ? "Save" : "Save All",
-        "Discard Changes", "Cancel", ButtonRole::Primary, ButtonRole::Destructive);
+    exitDialog.show(ctx,
+                    closingAllScenes ? "Save changes before closing all scenes?" : "Save changes before exiting?",
+                    dirtyNames,
+                    dirtyCount == 1 ? "Save" : "Save All",
+                    "Discard Changes",
+                    "Cancel",
+                    ButtonRole::Primary,
+                    ButtonRole::Destructive);
     return false;
 }
 } // namespace Cthulhu::Editor

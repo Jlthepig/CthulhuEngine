@@ -68,8 +68,6 @@ class CreateEntityCommand final : public Command
     std::optional<Scene::EntityId> parent;
 };
 
-
-
 class RenameEntityCommand final : public Command
 {
   public:
@@ -288,7 +286,9 @@ std::unique_ptr<Command> renameEntity(Scene::EntityId id, std::string name)
     return std::make_unique<RenameEntityCommand>(id, std::move(name));
 }
 
-std::unique_ptr<Command> reparentEntity(Scene::EntityId child, std::optional<Scene::EntityId> parent, std::optional<std::size_t> siblingIndex)
+std::unique_ptr<Command> reparentEntity(Scene::EntityId child,
+                                        std::optional<Scene::EntityId> parent,
+                                        std::optional<std::size_t> siblingIndex)
 {
     return std::make_unique<ReparentEntityCommand>(child, parent, siblingIndex);
 }

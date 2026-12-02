@@ -21,15 +21,17 @@ struct TransformValue
     bool operator==(const TransformValue &) const = default;
 };
 
-inline TransformValue captureTransform(Scene::EntityId id, const Scene::TransformComponent &t) 
+inline TransformValue captureTransform(Scene::EntityId id, const Scene::TransformComponent &t)
 {
     return {id, t.position, t.rotation, t.scale, t.shear};
 }
-inline bool isFiniteTransform(const TransformValue &v) 
+
+inline bool isFiniteTransform(const TransformValue &v)
 {
     for (int a = 0; a < 3; ++a)
-        if (!std::isfinite(v.position[a]) || !std::isfinite(v.rotation[a]) ||
-            !std::isfinite(v.scale[a]) || !std::isfinite(v.shear[a])) return false;
+        if (!std::isfinite(v.position[a]) || !std::isfinite(v.rotation[a]) || !std::isfinite(v.scale[a]) ||
+            !std::isfinite(v.shear[a]))
+            return false;
     return true;
 }
 

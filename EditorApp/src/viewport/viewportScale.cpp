@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <gtx/euler_angles.hpp>
+#include <limits>
 
 #include "engine.hpp"
 #include "log_utils.hpp"
@@ -19,8 +19,7 @@ bool fitsFloat(const glm::dvec3 &value)
 {
     for (int axis = 0; axis < 3; ++axis)
     {
-        if (!std::isfinite(value[axis]) ||
-            std::abs(value[axis]) > std::numeric_limits<float>::max())
+        if (!std::isfinite(value[axis]) || std::abs(value[axis]) > std::numeric_limits<float>::max())
         {
             return false;
         }
@@ -63,15 +62,16 @@ bool setLocalLinear(const glm::dmat3 &linear, Scribe::TransformValue &value)
     const glm::dvec3 z = glm::normalize(glm::cross(x, y));
     y = glm::cross(z, x);
 
-    const glm::dvec3 signedScale{glm::dot(x, linear[0]), glm::dot(y, linear[1]), glm::dot(z, linear[2])
-    };
-    if (std::abs(signedScale.z) <= lengthZ * minimumRelativeAxis || std::signbit(signedScale.z) != std::signbit(value.scale.z) || !fitsFloat(signedScale))
+    const glm::dvec3 signedScale{glm::dot(x, linear[0]), glm::dot(y, linear[1]), glm::dot(z, linear[2])};
+    if (std::abs(signedScale.z) <= lengthZ * minimumRelativeAxis ||
+        std::signbit(signedScale.z) != std::signbit(value.scale.z) || !fitsFloat(signedScale))
     {
         return false;
     }
 
-    const glm::dvec3 shear{ glm::dot(x, linear[1]) / signedScale.y, glm::dot(x, linear[2]) / signedScale.z, glm::dot(y, linear[2]) / signedScale.z
-    };
+    const glm::dvec3 shear{glm::dot(x, linear[1]) / signedScale.y,
+                           glm::dot(x, linear[2]) / signedScale.z,
+                           glm::dot(y, linear[2]) / signedScale.z};
     glm::dvec3 euler{};
     glm::extractEulerAngleXYZ(glm::dmat4(glm::dmat3(x, y, z)), euler.x, euler.y, euler.z);
 
@@ -80,11 +80,9 @@ bool setLocalLinear(const glm::dmat3 &linear, Scribe::TransformValue &value)
         return false;
     }
 
-    const Scene::TransformComponent candidate{
-        .rotation = glm::vec3(euler),
-        .scale = glm::vec3(signedScale),
-        .shear = glm::vec3(shear)
-    };
+    const Scene::TransformComponent candidate{.rotation = glm::vec3(euler),
+                                              .scale = glm::vec3(signedScale),
+                                              .shear = glm::vec3(shear)};
     constexpr float kMinAxisScale = 1e-6f;
     if (std::abs(candidate.scale.x) < kMinAxisScale || std::abs(candidate.scale.y) < kMinAxisScale ||
         std::abs(candidate.scale.z) < kMinAxisScale)
@@ -181,10 +179,7 @@ bool ViewportPanel::beginScaleDrag(Engine &engine,
             }
         }
 
-        scale.roots[i] = {
-            glm::dmat3(world),
-            glm::dvec3(world[3]) - glm::dvec3(drag.frame.pivot)
-        };
+        scale.roots[i] = {glm::dmat3(world), glm::dvec3(world[3]) - glm::dvec3(drag.frame.pivot)};
     }
 
     return scale.minimumFactor <= scale.maximumFactor;
@@ -227,9 +222,8 @@ bool ViewportPanel::updateScaleDrag(octogui::Context &ctx, Scribe::Session &sess
     }
 
     const double delta = factor - 1.0;
-    const glm::dmat3 stretch = scale.uniform
-                                   ? glm::dmat3(factor)
-                                   : glm::dmat3(1.0) + delta * glm::outerProduct(scale.axis, scale.axis);
+    const glm::dmat3 stretch = scale.uniform ? glm::dmat3(factor)
+                                             : glm::dmat3(1.0) + delta * glm::outerProduct(scale.axis, scale.axis);
 
     for (std::size_t i = 0; i < start.size(); ++i)
     {
@@ -242,9 +236,8 @@ bool ViewportPanel::updateScaleDrag(octogui::Context &ctx, Scribe::Session &sess
 
         const auto &root = scale.roots[i];
         const auto &inverseParent = drag.inverseParents[i];
-        const glm::dvec3 worldDelta = scale.uniform
-                                          ? root.offset * delta
-                                          : scale.axis * (glm::dot(root.offset, scale.axis) * delta);
+        const glm::dvec3 worldDelta = scale.uniform ? root.offset * delta
+                                                    : scale.axis * (glm::dot(root.offset, scale.axis) * delta);
         const glm::dvec3 worldPosition = glm::dvec3(drag.frame.pivot) + root.offset + worldDelta;
         const glm::dvec3 position = glm::dvec3(value.position) + inverseParent * worldDelta;
         const glm::dmat3 worldLinear = stretch * root.worldLinear;

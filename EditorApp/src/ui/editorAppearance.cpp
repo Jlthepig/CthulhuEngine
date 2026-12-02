@@ -27,20 +27,22 @@ namespace
 {
 void warning(std::string_view message)
 {
-    KalaHeaders::KalaLog::Log::Print(
-        std::string(message), "Editor Appearance",
-        KalaHeaders::KalaLog::LogType::LOG_WARNING);
+    KalaHeaders::KalaLog::Log::Print(std::string(message),
+                                     "Editor Appearance",
+                                     KalaHeaders::KalaLog::LogType::LOG_WARNING);
 }
 
 std::filesystem::path appearanceFile()
 {
 #ifdef _WIN32
     const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
-    if (!size) return {};
+    if (!size)
+        return {};
 
     std::wstring buffer(size, L'\0');
     const DWORD written = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer.data(), size);
-    if (!written || written >= size) return {};
+    if (!written || written >= size)
+        return {};
 
     buffer.resize(written);
     return std::filesystem::path(buffer) / L"Cthulhu" / L"editor-appearance.txt";
@@ -89,8 +91,8 @@ void checkAppearanceCodec()
         assert(readAppearance(roundTrip) == id);
     }
 
-    for (const char *text : {"", "CthulhuAppearance 2 bathyscaphe", "CthulhuAppearance 1 unknown",
-                             "CthulhuAppearance 1 ironworks extra"})
+    for (const char *text :
+         {"", "CthulhuAppearance 2 bathyscaphe", "CthulhuAppearance 1 unknown", "CthulhuAppearance 1 ironworks extra"})
     {
         std::istringstream invalid(text);
         assert(!readAppearance(invalid));
@@ -103,13 +105,20 @@ std::string_view editorThemeKey(EditorThemeId id) noexcept
 {
     switch (id)
     {
-    case EditorThemeId::Classic: return "classic";
-    case EditorThemeId::Bathyscaphe: return "bathyscaphe";
-    case EditorThemeId::Ironworks: return "ironworks";
-    case EditorThemeId::Grimoire: return "grimoire";
-    case EditorThemeId::Atelier: return "atelier";
-    case EditorThemeId::Monolith: return "monolith";
-    case EditorThemeId::Count: break;
+        case EditorThemeId::Classic:
+            return "classic";
+        case EditorThemeId::Bathyscaphe:
+            return "bathyscaphe";
+        case EditorThemeId::Ironworks:
+            return "ironworks";
+        case EditorThemeId::Grimoire:
+            return "grimoire";
+        case EditorThemeId::Atelier:
+            return "atelier";
+        case EditorThemeId::Monolith:
+            return "monolith";
+        case EditorThemeId::Count:
+            break;
     }
     return "classic";
 }
@@ -188,8 +197,8 @@ void saveEditorAppearance(EditorThemeId id)
     if (saved)
     {
 #ifdef _WIN32
-        saved = MoveFileExW(temporary.c_str(), file.c_str(),
-                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+        saved = MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) !=
+                FALSE;
 #else
         std::filesystem::rename(temporary, file, error);
         saved = !error;

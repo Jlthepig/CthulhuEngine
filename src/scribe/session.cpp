@@ -23,7 +23,9 @@ bool usesResourcePath(std::string_view path, std::string_view key)
     return path == key || Assets::normaliseResourcePath(path) == key;
 }
 
-bool updateSnapshotReferences(std::span<Scene::EntitySnapshot> entities, const Scene::ComponentRegistry &registry, std::string_view from,
+bool updateSnapshotReferences(std::span<Scene::EntitySnapshot> entities,
+                              const Scene::ComponentRegistry &registry,
+                              std::string_view from,
                               std::optional<std::string_view> replacement = std::nullopt)
 {
     bool found = false;
@@ -54,6 +56,7 @@ bool updateSnapshotReferences(std::span<Scene::EntitySnapshot> entities, const S
 
     return found;
 }
+
 class RenameSceneCommand final : public Command
 {
   public:
@@ -180,11 +183,8 @@ bool Session::canPasteEntities() const
 {
     const auto *project = engine.getProject();
 
-    return !engine.isPlaying() &&
-        !transformActive &&
-        !clipboardEntities.empty() &&
-        project &&
-        clipboardProject == project->getProjectFilePath();
+    return !engine.isPlaying() && !transformActive && !clipboardEntities.empty() && project &&
+           clipboardProject == project->getProjectFilePath();
 }
 
 void Session::refreshDirty(Scene::Scene &scene)
@@ -226,7 +226,6 @@ Result Session::execute(std::unique_ptr<Command> command)
     {
         return Result::failed("COMMAND CHANGED ACTIVE SCENE");
     }
-    
 
     if (result.status == Result::Status::Applied)
     {
@@ -457,8 +456,8 @@ AssetResult Session::importAsset(const std::filesystem::path &sourceFile, std::s
 
 Result Session::setProjectDetails(std::string_view name, uint32_t width, uint32_t height)
 {
-    if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() ||
-        engine.hasTransformOwner() || refuseEdit())
+    if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() || engine.hasTransformOwner() ||
+        refuseEdit())
         return Result::failed("Project Settings require Edit mode.");
 
     if (!engine.project)
@@ -470,8 +469,8 @@ Result Session::setProjectDetails(std::string_view name, uint32_t width, uint32_
 
 Result Session::setProjectInput(const Project::ProjectInputMap &input)
 {
-    if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() ||
-        engine.hasTransformOwner() || refuseEdit())
+    if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() || engine.hasTransformOwner() ||
+        refuseEdit())
         return Result::failed("Project Settings require Edit mode.");
 
     if (!engine.project)
@@ -483,8 +482,8 @@ Result Session::setProjectInput(const Project::ProjectInputMap &input)
 
 Result Session::setMainScene(std::string_view resourcePath)
 {
-    if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() ||
-        engine.hasTransformOwner() || refuseEdit())
+    if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() || engine.hasTransformOwner() ||
+        refuseEdit())
         return Result::failed("Project Settings require Edit mode.");
 
     if (!engine.project)
@@ -497,7 +496,8 @@ Result Session::setMainScene(std::string_view resourcePath)
         const auto key = Assets::normaliseResourcePath(resourcePath);
         const auto file = key ? project.resolveResourcePath(*key) : std::nullopt;
         std::error_code error;
-        if (!key || Assets::getAssetType(*key) != Assets::AssetType::Scene || !file || !std::filesystem::is_regular_file(*file, error) || error)
+        if (!key || Assets::getAssetType(*key) != Assets::AssetType::Scene || !file ||
+            !std::filesystem::is_regular_file(*file, error) || error)
         {
             return Result::failed("Choose a saved .scene file inside this project.");
         }
@@ -534,7 +534,8 @@ Result Session::setMainScene(std::string_view resourcePath)
     if (!config.mainScene && config.mainSceneId == id)
         return Result::noChange();
 
-    return project.setMainScene(id) ? Result::applied() : Result::failed("Could not save project settings. See the log.");
+    return project.setMainScene(id) ? Result::applied()
+                                    : Result::failed("Could not save project settings. See the log.");
 }
 
 Result Session::moveAsset(Assets::AssetId id, std::string_view destination)
@@ -576,8 +577,10 @@ Result Session::moveAsset(Assets::AssetId id, std::string_view destination)
         if (const auto *project = engine.getProject())
         {
             const auto originalFile = project->resolveResourcePath(oldPath);
-            const auto sameFile = [&](std::string_view path) {const auto key = Assets::normaliseResourcePath(path);
-            if (key && *key == oldPath) return true;
+            const auto sameFile = [&](std::string_view path) {
+                const auto key = Assets::normaliseResourcePath(path);
+                if (key && *key == oldPath)
+                    return true;
 
                 const auto file = project->resolveResourcePath(path);
                 std::error_code error;
@@ -607,7 +610,8 @@ Result Session::moveAsset(Assets::AssetId id, std::string_view destination)
     if (scene)
     {
         rewriteReferences(*scene, oldPath, *newPath);
-        if (movesOpenScene) scene->setResourcePath(*newPath);
+        if (movesOpenScene)
+            scene->setResourcePath(*newPath);
     }
 
     for (auto *snapshot : movedDocuments)
@@ -690,7 +694,9 @@ std::vector<SceneAssetUsage> Session::findAssetUsage(Assets::AssetId id)
     if (scene)
     {
         SceneAssetUsage usage{scene->getName(),
-            scene->getResourcePath(),isBackingFile(scene->getResourcePath()),scene->findAssetReferences(record->path)};
+                              scene->getResourcePath(),
+                              isBackingFile(scene->getResourcePath()),
+                              scene->findAssetReferences(record->path)};
 
         if (usage.backingFile || !usage.references.empty())
             out.push_back(std::move(usage));
@@ -700,7 +706,7 @@ std::vector<SceneAssetUsage> Session::findAssetUsage(Assets::AssetId id)
     for (const auto &document : inactiveDocuments)
     {
         const auto &snapshot = document.snapshot;
-        SceneAssetUsage usage{snapshot.name,snapshot.resourcePath,isBackingFile(snapshot.resourcePath), {}};
+        SceneAssetUsage usage{snapshot.name, snapshot.resourcePath, isBackingFile(snapshot.resourcePath), {}};
 
         for (const auto &entity : snapshot.entities)
         {
@@ -715,7 +721,8 @@ std::vector<SceneAssetUsage> Session::findAssetUsage(Assets::AssetId id)
                     const auto *path = std::get_if<std::string>(&field.value);
                     const auto *definition = Scene::findField(*descriptor, field.field);
 
-                    if (!path || !definition || definition->type != Scene::FieldType::AssetRef || !usesResourcePath(*path, record->path))
+                    if (!path || !definition || definition->type != Scene::FieldType::AssetRef ||
+                        !usesResourcePath(*path, record->path))
                         continue;
 
                     usage.references.push_back({entity.id, component.component, field.field, *path});
@@ -753,7 +760,8 @@ Result Session::deleteAsset(Assets::AssetId id)
         const auto &first = usage.front();
         const std::string name = first.sceneName.empty() ? "Untitled" : first.sceneName;
 
-        return Result::failed(first.backingFile ? "THIS SCENE FILE IS OPEN: " + name : "ASSET IS USED BY OPEN SCENE: " + name);
+        return Result::failed(first.backingFile ? "THIS SCENE FILE IS OPEN: " + name
+                                                : "ASSET IS USED BY OPEN SCENE: " + name);
     }
 
     const bool wasMissing = record->missing;

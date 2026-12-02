@@ -1,9 +1,9 @@
 #pragma once
 
-#include <span>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 
 #include <glm.hpp>
 
@@ -66,7 +66,7 @@ struct GizmoStyle
     float rotationRadius = 0.80f;
     float rotationThicknessPixels = 2.5f;
     float rotationRearBrightness = 0.40f;
-    
+
     float scaleShaftWidthPixels = 2.5f;
     float scaleHandleSizePixels = 9.0f;
     float scaleCentreSizePixels = 11.0f;
@@ -93,10 +93,19 @@ struct GizmoSystem
     std::vector<GizmoPart> parts;
     GizmoHandle hovered = GizmoHandle::None;
 
-    void update(Engine &engine, std::span<const Scene::EntityId> selection, GizmoMode mode, GizmoSpace space, float viewportHeight, const glm::mat3 *basisOverride = nullptr);
+    void update(Engine &engine,
+                std::span<const Scene::EntityId> selection,
+                GizmoMode mode,
+                GizmoSpace space,
+                float viewportHeight,
+                const glm::mat3 *basisOverride = nullptr);
     void applyHighlight(bool active);
-    
-    [[nodiscard]] GizmoHandle pick(const PickingRay &ray, float maxDistance, const glm::mat4 &viewProjection, const glm::vec2 &viewportSize, 
-                                    const glm::vec2 mousePosition, GizmoHandle previous) const;
+
+    [[nodiscard]] GizmoHandle pick(const PickingRay &ray,
+                                   float maxDistance,
+                                   const glm::mat4 &viewProjection,
+                                   const glm::vec2 &viewportSize,
+                                   const glm::vec2 mousePosition,
+                                   GizmoHandle previous) const;
 };
 } // namespace Cthulhu::Editor

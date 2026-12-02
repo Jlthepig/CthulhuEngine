@@ -11,7 +11,7 @@ namespace Cthulhu::Assets
 {
 class AssetRegistry;
 struct AssetRecord;
-}
+} // namespace Cthulhu::Assets
 
 namespace Cthulhu::Project
 {

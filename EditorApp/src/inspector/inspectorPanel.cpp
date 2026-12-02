@@ -23,16 +23,22 @@ constexpr float MinLabelWidth = 58.0f;
 constexpr float MaxLabelWidth = 96.0f;
 constexpr float MinNumericWidth = 42.0f;
 
-// Turns descriptor names into display text << "maxWalkableSlope" -> "Max Walkable Slope",
+// Turns descriptor names into display text: "maxWalkableSlope" -> "Max Walkable Slope".
 // Scribe calls and saved scenes keep the original names.
 std::string prettyLabel(std::string_view name)
 {
     if (name == "fov")
         return "FOV";
 
-    const auto isUpper = [](char c) { return c >= 'A' && c <= 'Z'; };
-    const auto isLower = [](char c) { return c >= 'a' && c <= 'z'; };
-    const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+    const auto isUpper = [](char c) {
+        return c >= 'A' && c <= 'Z';
+    };
+    const auto isLower = [](char c) {
+        return c >= 'a' && c <= 'z';
+    };
+    const auto isDigit = [](char c) {
+        return c >= '0' && c <= '9';
+    };
 
     std::string out;
     out.reserve(name.size() + 4);
@@ -61,7 +67,11 @@ std::string prettyLabel(std::string_view name)
     return out;
 }
 
-NodeHandle inspectorRow(Context &ctx, NodeHandle parent, std::string_view label, float labelWidth, std::vector<NodeHandle> &labels)
+NodeHandle inspectorRow(Context &ctx,
+                        NodeHandle parent,
+                        std::string_view label,
+                        float labelWidth,
+                        std::vector<NodeHandle> &labels)
 {
     const NodeHandle row = ctx.createContainer(parent);
     auto rowLayout = ctx.layoutStyle(row);
@@ -87,39 +97,54 @@ NodeHandle inspectorRow(Context &ctx, NodeHandle parent, std::string_view label,
 
 Color transformAxisColor(std::size_t axis, const EditorThemeSpec &spec)
 {
-    if (axis == 0) return spec.axisX;
-    if (axis == 1) return spec.axisY;
+    if (axis == 0)
+        return spec.axisX;
+    if (axis == 1)
+        return spec.axisY;
     return spec.axisZ;
 }
 
 std::string_view componentIconName(std::string_view name)
 {
-    if (name == "Transform") return "move";
-    if (name.find("Mesh") != std::string_view::npos) return "box";
-    if (name.find("Physics") != std::string_view::npos) return "physics";
-    if (name.find("Camera") != std::string_view::npos) return "camera";
-    if (name.find("Character") != std::string_view::npos) return "character";
-    if (name.find("Weapon") != std::string_view::npos) return "weapon";
-    if (name.find("Audio") != std::string_view::npos) return "audio";
+    if (name == "Transform")
+        return "move";
+    if (name.find("Mesh") != std::string_view::npos)
+        return "box";
+    if (name.find("Physics") != std::string_view::npos)
+        return "physics";
+    if (name.find("Camera") != std::string_view::npos)
+        return "camera";
+    if (name.find("Character") != std::string_view::npos)
+        return "character";
+    if (name.find("Weapon") != std::string_view::npos)
+        return "weapon";
+    if (name.find("Audio") != std::string_view::npos)
+        return "audio";
     return "sliders";
 }
 
 std::string_view entityBannerIcon(const flecs::entity &entity)
 {
-    if (entity.has<Scene::TagPlayer>()) return "player";
-    if (entity.has<Scene::CameraComponent>()) return "camera";
-    if (entity.has<Scene::CharacterControllerComponent>()) return "character";
-    if (entity.has<Scene::WeaponComponent>()) return "weapon";
-    if (entity.has<Scene::AudioSourceComponent>()) return "audio";
-    if (entity.has<Scene::PhysicsComponent>()) return "physics";
-    if (entity.has<Scene::MeshComponent>()) return "mesh";
+    if (entity.has<Scene::TagPlayer>())
+        return "player";
+    if (entity.has<Scene::CameraComponent>())
+        return "camera";
+    if (entity.has<Scene::CharacterControllerComponent>())
+        return "character";
+    if (entity.has<Scene::WeaponComponent>())
+        return "weapon";
+    if (entity.has<Scene::AudioSourceComponent>())
+        return "audio";
+    if (entity.has<Scene::PhysicsComponent>())
+        return "physics";
+    if (entity.has<Scene::MeshComponent>())
+        return "mesh";
     return "entity";
 }
 
 bool labelIndicatesMissing(std::string_view label)
 {
-    return label.find("(missing)") != std::string_view::npos ||
-           label.find("<Missing") != std::string_view::npos;
+    return label.find("(missing)") != std::string_view::npos || label.find("<Missing") != std::string_view::npos;
 }
 
 void fitInspectorControl(Context &ctx, NodeHandle control)
@@ -133,65 +158,6 @@ void fitInspectorControl(Context &ctx, NodeHandle control)
 }
 
 } // namespace
-
-double InspectorPanel::toInspectorUnits(double value, Scene::FieldHint hint)
-{
-    return hint == Scene::FieldHint::Degrees ? value * degreesPerRadian : value;
-}
-
-double InspectorPanel::fromInspectorUnits(double value, Scene::FieldHint hint)
-{
-    return hint == Scene::FieldHint::Degrees ? value / degreesPerRadian : value;
-}
-
-bool InspectorPanel::isNumericField(Scene::FieldType type)
-{
-    return type == Scene::FieldType::Float || type == Scene::FieldType::Int || type == Scene::FieldType::Vec3 ||
-           type == Scene::FieldType::Color;
-}
-
-int InspectorPanel::findChoiceIndex(const std::vector<Scene::FieldValue> &options, const Scene::FieldValue &value)
-{
-    const auto found = std::find(options.begin(), options.end(), value);
-    return found == options.end()
-        ? -1
-        : static_cast<int>(found - options.begin());
-}
-
-void InspectorPanel::assetChoices(const Assets::AssetRegistry &registry,
-                                  Assets::AssetType type,
-                                  const Scene::FieldValue &current,
-                                  std::vector<std::string> &labels,
-                                  std::vector<Scene::FieldValue> &options)
-{
-    labels.clear();
-    options.clear();
-    labels.emplace_back("<None>");
-    options.emplace_back(std::string{});
-
-    for (const Assets::AssetRecord &record : registry.getRecords())
-    {
-        if (record.type != type) continue;
-        labels.push_back(record.path + (record.missing ? " (missing)" : ""));
-        options.emplace_back(record.path);
-    }
-
-    const std::string &path = std::get<std::string>(current);
-    if (!path.empty() && findChoiceIndex(options, current) < 0)
-    {
-        labels.push_back("<Missing> " + path);
-        options.emplace_back(path);
-    }
-}
-
-float InspectorPanel::getVectorAxis(const glm::vec3 &value, std::size_t axis)
-{
-    if (axis == 0)
-        return value.x;
-    if (axis == 1)
-        return value.y;
-    return value.z;
-}
 
 void InspectorPanel::build(Context &ctx, NodeHandle panelNode)
 {
@@ -210,21 +176,6 @@ void InspectorPanel::applyTheme(Context &ctx, Engine &engine, Scene::Scene *scen
     themeSpec = &spec;
     if (initialized)
         rebuild(ctx, engine, scene);
-}
-
-void InspectorPanel::resetContent(Context &ctx)
-{
-    if (ctx.isValid(generatedContent))
-    {
-        ctx.destroyNode(generatedContent);
-    }
-    generatedContent = ctx.createContainer(content);
-    auto layout = ctx.layoutStyle(generatedContent);
-    layout.mode = LayoutMode::Vertical;
-    layout.horizontalAlignment = Alignment::Stretch;
-    layout.verticalAlignment = Alignment::Start;
-    layout.fitContentY = true;
-    layout.gap = SpaceS;
 }
 
 void InspectorPanel::update(Context &ctx,
@@ -266,7 +217,8 @@ void InspectorPanel::update(Context &ctx,
         }
     }
 
-    if (!initialized || boundGeneration != generation || boundPlaying != playing || builtEntity != selectedEntity || attached != componentNames)
+    if (!initialized || boundGeneration != generation || boundPlaying != playing || builtEntity != selectedEntity ||
+        attached != componentNames)
     {
         if (initialized)
         {
@@ -312,8 +264,24 @@ void InspectorPanel::update(Context &ctx,
     }
 }
 
+void InspectorPanel::resetContent(Context &ctx)
+{
+    if (ctx.isValid(generatedContent))
+    {
+        ctx.destroyNode(generatedContent);
+    }
+    generatedContent = ctx.createContainer(content);
+    auto layout = ctx.layoutStyle(generatedContent);
+    layout.mode = LayoutMode::Vertical;
+    layout.horizontalAlignment = Alignment::Stretch;
+    layout.verticalAlignment = Alignment::Start;
+    layout.fitContentY = true;
+    layout.gap = SpaceS;
+}
+
 void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
 {
+    // Reset generated UI and bindings
     resetContent(ctx);
     boundGeneration = engine.getSceneGeneration();
     boundPlaying = engine.isPlaying();
@@ -329,6 +297,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
     entityNameLabel = {};
     builtEntity = selectedEntity;
 
+    // Empty inspector message
     const auto addMessage = [&](std::string_view message) {
         const NodeHandle box = ctx.createContainer(generatedContent);
         auto boxLayout = ctx.layoutStyle(box);
@@ -350,6 +319,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
         ctx.style(label).all.text = ctx.theme().textMuted;
     };
 
+    // Validate the selected entity
     if (!scene || !selectedEntity)
     {
         addMessage("Select an entity in the Hierarchy");
@@ -367,6 +337,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
         return;
     }
 
+    // Collect entity reference choices
     std::vector<std::pair<Scene::EntityId, std::string>> sceneEntities;
     const auto collectEntities = [&](auto &&self, std::optional<Scene::EntityId> parentId) -> void {
         const std::vector<Scene::EntityId> children = parentId ? scene->getChildren(*parentId)
@@ -385,6 +356,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
     };
     collectEntities(collectEntities, std::nullopt);
 
+    // Build the entity banner
     {
 #ifndef NDEBUG
         constexpr float bannerHeight = 48.0f;
@@ -461,6 +433,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
 #endif
     }
 
+    // Generate component sections and field controls
     const Scene::ComponentRegistry &registry = engine.getComponentRegistry();
     for (const Scene::ComponentDescriptor &component : registry.getAll())
     {
@@ -471,10 +444,14 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
         componentNames.push_back(component.name);
 
         const bool isTransform = component.name == "Transform";
-        ComponentSection section = createComponentSection(
-            ctx, generatedContent, componentIconName(component.name), prettyLabel(component.name), !component.core, spec);
-        section.collapsed =
-            std::find(collapsedComponents.begin(), collapsedComponents.end(), component.name) != collapsedComponents.end();
+        ComponentSection section = createComponentSection(ctx,
+                                                          generatedContent,
+                                                          componentIconName(component.name),
+                                                          prettyLabel(component.name),
+                                                          !component.core,
+                                                          spec);
+        section.collapsed = std::find(collapsedComponents.begin(), collapsedComponents.end(), component.name) !=
+                            collapsedComponents.end();
         if (section.collapsed)
         {
             ctx.setVisible(section.body, false);
@@ -510,6 +487,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                     {control, component.name, field.name, field.type, field.hint, axis, shown, std::move(options)});
             };
 
+            // Boolean controls
             if (field.type == Scene::FieldType::Bool)
             {
                 const NodeHandle control = ctx.createCheckbox(row(field.name), "", std::get<bool>(*currentValue));
@@ -519,6 +497,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 continue;
             }
 
+            // Numeric and vector controls
             if (field.type == Scene::FieldType::Float || field.type == Scene::FieldType::Int ||
                 field.type == Scene::FieldType::Vec3 || field.type == Scene::FieldType::Color)
             {
@@ -611,6 +590,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 continue;
             }
 
+            // Text controls
             if (field.type == Scene::FieldType::String)
             {
                 const NodeHandle control = ctx.createTextInput(row(field.name), std::get<std::string>(*currentValue));
@@ -620,6 +600,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 continue;
             }
 
+            // Enum, asset and entity reference choices
             std::vector<std::string> labels;
             std::vector<Scene::FieldValue> options;
             if (field.type == Scene::FieldType::Enum)
@@ -632,8 +613,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             }
             else if (field.type == Scene::FieldType::AssetRef)
             {
-                assetChoices(engine.getAssetManager().getRegistry(),
-                             field.assetType, *currentValue, labels, options);
+                assetChoices(engine.getAssetManager().getRegistry(), field.assetType, *currentValue, labels, options);
             }
             else if (field.type == Scene::FieldType::EntityRef)
             {
@@ -659,14 +639,14 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             const int selectedIndex = findChoiceIndex(options, *currentValue);
             const NodeHandle control = ctx.createComboBox(row(field.name), labels, selectedIndex);
             fitInspectorControl(ctx, control);
-            const bool isMissing = selectedIndex >= 0 &&
-                                   static_cast<std::size_t>(selectedIndex) < labels.size() &&
+            const bool isMissing = selectedIndex >= 0 && static_cast<std::size_t>(selectedIndex) < labels.size() &&
                                    labelIndicatesMissing(labels[static_cast<std::size_t>(selectedIndex)]);
             styleInputField(ctx, control, spec, isMissing);
             bind(control, 0, std::move(options));
         }
     }
 
+    // Build the add-component controls
     if (scene && selectedEntity)
     {
         for (const auto &descriptor : registry.getAll())
@@ -731,6 +711,64 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
     }
 
     initialized = true;
+}
+
+bool InspectorPanel::isNumericField(Scene::FieldType type)
+{
+    return type == Scene::FieldType::Float || type == Scene::FieldType::Int || type == Scene::FieldType::Vec3 ||
+           type == Scene::FieldType::Color;
+}
+
+double InspectorPanel::toInspectorUnits(double value, Scene::FieldHint hint)
+{
+    return hint == Scene::FieldHint::Degrees ? value * degreesPerRadian : value;
+}
+
+double InspectorPanel::fromInspectorUnits(double value, Scene::FieldHint hint)
+{
+    return hint == Scene::FieldHint::Degrees ? value / degreesPerRadian : value;
+}
+
+float InspectorPanel::getVectorAxis(const glm::vec3 &value, std::size_t axis)
+{
+    if (axis == 0)
+        return value.x;
+    if (axis == 1)
+        return value.y;
+    return value.z;
+}
+
+int InspectorPanel::findChoiceIndex(const std::vector<Scene::FieldValue> &options, const Scene::FieldValue &value)
+{
+    const auto found = std::find(options.begin(), options.end(), value);
+    return found == options.end() ? -1 : static_cast<int>(found - options.begin());
+}
+
+void InspectorPanel::assetChoices(const Assets::AssetRegistry &registry,
+                                  Assets::AssetType type,
+                                  const Scene::FieldValue &current,
+                                  std::vector<std::string> &labels,
+                                  std::vector<Scene::FieldValue> &options)
+{
+    labels.clear();
+    options.clear();
+    labels.emplace_back("<None>");
+    options.emplace_back(std::string{});
+
+    for (const Assets::AssetRecord &record : registry.getRecords())
+    {
+        if (record.type != type)
+            continue;
+        labels.push_back(record.path + (record.missing ? " (missing)" : ""));
+        options.emplace_back(record.path);
+    }
+
+    const std::string &path = std::get<std::string>(current);
+    if (!path.empty() && findChoiceIndex(options, current) < 0)
+    {
+        labels.push_back("<Missing> " + path);
+        options.emplace_back(path);
+    }
 }
 
 } // namespace Cthulhu::Editor

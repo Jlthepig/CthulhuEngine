@@ -23,16 +23,12 @@ bool validBinding(InputBinding binding)
     if (binding.device != InputDevice::Key || key == GLFW_KEY_ESCAPE || key == GLFW_KEY_F5)
         return false;
 
-    return key == GLFW_KEY_SPACE || key == GLFW_KEY_APOSTROPHE ||
-           key == GLFW_KEY_SEMICOLON || key == GLFW_KEY_EQUAL || key == GLFW_KEY_GRAVE_ACCENT ||
-           (key >= GLFW_KEY_COMMA && key <= GLFW_KEY_9) ||
+    return key == GLFW_KEY_SPACE || key == GLFW_KEY_APOSTROPHE || key == GLFW_KEY_SEMICOLON || key == GLFW_KEY_EQUAL ||
+           key == GLFW_KEY_GRAVE_ACCENT || (key >= GLFW_KEY_COMMA && key <= GLFW_KEY_9) ||
            (key >= GLFW_KEY_A && key <= GLFW_KEY_RIGHT_BRACKET) ||
-           (key >= GLFW_KEY_WORLD_1 && key <= GLFW_KEY_WORLD_2) ||
-           (key >= GLFW_KEY_ESCAPE && key <= GLFW_KEY_END) ||
-           (key >= GLFW_KEY_CAPS_LOCK && key <= GLFW_KEY_PAUSE) ||
-           (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F25) ||
-           (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_EQUAL) ||
-           (key >= GLFW_KEY_LEFT_SHIFT && key <= GLFW_KEY_MENU);
+           (key >= GLFW_KEY_WORLD_1 && key <= GLFW_KEY_WORLD_2) || (key >= GLFW_KEY_ESCAPE && key <= GLFW_KEY_END) ||
+           (key >= GLFW_KEY_CAPS_LOCK && key <= GLFW_KEY_PAUSE) || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F25) ||
+           (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_EQUAL) || (key >= GLFW_KEY_LEFT_SHIFT && key <= GLFW_KEY_MENU);
 }
 
 char foldAscii(char c)
@@ -51,8 +47,7 @@ bool validInputName(std::string_view name)
         if (byte < 32 || byte == 127)
             return false;
         // UTF-8 encodes C1 control characters as C2 80 through C2 9F.
-        if (byte == 0xC2 && i + 1 < name.size() &&
-            static_cast<unsigned char>(name[i + 1]) <= 0x9F)
+        if (byte == 0xC2 && i + 1 < name.size() && static_cast<unsigned char>(name[i + 1]) <= 0x9F)
             return false;
     }
 
@@ -93,8 +88,7 @@ ProjectInputMap defaultProjectInput()
     ProjectInputMap map;
     map.actions.reserve(inputControlCount);
 
-    const auto add = [&](InputControl control, std::uint64_t fixedId, const char *name,
-                         InputDevice device, int code) {
+    const auto add = [&](InputControl control, std::uint64_t fixedId, const char *name, InputDevice device, int code) {
         const InputActionId id{defaultActionNamespace, fixedId};
         map.actions.push_back({id, name, {{device, code}}});
         map.assignments[static_cast<std::size_t>(control)] = id;
@@ -102,16 +96,16 @@ ProjectInputMap defaultProjectInput()
 
     using enum InputControl;
     using enum InputDevice;
-    add(MoveForward,  1, "Move Forward",  Key, GLFW_KEY_W);
+    add(MoveForward, 1, "Move Forward", Key, GLFW_KEY_W);
     add(MoveBackward, 2, "Move Backward", Key, GLFW_KEY_S);
-    add(MoveLeft,     3, "Move Left",     Key, GLFW_KEY_A);
-    add(MoveRight,    4, "Move Right",    Key, GLFW_KEY_D);
-    add(Jump,         5, "Jump",          Key, GLFW_KEY_SPACE);
-    add(Fire,         6, "Fire",          MouseButton, GLFW_MOUSE_BUTTON_LEFT);
-    add(Reload,       7, "Reload",        Key, GLFW_KEY_R);
-    add(Interact,     8, "Interact",      Key, GLFW_KEY_E);
-    add(Sprint,       9, "Sprint",        Key, GLFW_KEY_LEFT_SHIFT);
-    add(Crouch,      10, "Crouch",        Key, GLFW_KEY_LEFT_CONTROL);
+    add(MoveLeft, 3, "Move Left", Key, GLFW_KEY_A);
+    add(MoveRight, 4, "Move Right", Key, GLFW_KEY_D);
+    add(Jump, 5, "Jump", Key, GLFW_KEY_SPACE);
+    add(Fire, 6, "Fire", MouseButton, GLFW_MOUSE_BUTTON_LEFT);
+    add(Reload, 7, "Reload", Key, GLFW_KEY_R);
+    add(Interact, 8, "Interact", Key, GLFW_KEY_E);
+    add(Sprint, 9, "Sprint", Key, GLFW_KEY_LEFT_SHIFT);
+    add(Crouch, 10, "Crouch", Key, GLFW_KEY_LEFT_CONTROL);
     return map;
 }
 
@@ -161,9 +155,10 @@ std::string normalizeProjectInput(ProjectInputMap &map, bool reportMissingAssign
         if (reportMissingAssignments)
         {
             using namespace KalaHeaders::KalaLog;
-            Log::Print("INPUT CONTROL '" + std::string(inputControlKeys[i]) +
-                           "' REFERENCES MISSING ACTION " + inputActionIdToString(id) + ". LOADED AS UNASSIGNED.",
-                       "ProjectInput", LogType::LOG_WARNING);
+            Log::Print("INPUT CONTROL '" + std::string(inputControlKeys[i]) + "' REFERENCES MISSING ACTION " +
+                           inputActionIdToString(id) + ". LOADED AS UNASSIGNED.",
+                       "ProjectInput",
+                       LogType::LOG_WARNING);
         }
 
         id = {};
@@ -172,7 +167,9 @@ std::string normalizeProjectInput(ProjectInputMap &map, bool reportMissingAssign
     return {};
 }
 
-InputActionState evaluateInputAction(const InputAction &action, std::span<const InputBinding> previouslyHeld, std::span<const InputBinding> held) noexcept
+InputActionState evaluateInputAction(const InputAction &action,
+                                     std::span<const InputBinding> previouslyHeld,
+                                     std::span<const InputBinding> held) noexcept
 {
     const auto isDown = [&](std::span<const InputBinding> buttons) {
         return std::ranges::any_of(action.bindings, [buttons](InputBinding binding) {

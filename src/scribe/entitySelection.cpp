@@ -19,8 +19,11 @@ using Scene::EntitySnapshot;
 
 class EntityBatchCommand final : public Command
 {
-public:
-    EntityBatchCommand(std::vector<EntitySnapshot> values, bool insert, std::string_view title) : snapshots(std::move(values)), inserting(insert), title(title)
+  public:
+    EntityBatchCommand(std::vector<EntitySnapshot> values, bool insert, std::string_view title)
+        : snapshots(std::move(values)),
+          inserting(insert),
+          title(title)
     {}
 
     std::string_view name() const override
@@ -38,7 +41,7 @@ public:
         return inserting ? remove(context) : restore(context);
     }
 
-private:
+  private:
     Result restore(Context &context)
     {
         if (!context.scene.restoreSubtree(snapshots))
@@ -56,8 +59,7 @@ private:
 
         for (const auto &snapshot : snapshots)
         {
-            if (!scene.isEntityAlive(snapshot.id) ||
-                scene.getParent(snapshot.id) != snapshot.parentId)
+            if (!scene.isEntityAlive(snapshot.id) || scene.getParent(snapshot.id) != snapshot.parentId)
             {
                 return Result::failed("The entity selection changed.");
             }
@@ -128,7 +130,7 @@ std::optional<std::string> copyName(std::string_view original, std::unordered_se
         ++suffix;
     }
 }
-}
+} // namespace
 
 Result Session::captureEntities(std::span<const EntityId> selection, std::vector<EntitySnapshot> &out)
 {
@@ -160,8 +162,7 @@ Result Session::captureEntities(std::span<const EntityId> selection, std::vector
     {
         bool covered = false;
 
-        for (auto parent = scene->getParent(id);
-             parent; parent = scene->getParent(*parent))
+        for (auto parent = scene->getParent(id); parent; parent = scene->getParent(*parent))
         {
             if (selected.contains(*parent))
             {
@@ -177,9 +178,7 @@ Result Session::captureEntities(std::span<const EntityId> selection, std::vector
         if (!subtree || subtree->empty())
             return Result::failed("Could not capture the selected entity.");
 
-        out.insert(out.end(),
-                   std::make_move_iterator(subtree->begin()),
-                   std::make_move_iterator(subtree->end()));
+        out.insert(out.end(), std::make_move_iterator(subtree->begin()), std::make_move_iterator(subtree->end()));
     }
 
     return Result::applied();
@@ -227,7 +226,10 @@ Result Session::copyEntities(std::span<const EntityId> selection, bool cut)
     return Result::applied();
 }
 
-EntitiesResult Session::insertEntities(std::vector<EntitySnapshot> snapshots, std::uint64_t sourceGeneration, std::string_view title, bool keepNames)
+EntitiesResult Session::insertEntities(std::vector<EntitySnapshot> snapshots,
+                                       std::uint64_t sourceGeneration,
+                                       std::string_view title,
+                                       bool keepNames)
 {
     if (refuseEdit() || engine.transitionBlocked() || engine.hasTransformOwner())
         return {Result::failed("Entity operations require idle Edit mode."), {}};
@@ -250,16 +252,13 @@ EntitiesResult Session::insertEntities(std::vector<EntitySnapshot> snapshots, st
         do
         {
             id = Scene::generateEntityId();
-        }
-        while (!id.isValid() || scene->isEntityAlive(id) || !generated.insert(id).second);
+        } while (!id.isValid() || scene->isEntityAlive(id) || !generated.insert(id).second);
 
         remap.emplace(snapshot.id, id);
     }
 
     std::unordered_set<std::string> names;
-    scene->getWorld().each([&](const Scene::NameComponent &name) {
-        names.insert(name.name);
-    });
+    scene->getWorld().each([&](const Scene::NameComponent &name) { names.insert(name.name); });
 
     std::vector<EntityId> roots;
 
@@ -278,8 +277,7 @@ EntitiesResult Session::insertEntities(std::vector<EntitySnapshot> snapshots, st
             roots.push_back(snapshot.id);
 
             // detached roots keep local transforms add world-space paste when needed.
-            if (!sameScene ||
-                (snapshot.parentId && !scene->isEntityAlive(*snapshot.parentId)))
+            if (!sameScene || (snapshot.parentId && !scene->isEntityAlive(*snapshot.parentId)))
             {
                 snapshot.parentId.reset();
             }
@@ -292,10 +290,7 @@ EntitiesResult Session::insertEntities(std::vector<EntitySnapshot> snapshots, st
         {
             const auto name = copyName(snapshot.name, names);
             if (!name)
-                return {
-                    Result::failed("Could not allocate a numbered entity name."),
-                    {}
-                };
+                return {Result::failed("Could not allocate a numbered entity name."), {}};
 
             snapshot.name = *name;
         }
@@ -318,8 +313,7 @@ EntitiesResult Session::insertEntities(std::vector<EntitySnapshot> snapshots, st
         }
     }
 
-    auto result = execute(std::make_unique<EntityBatchCommand>(
-        std::move(snapshots), true, title));
+    auto result = execute(std::make_unique<EntityBatchCommand>(std::move(snapshots), true, title));
 
     if (result.status != Result::Status::Applied)
         roots.clear();
@@ -345,11 +339,8 @@ EntitiesResult Session::pasteEntities()
 
     const auto *project = engine.getProject();
     if (!project || project->getProjectFilePath() != clipboardProject)
-        return {
-            Result::failed("Copy entities from the current project before pasting."),
-            {}
-        };
+        return {Result::failed("Copy entities from the current project before pasting."), {}};
 
     return insertEntities(clipboardEntities, clipboardGeneration, "Paste Entities", clipboardCut);
 }
-}
+} // namespace Cthulhu::Scribe

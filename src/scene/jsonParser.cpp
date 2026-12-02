@@ -6,8 +6,8 @@
 
 #include <simdjson.h>
 
-#include "jsonParser.hpp"
 #include "fileReader.hpp"
+#include "jsonParser.hpp"
 #include "log_utils.hpp"
 
 using KalaHeaders::KalaLog::Log;

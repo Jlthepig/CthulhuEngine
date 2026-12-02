@@ -25,18 +25,17 @@ void ContentBrowserPanel::importAsset(Context &ctx, Engine &engine, Scribe::Sess
 
     const auto *project = engine.getProject();
     const auto folderIndex = index.findFolder(currentFolder);
-    if (!project || !engine.getWindow() || engine.isPlaying() || session.transformEditActive() || !folderIndex || index.entries()[*folderIndex].missing)
+    if (!project || !engine.getWindow() || engine.isPlaying() || session.transformEditActive() || !folderIndex ||
+        index.entries()[*folderIndex].missing)
         return;
 
     const std::filesystem::path projectFile = project->getProjectFilePath();
     const std::string folder = currentFolder;
 
-    constexpr Core::Platform::FileDialogFilter filters[] = {
-        {"Supported assets", "*.glb;*.wav;*.mp3;*.flac;*.scene"},
-        {"Models (*.glb)", "*.glb"},
-        {"Audio (*.wav;*.mp3;*.flac)", "*.wav;*.mp3;*.flac"},
-        {"Scenes (*.scene)", "*.scene"}
-    };
+    constexpr Core::Platform::FileDialogFilter filters[] = {{"Supported assets", "*.glb;*.wav;*.mp3;*.flac;*.scene"},
+                                                            {"Models (*.glb)", "*.glb"},
+                                                            {"Audio (*.wav;*.mp3;*.flac)", "*.wav;*.mp3;*.flac"},
+                                                            {"Scenes (*.scene)", "*.scene"}};
 
     ctx.clearFocus();
     auto picked = Core::Platform::openFileDialog(*engine.getWindow(), filters);
@@ -44,7 +43,8 @@ void ContentBrowserPanel::importAsset(Context &ctx, Engine &engine, Scribe::Sess
 
     assert((picked.status == Core::Platform::FileDialogStatus::Selected) == !picked.file.empty());
 
-    if (picked.status == Core::Platform::FileDialogStatus::Cancelled) return;
+    if (picked.status == Core::Platform::FileDialogStatus::Cancelled)
+        return;
     if (picked.status == Core::Platform::FileDialogStatus::Failed)
     {
         showError(std::move(picked.error));

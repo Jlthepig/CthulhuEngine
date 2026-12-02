@@ -37,7 +37,9 @@ struct ContentBrowserEntry
 class ContentBrowserIndex
 {
   public:
-    [[nodiscard]] bool rebuild(const Project::Project &project, const Assets::AssetRegistry &registry, std::string &error);
+    [[nodiscard]] bool rebuild(const Project::Project &project,
+                               const Assets::AssetRegistry &registry,
+                               std::string &error);
 
     [[nodiscard]] std::span<const ContentBrowserEntry> entries() const noexcept
     {
@@ -47,7 +49,10 @@ class ContentBrowserIndex
     [[nodiscard]] std::optional<std::size_t> findFolder(std::string_view path) const;
 
     // no filters and case insensitive
-    [[nodiscard]] bool query(std::string_view directory, std::string_view search, std::optional<Assets::AssetType> type, std::vector<std::size_t> &out) const;
+    [[nodiscard]] bool query(std::string_view directory,
+                             std::string_view search,
+                             std::optional<Assets::AssetType> type,
+                             std::vector<std::size_t> &out) const;
 
   private:
     std::vector<ContentBrowserEntry> cached;

@@ -3,22 +3,26 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <list>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
-#include <span>
-#include <list>
-#include <string>
 
 #include "assetRegistry.hpp"
 #include "command.hpp"
 #include "componentRegistry.hpp"
-#include "transformValue.hpp"
 #include "history.hpp"
 #include "scene.hpp"
+#include "transformValue.hpp"
 
-namespace Cthulhu::Project { struct ProjectInputMap; }
+namespace Cthulhu::Project
+{
+struct ProjectInputMap;
+}
+
 namespace Cthulhu::Scribe
 {
 
@@ -53,6 +57,7 @@ struct MainScenePlayResult
     Result result;
     bool needsMainScene = false;
 };
+
 struct DocumentSwitchResult
 {
     Result result;
@@ -70,6 +75,7 @@ struct DocumentSwitchResult
 // ║ █▄▄▀ ▄▄▄▀   █  █ ▀▄▄▀ █  ▀█   █   ▀▀▀ █   █ ▀▀▀▀   ▀▄▄▄ ▀▄▄▀ ▀▀▀  ▀▀▀▀ ▄      ║
 // ╚═══════════════════════════════════════════════════════════════════════════════╝
 // clang-format on
+
 class Session
 {
   public:
@@ -92,7 +98,7 @@ class Session
     // Borrowed until the edit finishes. Preview values must retain this ID order.
     [[nodiscard]] std::span<const TransformValue> transformStart() const noexcept
     {
-        return transformActive ? std::span<const TransformValue>{transformBefore}: std::span<const TransformValue>{};
+        return transformActive ? std::span<const TransformValue>{transformBefore} : std::span<const TransformValue>{};
     }
 
     bool undo();
@@ -149,7 +155,10 @@ class Session
     Result addComponent(Scene::EntityId id, std::string_view component);
     Result removeComponent(Scene::EntityId id, std::string_view component);
 
-    Result setField(Scene::EntityId id, std::string_view component, std::string_view field, const Scene::FieldValue &value);
+    Result setField(Scene::EntityId id,
+                    std::string_view component,
+                    std::string_view field,
+                    const Scene::FieldValue &value);
     Result setTransforms(std::span<const TransformValue> values);
 
     Result setMainScene(std::string_view resourcePath);
@@ -177,7 +186,10 @@ class Session
 
   private:
     Result captureEntities(std::span<const Scene::EntityId> selection, std::vector<Scene::EntitySnapshot> &out);
-    EntitiesResult insertEntities(std::vector<Scene::EntitySnapshot> snapshots, std::uint64_t sourceGeneration, std::string_view title, bool keepNames);
+    EntitiesResult insertEntities(std::vector<Scene::EntitySnapshot> snapshots,
+                                  std::uint64_t sourceGeneration,
+                                  std::string_view title,
+                                  bool keepNames);
 
     std::vector<Scene::EntitySnapshot> clipboardEntities;
     std::filesystem::path clipboardProject;

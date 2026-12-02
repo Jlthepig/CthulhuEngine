@@ -16,10 +16,16 @@ using namespace Project;
 
 namespace
 {
-constexpr std::array controlLabels{
-    "Move Forward", "Move Backward", "Move Left", "Move Right", "Jump",
-    "Fire", "Reload", "Interact", "Sprint", "Crouch"
-};
+constexpr std::array controlLabels{"Move Forward",
+                                   "Move Backward",
+                                   "Move Left",
+                                   "Move Right",
+                                   "Jump",
+                                   "Fire",
+                                   "Reload",
+                                   "Interact",
+                                   "Sprint",
+                                   "Crouch"};
 static_assert(controlLabels.size() == inputControlCount);
 
 NodeHandle row(Context &ctx, NodeHandle parent)
@@ -57,50 +63,79 @@ std::string bindingLabel(InputBinding binding)
     if (binding.device == InputDevice::MouseButton)
     {
         constexpr std::array names{"Left Mouse", "Right Mouse", "Middle Mouse"};
-        return key >= 0 && key < static_cast<int>(names.size())
-            ? names[static_cast<std::size_t>(key)] : "Mouse " + std::to_string(key + 1);
+        return key >= 0 && key < static_cast<int>(names.size()) ? names[static_cast<std::size_t>(key)]
+                                                                : "Mouse " + std::to_string(key + 1);
     }
 
     if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F25)
         return "F" + std::to_string(key - GLFW_KEY_F1 + 1);
     if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_EQUAL)
     {
-        constexpr std::array names{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-                                   ".", "/", "*", "-", "+", "Enter", "="};
+        constexpr std::array
+            names{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "/", "*", "-", "+", "Enter", "="};
         return "Numpad " + std::string(names[static_cast<std::size_t>(key - GLFW_KEY_KP_0)]);
     }
 
     switch (key)
     {
-    case GLFW_KEY_SPACE: return "Space";
-    case GLFW_KEY_TAB: return "Tab";
-    case GLFW_KEY_ENTER: return "Enter";
-    case GLFW_KEY_BACKSPACE: return "Backspace";
-    case GLFW_KEY_INSERT: return "Insert";
-    case GLFW_KEY_DELETE: return "Delete";
-    case GLFW_KEY_RIGHT: return "Right";
-    case GLFW_KEY_LEFT: return "Left";
-    case GLFW_KEY_DOWN: return "Down";
-    case GLFW_KEY_UP: return "Up";
-    case GLFW_KEY_PAGE_UP: return "Page Up";
-    case GLFW_KEY_PAGE_DOWN: return "Page Down";
-    case GLFW_KEY_HOME: return "Home";
-    case GLFW_KEY_END: return "End";
-    case GLFW_KEY_CAPS_LOCK: return "Caps Lock";
-    case GLFW_KEY_SCROLL_LOCK: return "Scroll Lock";
-    case GLFW_KEY_NUM_LOCK: return "Num Lock";
-    case GLFW_KEY_PRINT_SCREEN: return "Print Screen";
-    case GLFW_KEY_PAUSE: return "Pause";
-    case GLFW_KEY_LEFT_SHIFT: return "Left Shift";
-    case GLFW_KEY_RIGHT_SHIFT: return "Right Shift";
-    case GLFW_KEY_LEFT_CONTROL: return "Left Ctrl";
-    case GLFW_KEY_RIGHT_CONTROL: return "Right Ctrl";
-    case GLFW_KEY_LEFT_ALT: return "Left Alt";
-    case GLFW_KEY_RIGHT_ALT: return "Right Alt";
-    case GLFW_KEY_LEFT_SUPER: return "Left Super";
-    case GLFW_KEY_RIGHT_SUPER: return "Right Super";
-    case GLFW_KEY_MENU: return "Menu";
-    default: break;
+        case GLFW_KEY_SPACE:
+            return "Space";
+        case GLFW_KEY_TAB:
+            return "Tab";
+        case GLFW_KEY_ENTER:
+            return "Enter";
+        case GLFW_KEY_BACKSPACE:
+            return "Backspace";
+        case GLFW_KEY_INSERT:
+            return "Insert";
+        case GLFW_KEY_DELETE:
+            return "Delete";
+        case GLFW_KEY_RIGHT:
+            return "Right";
+        case GLFW_KEY_LEFT:
+            return "Left";
+        case GLFW_KEY_DOWN:
+            return "Down";
+        case GLFW_KEY_UP:
+            return "Up";
+        case GLFW_KEY_PAGE_UP:
+            return "Page Up";
+        case GLFW_KEY_PAGE_DOWN:
+            return "Page Down";
+        case GLFW_KEY_HOME:
+            return "Home";
+        case GLFW_KEY_END:
+            return "End";
+        case GLFW_KEY_CAPS_LOCK:
+            return "Caps Lock";
+        case GLFW_KEY_SCROLL_LOCK:
+            return "Scroll Lock";
+        case GLFW_KEY_NUM_LOCK:
+            return "Num Lock";
+        case GLFW_KEY_PRINT_SCREEN:
+            return "Print Screen";
+        case GLFW_KEY_PAUSE:
+            return "Pause";
+        case GLFW_KEY_LEFT_SHIFT:
+            return "Left Shift";
+        case GLFW_KEY_RIGHT_SHIFT:
+            return "Right Shift";
+        case GLFW_KEY_LEFT_CONTROL:
+            return "Left Ctrl";
+        case GLFW_KEY_RIGHT_CONTROL:
+            return "Right Ctrl";
+        case GLFW_KEY_LEFT_ALT:
+            return "Left Alt";
+        case GLFW_KEY_RIGHT_ALT:
+            return "Right Alt";
+        case GLFW_KEY_LEFT_SUPER:
+            return "Left Super";
+        case GLFW_KEY_RIGHT_SUPER:
+            return "Right Super";
+        case GLFW_KEY_MENU:
+            return "Menu";
+        default:
+            break;
     }
 
     if (const char *label = glfwGetKeyName(key, 0))
@@ -110,7 +145,11 @@ std::string bindingLabel(InputBinding binding)
     return "Key " + std::to_string(key);
 }
 
-NodeHandle iconButton(Context &ctx, NodeHandle parent, std::string_view icon, std::string_view tooltip, const EditorThemeSpec &spec)
+NodeHandle iconButton(Context &ctx,
+                      NodeHandle parent,
+                      std::string_view icon,
+                      std::string_view tooltip,
+                      const EditorThemeSpec &spec)
 {
     const auto button = ctx.createButton(parent, "");
     auto layout = ctx.layoutStyle(button);
@@ -355,7 +394,8 @@ void ProjectInputEditor::refresh(Context &ctx)
         const auto action = std::ranges::find(draft.actions, draft.assignments[i], &InputAction::id);
         const bool assigned = action != draft.actions.end();
         ctx.setComboBoxItems(assignments[i], choices);
-        ctx.setComboBoxSelectedIndex(assignments[i], assigned ? static_cast<i32>(action - draft.actions.begin() + 1) : 0);
+        ctx.setComboBoxSelectedIndex(assignments[i],
+                                     assigned ? static_cast<i32>(action - draft.actions.begin() + 1) : 0);
         ctx.setVisible(noBindings[i], assigned && action->bindings.empty());
     }
 
@@ -405,7 +445,10 @@ void ProjectInputEditor::refresh(Context &ctx)
 
         if (editing)
         {
-            name = ctx.createTextInput(header, pendingName.empty() ? std::string_view(action.name) : std::string_view(pendingName), "Action name");
+            name =
+                ctx.createTextInput(header,
+                                    pendingName.empty() ? std::string_view(action.name) : std::string_view(pendingName),
+                                    "Action name");
             styleInputField(ctx, name, spec);
             ctx.layoutStyle(name).preferredSize = Vec2{220.0f, ControlHeight};
             ctx.layoutStyle(name).clip = true;
@@ -683,7 +726,12 @@ void ProjectInputEditor::setEditable(Context &ctx, bool canEdit)
     ctx.setEnabled(revert, canEdit && dirty(ctx));
 }
 
-void ProjectInputEditor::update(Context &ctx, GLFWwindow *window, EditorDialog &dialog, Handle activated, Handle entered, bool canEdit)
+void ProjectInputEditor::update(Context &ctx,
+                                GLFWwindow *window,
+                                EditorDialog &dialog,
+                                Handle activated,
+                                Handle entered,
+                                bool canEdit)
 {
     const auto chosen = [&](Handle control) {
         return ctx.isValid(control) && ctx.isEnabled(control) && ctx.tree().isVisibleBranch(control) &&
@@ -816,8 +864,13 @@ void ProjectInputEditor::update(Context &ctx, GLFWwindow *window, EditorDialog &
                 deleteSelected(ctx);
             else
             {
-                dialog.show(ctx, "Delete " + draft.actions[index].name + "?",
-                            "These controls will become unassigned.", "Delete", "", "Cancel", ButtonRole::Destructive);
+                dialog.show(ctx,
+                            "Delete " + draft.actions[index].name + "?",
+                            "These controls will become unassigned.",
+                            "Delete",
+                            "",
+                            "Cancel",
+                            ButtonRole::Destructive);
                 dialog.setDetails(ctx, affected);
             }
         }
@@ -886,12 +939,15 @@ void ProjectInputEditor::startCapture(Context &ctx, GLFWwindow *window, std::opt
         if (listener->previousFocus)
             listener->previousFocus(owner, focused);
     });
-    
+
     const auto *action = draft.find(selected);
     const std::string actionName = action ? action->name : std::string{};
     ctx.setText(captureTitle, (index ? "Replace binding for " : "Add binding for ") + actionName);
     const bool current = action && index && *index < action->bindings.size();
-    showCapture(ctx, "Waiting for input...", current ? "Current: " + bindingLabel(action->bindings[*index]) : std::string{}, false);
+    showCapture(ctx,
+                "Waiting for input...",
+                current ? "Current: " + bindingLabel(action->bindings[*index]) : std::string{},
+                false);
     showNotice(ctx, {});
     ctx.clearFocus();
     ctx.setVisible(captureBackdrop, true);

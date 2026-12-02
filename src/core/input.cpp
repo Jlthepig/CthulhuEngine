@@ -15,7 +15,8 @@ void addEdge(std::uint16_t &count) noexcept
     if (count < UINT16_MAX)
         ++count;
 }
-}
+} // namespace
+
 namespace Cthulhu::Core
 {
 
@@ -57,7 +58,7 @@ void Input::shutdown()
 
 void Input::init(GLFWwindow *window, glm::vec2 resolution)
 {
-    shutdown(); 
+    shutdown();
 
     windowHandle = window;
     lastX = resolution.x / 2.0f;
@@ -150,7 +151,7 @@ bool Input::isMouseButtonDown(int button)
 {
     if (button < 0 || button > GLFW_MOUSE_BUTTON_LAST)
         return false;
-   return enabled && !suppressedMouseButtons[button] && currentMouseButtons[button];
+    return enabled && !suppressedMouseButtons[button] && currentMouseButtons[button];
 }
 
 bool Input::isMouseButtonPressed(int button)
@@ -180,7 +181,10 @@ void Input::mouse_callback([[maybe_unused]] GLFWwindow *window, double xposIn, d
     lastY = ypos;
 }
 
-void Input::mouse_button_callback([[maybe_unused]] GLFWwindow *window, int button, int action, [[maybe_unused]] int mods)
+void Input::mouse_button_callback([[maybe_unused]] GLFWwindow *window,
+                                  int button,
+                                  int action,
+                                  [[maybe_unused]] int mods)
 {
     if (button < 0 || button > GLFW_MOUSE_BUTTON_LAST)
         return;
@@ -198,7 +202,11 @@ void Input::mouse_button_callback([[maybe_unused]] GLFWwindow *window, int butto
         addEdge(mouseButtonEdges[button].releases);
 }
 
-void Input::key_callback([[maybe_unused]] GLFWwindow *window, int key, [[maybe_unused]] int scancode, int action, [[maybe_unused]] int mods)
+void Input::key_callback([[maybe_unused]] GLFWwindow *window,
+                         int key,
+                         [[maybe_unused]] int scancode,
+                         int action,
+                         [[maybe_unused]] int mods)
 {
     if (key < GLFW_KEY_SPACE || key > GLFW_KEY_LAST)
         return;
@@ -245,7 +253,7 @@ float Input::getScrollDeltaY()
 
 float Input::getMouseX()
 {
-   return enabled ? lastX : 0.0f;
+    return enabled ? lastX : 0.0f;
 }
 
 float Input::getMouseY()

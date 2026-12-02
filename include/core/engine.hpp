@@ -30,7 +30,7 @@ class Window;
 
 namespace Cthulhu::Scribe
 {
-    class Session;
+class Session;
 }
 
 namespace Cthulhu
@@ -89,7 +89,8 @@ class Engine
     [[nodiscard]] bool prepareFrame();
     void advanceSimulation(bool acceptInput = true);
     void refreshSceneTransforms();
-    void render(std::span<const Rendering::OverlayVertex> overlayVertices = {}, const Rendering::ModelPreview &preview = {}); // 3d
+    void render(std::span<const Rendering::OverlayVertex> overlayVertices = {},
+                const Rendering::ModelPreview &preview = {}); // 3d
     void present(); // swap bufferes and poll window events
     void setViewportRect(int x, int y, int width, int height);
 
@@ -276,7 +277,7 @@ class Engine
     Core::Window *window = nullptr;
     GLFWwindow *glfwWindow = nullptr;
 
-    Scribe::Session * transformOwner = nullptr;
+    Scribe::Session *transformOwner = nullptr;
 
     std::unique_ptr<Scene::Scene> createSceneInstance();
     std::unique_ptr<Scene::Scene> readScene(std::string_view resourcePath);
@@ -334,7 +335,7 @@ class Engine
     SimulationState simState = SimulationState::Running;
     WorldMode worldMode = WorldMode::Play;
     void applySimStateToSystems();
-    
+
     void applyMouseLook();
 
     float deltaTime{};

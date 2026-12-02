@@ -57,15 +57,15 @@ struct ViewportProjection
 };
 
 std::optional<ViewportProjection> viewportProjection(const octogui::Context &ctx,
-                                                      Engine &engine,
-                                                      const octogui::Rect &rect)
+                                                     Engine &engine,
+                                                     const octogui::Rect &rect)
 {
     const auto *camera = engine.getCamera();
     const auto *window = engine.getWindow();
     GLFWwindow *native = window ? window->getWindow() : nullptr;
     const auto display = ctx.input().displaySize;
-    if (!camera || !native || glfwGetInputMode(native, GLFW_CURSOR) != GLFW_CURSOR_NORMAL ||
-        rect.w <= 0.0f || rect.h <= 0.0f || display.x <= 0.0f || display.y <= 0.0f)
+    if (!camera || !native || glfwGetInputMode(native, GLFW_CURSOR) != GLFW_CURSOR_NORMAL || rect.w <= 0.0f ||
+        rect.h <= 0.0f || display.x <= 0.0f || display.y <= 0.0f)
     {
         return std::nullopt;
     }
@@ -88,10 +88,13 @@ std::optional<ViewportProjection> viewportProjection(const octogui::Context &ctx
     const auto &config = engine.getRenderer().getConfig();
     const auto projection = glm::perspective(glm::radians(camera->getFov()),
                                              static_cast<float>(width) / static_cast<float>(height),
-                                             config.nearPlane, config.farPlane);
+                                             config.nearPlane,
+                                             config.farPlane);
     return ViewportProjection{projection * camera->getViewMatrix(),
-                              {static_cast<float>(x) / sx, static_cast<float>(y) / sy,
-                               static_cast<float>(width) / sx, static_cast<float>(height) / sy}};
+                              {static_cast<float>(x) / sx,
+                               static_cast<float>(y) / sy,
+                               static_cast<float>(width) / sx,
+                               static_cast<float>(height) / sy}};
 }
 
 struct ViewportRay
@@ -127,13 +130,19 @@ struct SceneHit
     glm::vec3 normal;
 };
 
-std::optional<SceneHit> pickMesh(const Scene::Scene &scene, const Assets::AssetManager &assets, const ViewportRay &sample, bool frontFacesOnly, Scene::EntityId only = {})
+std::optional<SceneHit> pickMesh(const Scene::Scene &scene,
+                                 const Assets::AssetManager &assets,
+                                 const ViewportRay &sample,
+                                 bool frontFacesOnly,
+                                 Scene::EntityId only = {})
 {
     float nearest = sample.length;
     std::optional<SceneHit> hit;
 
-    const auto testMesh = [&](flecs::entity entity, const Scene::TransformComponent &transform, const Scene::MeshComponent &, 
-                                              const Scene::MeshRuntimeComponent &runtime) {
+    const auto testMesh = [&](flecs::entity entity,
+                              const Scene::TransformComponent &transform,
+                              const Scene::MeshComponent &,
+                              const Scene::MeshRuntimeComponent &runtime) {
         if (!entity.has<Scene::TagActive>())
             return;
 
@@ -149,7 +158,7 @@ std::optional<SceneHit> pickMesh(const Scene::Scene &scene, const Assets::AssetM
         const glm::mat4 inverse = glm::inverse(transform.cachedModelMatrix);
         // keep local direction unnormalized distance stays in world units
         const PickingRay localRay{glm::vec3(inverse * glm::vec4(sample.ray.origin, 1.0f)),
-                                 glm::vec3(inverse * glm::vec4(sample.ray.direction, 0.0f))};
+                                  glm::vec3(inverse * glm::vec4(sample.ray.direction, 0.0f))};
         if (!rayIntersectsBounds(localRay, model->boundsMin, model->boundsMax, nearest))
             return;
 
@@ -171,8 +180,7 @@ std::optional<SceneHit> pickMesh(const Scene::Scene &scene, const Assets::AssetM
                 glm::vec3 normal{0.0f};
                 if (frontFacesOnly)
                 {
-                    const auto localNormal = glm::cross(glm::dvec3(b) - glm::dvec3(a),
-                                                        glm::dvec3(c) - glm::dvec3(a));
+                    const auto localNormal = glm::cross(glm::dvec3(b) - glm::dvec3(a), glm::dvec3(c) - glm::dvec3(a));
                     if (glm::dot(localNormal, glm::dvec3(localRay.direction)) >= 0.0)
                         continue;
 
@@ -213,7 +221,7 @@ void ViewportPanel::updatePicking(octogui::Context &ctx,
                                   HierarchyPanel &hierarchy,
                                   octogui::NodeHandle sceneNode)
 {
-    if (ctx.contextMenuOwnsInput() ||engine.isPlaying() || (!completedClick && !completedMarquee))
+    if (ctx.contextMenuOwnsInput() || engine.isPlaying() || (!completedClick && !completedMarquee))
     {
         return;
     }
@@ -282,10 +290,13 @@ bool ViewportPanel::isAssetDropTarget(const octogui::Context &ctx, octogui::Node
     const auto pointer = ctx.input().mouse.position;
     const auto hovered = ctx.hovered();
     return ctx.visibleRect(sceneNode).contains(pointer) && !ctx.visibleRect(header).contains(pointer) &&
-                          (!ctx.isValid(hovered) || hovered == sceneNode || hovered == overlayNode);
+           (!ctx.isValid(hovered) || hovered == sceneNode || hovered == overlayNode);
 }
 
-std::optional<glm::vec3> ViewportPanel::modelDropPosition(const octogui::Context &ctx, Engine &engine, octogui::NodeHandle sceneNode, const Rendering::Model &model) const
+std::optional<glm::vec3> ViewportPanel::modelDropPosition(const octogui::Context &ctx,
+                                                          Engine &engine,
+                                                          octogui::NodeHandle sceneNode,
+                                                          const Rendering::Model &model) const
 {
     const auto *scene = engine.getActiveScene();
     const auto viewport = viewportProjection(ctx, engine, ctx.tree().rect(sceneNode));
@@ -373,7 +384,9 @@ std::optional<glm::vec3> ViewportPanel::modelDropPosition(const octogui::Context
     return anchor;
 }
 
-std::optional<glm::vec3> ViewportPanel::spawnPosition(const octogui::Context &ctx, Engine &engine, octogui::NodeHandle sceneNode) const
+std::optional<glm::vec3> ViewportPanel::spawnPosition(const octogui::Context &ctx,
+                                                      Engine &engine,
+                                                      octogui::NodeHandle sceneNode) const
 {
     const auto *scene = engine.getActiveScene();
     const auto viewport = viewportProjection(ctx, engine, ctx.tree().rect(sceneNode));
@@ -395,7 +408,9 @@ std::optional<glm::vec3> ViewportPanel::spawnPosition(const octogui::Context &ct
 
     const float gridDistance = ray.direction.y < -0.01f ? -ray.origin.y / ray.direction.y : -1.0f;
     if (gridDistance >= 0.0f && gridDistance <= reach)
-        return glm::vec3(ray.origin.x + ray.direction.x * gridDistance, 0.0f, ray.origin.z + ray.direction.z * gridDistance);
+        return glm::vec3(ray.origin.x + ray.direction.x * gridDistance,
+                         0.0f,
+                         ray.origin.z + ray.direction.z * gridDistance);
 
     constexpr float fallbackDistance = 5.0f;
     return ray.origin + ray.direction * fallbackDistance;

@@ -6,7 +6,8 @@ namespace Cthulhu::Utils
 {
 std::optional<std::filesystem::path> pathFromUtf8(std::string_view text)
 {
-    if (text.empty()) return std::filesystem::path{};
+    if (text.empty())
+        return std::filesystem::path{};
 
     if (text.find('\0') != std::string_view::npos || !simdjson::validate_utf8(text.data(), text.size()))
         return std::nullopt;

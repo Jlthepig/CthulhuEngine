@@ -75,7 +75,8 @@ bool ProjectWriter::write(const std::filesystem::path &path, const ProjectConfig
     for (std::size_t i = 0; i < inputControlCount; ++i)
     {
         const auto id = config.input.assignments[i];
-        file << "input.control." << inputControlKeys[i] << " = " << (id.isValid() ? inputActionIdToString(id) : "none") << '\n';
+        file << "input.control." << inputControlKeys[i] << " = " << (id.isValid() ? inputActionIdToString(id) : "none")
+             << '\n';
     }
 
     file << "input.look.sensitivity = " << config.input.look.sensitivity << '\n';

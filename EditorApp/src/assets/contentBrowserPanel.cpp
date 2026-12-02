@@ -107,23 +107,27 @@ Color assetTypeColor(const ContentBrowserEntry &entry, const EditorThemeSpec &sp
 
     switch (entry.type)
     {
-    case Assets::AssetType::Model:
-        return Color::fromRGBA8(232, 160, 72);
-    case Assets::AssetType::Scene:
-        return Color::fromRGBA8(160, 132, 238);
-    case Assets::AssetType::Audio:
-        return Color::fromRGBA8(222, 110, 180);
-    default:
-        return Color::fromRGBA8(120, 130, 128);
+        case Assets::AssetType::Model:
+            return Color::fromRGBA8(232, 160, 72);
+        case Assets::AssetType::Scene:
+            return Color::fromRGBA8(160, 132, 238);
+        case Assets::AssetType::Audio:
+            return Color::fromRGBA8(222, 110, 180);
+        default:
+            return Color::fromRGBA8(120, 130, 128);
     }
 }
 
 std::string_view entryIcon(const ContentBrowserEntry &entry)
 {
-    if (entry.missing) return "warning";
-    if (entry.folder) return "FileFolder";
-    if (entry.type == Assets::AssetType::Model) return "box";
-    if (entry.type == Assets::AssetType::Scene) return "file-code";
+    if (entry.missing)
+        return "warning";
+    if (entry.folder)
+        return "FileFolder";
+    if (entry.type == Assets::AssetType::Model)
+        return "box";
+    if (entry.type == Assets::AssetType::Scene)
+        return "file-code";
     return "file";
 }
 } // namespace
@@ -418,7 +422,9 @@ void ContentBrowserPanel::clearTiles(Context &ctx)
     tilesDirty = true;
 }
 
-void ContentBrowserPanel::bindProject(Context &ctx, const Project::Project *project, const Assets::AssetRegistry &registry)
+void ContentBrowserPanel::bindProject(Context &ctx,
+                                      const Project::Project *project,
+                                      const Assets::AssetRegistry &registry)
 {
     cancelAction(ctx);
     deleteRequest = {};
@@ -433,7 +439,8 @@ void ContentBrowserPanel::bindProject(Context &ctx, const Project::Project *proj
     ctx.setText(searchInput, "");
     ctx.setComboBoxSelectedIndex(typeFilter, 0);
 
-    for (NodeHandle node : crumbNodes) ctx.destroyNode(node);
+    for (NodeHandle node : crumbNodes)
+        ctx.destroyNode(node);
     crumbNodes.clear();
     crumbs.clear();
     crumbPaths.clear();
@@ -485,7 +492,8 @@ void ContentBrowserPanel::rebuildTree(Context &ctx, const Project::Project &proj
     for (std::size_t i = 0; i < entries.size(); ++i)
     {
         const ContentBrowserEntry &entry = entries[i];
-        if (!entry.folder) continue;
+        if (!entry.folder)
+            continue;
 
         TreeViewItemId parent{};
         if (const auto parentIndex = index.findFolder(entry.parent()))
@@ -494,8 +502,10 @@ void ContentBrowserPanel::rebuildTree(Context &ctx, const Project::Project &proj
         }
 
         std::string label = entry.path == "res://" ? project.getConfig().name : std::string(entry.name());
-        if (label.empty()) label = "Project";
-        if (entry.missing) label += " (missing)";
+        if (label.empty())
+            label = "Project";
+        if (entry.missing)
+            label += " (missing)";
 
         folderItems[i] = ctx.addTreeViewItem(folderTree, parent, label, static_cast<u64>(i));
         ctx.setTreeViewItemExpanded(folderTree, folderItems[i], entry.path == "res://" || entry.parent() == "res://");
@@ -505,7 +515,8 @@ void ContentBrowserPanel::rebuildTree(Context &ctx, const Project::Project &proj
 void ContentBrowserPanel::select(Context &ctx, std::size_t entryIndex)
 {
     const auto entries = index.entries();
-    if (entryIndex >= entries.size()) return;
+    if (entryIndex >= entries.size())
+        return;
 
     const ContentBrowserEntry &entry = entries[entryIndex];
     selectedAsset = entry.folder ? Assets::AssetId{} : entry.assetId;
@@ -521,7 +532,8 @@ void ContentBrowserPanel::styleSelection(Context &ctx)
 
     for (const Tile &tile : tiles)
     {
-        if (tile.entry >= entries.size()) continue;
+        if (tile.entry >= entries.size())
+            continue;
 
         const ContentBrowserEntry &entry = entries[tile.entry];
         const bool selected = entry.folder ? selectedFolder == entry.path : selectedAsset == entry.assetId;
@@ -550,19 +562,20 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
 {
     const bool filtered = appliedType != 0 || searchText.find_first_not_of(" \t\r\n") != std::string::npos;
     const float tileHeight = filtered ? 112.0f : TileHeight;
-    const float width =
-        ctx.tree().rect(assetScroll).w - 24.0f - GridInset * 2.0f;
-    if (!std::isfinite(width) || width <= 0.0f) return;
+    const float width = ctx.tree().rect(assetScroll).w - 24.0f - GridInset * 2.0f;
+    if (!std::isfinite(width) || width <= 0.0f)
+        return;
 
-    const auto wanted = static_cast<std::size_t>(std::clamp(
-        std::floor((width + TileGap) / (TileWidth + TileGap)),
-        1.0f, 256.0f));
-    if (!tilesDirty && columns == wanted) return;
+    const auto wanted =
+        static_cast<std::size_t>(std::clamp(std::floor((width + TileGap) / (TileWidth + TileGap)), 1.0f, 256.0f));
+    if (!tilesDirty && columns == wanted)
+        return;
 
     // Keep a pressed tile intact until its release has been processed
     for (const Tile &tile : tiles)
     {
-        if (ctx.isActive(tile.button)) return;
+        if (ctx.isActive(tile.button))
+            return;
     }
 
     clearTiles(ctx);
@@ -574,7 +587,8 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
     for (std::size_t i = 0; i < visible.size(); ++i)
     {
         const std::size_t entryIndex = visible[i];
-        if (entryIndex >= entries.size()) break;
+        if (entryIndex >= entries.size())
+            break;
 
         const ContentBrowserEntry &entry = entries[entryIndex];
 
@@ -636,10 +650,10 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
         {
             std::string_view relative = entry.parent();
             relative.remove_prefix(currentFolder.size());
-            if (relative.empty()) relative = ".";
+            if (relative.empty())
+                relative = ".";
 
-            const NodeHandle location = ctx.createLabel(
-                button, caption(ctx, relative, TileWidth - 12.0f));
+            const NodeHandle location = ctx.createLabel(button, caption(ctx, relative, TileWidth - 12.0f));
             fixed(ctx, location, TileWidth - 12.0f, 22.0f);
             ctx.layoutStyle(location).clip = true;
             ctx.setTextAlign(location, TextAlign::Center, TextAlign::Center);

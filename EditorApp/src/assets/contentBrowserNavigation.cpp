@@ -4,9 +4,9 @@
 #include <algorithm>
 #include <cmath>
 
-#include "project.hpp"
 #include "engine.hpp"
 #include "input.hpp"
+#include "project.hpp"
 #include "session.hpp"
 
 using namespace octogui;
@@ -17,8 +17,10 @@ namespace
 {
 std::string_view breadcrumbName(std::string_view path)
 {
-    if (path == "res://") return path;
-    if (!path.empty() && path.back() == '/') path.remove_suffix(1);
+    if (path == "res://")
+        return path;
+    if (!path.empty() && path.back() == '/')
+        path.remove_suffix(1);
     const std::size_t slash = path.find_last_of('/');
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
@@ -27,7 +29,8 @@ std::string_view breadcrumbName(std::string_view path)
 std::string ContentBrowserPanel::caption(Context &ctx, std::string_view text, float width, FontSlot slot)
 {
     Font &font = ctx.font(slot);
-    if (font.measureText(text).x <= width) return std::string(text);
+    if (font.measureText(text).x <= width)
+        return std::string(text);
 
     constexpr std::string_view suffix = "...";
     const float available = std::max(0.0f, width - font.measureText(suffix).x);
@@ -50,10 +53,17 @@ void ContentBrowserPanel::applyFilter(Context &ctx)
     std::optional<Assets::AssetType> type;
     switch (appliedType)
     {
-        case 1: type = Assets::AssetType::Model; break;
-        case 2: type = Assets::AssetType::Audio; break;
-        case 3: type = Assets::AssetType::Scene; break;
-        default: break;
+        case 1:
+            type = Assets::AssetType::Model;
+            break;
+        case 2:
+            type = Assets::AssetType::Audio;
+            break;
+        case 3:
+            type = Assets::AssetType::Scene;
+            break;
+        default:
+            break;
     }
 
     (void)index.query(currentFolder, searchText, type, visible);
@@ -66,7 +76,8 @@ void ContentBrowserPanel::applyFilter(Context &ctx)
     for (std::size_t entry : visible)
     {
         const auto &value = entries[entry];
-        if ((value.folder && !selectedFolder.empty() && value.path == selectedFolder) || (!value.folder && selectedAsset.isValid() && value.assetId == selectedAsset))
+        if ((value.folder && !selectedFolder.empty() && value.path == selectedFolder) ||
+            (!value.folder && selectedAsset.isValid() && value.assetId == selectedAsset))
         {
             selected = entry;
             break;
@@ -93,14 +104,17 @@ void ContentBrowserPanel::applyFilter(Context &ctx)
 void ContentBrowserPanel::showFolder(Context &ctx, std::string_view path, bool recordHistory)
 {
     const auto folder = index.findFolder(path);
-    if (!folder) return;
+    if (!folder)
+        return;
 
     const std::string destination(path);
     if (recordHistory && (history.empty() || history[historyCursor] != destination))
     {
-        if (!history.empty()) history.resize(historyCursor + 1);
+        if (!history.empty())
+            history.resize(historyCursor + 1);
         history.push_back(destination);
-        if (history.size() > 128) history.erase(history.begin());
+        if (history.size() > 128)
+            history.erase(history.begin());
         historyCursor = history.size() - 1;
     }
 
@@ -124,18 +138,19 @@ void ContentBrowserPanel::showFolder(Context &ctx, std::string_view path, bool r
 void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
 {
     const auto current = index.findFolder(currentFolder);
-    if (!current) return;
+    if (!current)
+        return;
 
     for (const Crumb &crumb : crumbs)
     {
-        if (ctx.isActive(crumb.button)) return;
+        if (ctx.isActive(crumb.button))
+            return;
     }
 
     const auto entries = index.entries();
     if (crumbPaths.empty())
     {
-        for (auto folder = current; folder;
-             folder = index.findFolder(entries[*folder].parent()))
+        for (auto folder = current; folder; folder = index.findFolder(entries[*folder].parent()))
         {
             crumbPaths.push_back(entries[*folder].path);
         }
@@ -161,13 +176,15 @@ void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
         {
             const float extra = 16.0f + crumbWidths[first - 1];
             const float omitted = first > 2 ? 40.0f : 0.0f;
-            if (used + extra + omitted > available) break;
+            if (used + extra + omitted > available)
+                break;
             used += extra;
             --first;
         }
     }
 
-    if (!crumbsDirty && first == firstCrumb) return;
+    if (!crumbsDirty && first == firstCrumb)
+        return;
     firstCrumb = first;
     crumbsDirty = false;
 
@@ -177,7 +194,8 @@ void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
         breadcrumbLabel = {};
     }
 
-    for (NodeHandle node : crumbNodes) ctx.destroyNode(node);
+    for (NodeHandle node : crumbNodes)
+        ctx.destroyNode(node);
     crumbNodes.clear();
     crumbs.clear();
 
@@ -195,7 +213,8 @@ void ContentBrowserPanel::rebuildBreadcrumbs(Context &ctx)
 
     const auto button = [&](std::size_t i) {
         const std::string_view name = breadcrumbName(crumbPaths[i]);
-        const NodeHandle node = ctx.createButton(breadcrumbs, caption(ctx, name, crumbWidths[i] - 16.0f, FontSlot::Monospace));
+        const NodeHandle node =
+            ctx.createButton(breadcrumbs, caption(ctx, name, crumbWidths[i] - 16.0f, FontSlot::Monospace));
         ctx.setFontSlot(node, FontSlot::Monospace);
         auto layout = ctx.layoutStyle(node);
         layout.minSize = Vec2{crumbWidths[i], RowHeight};
@@ -245,13 +264,14 @@ void ContentBrowserPanel::reportError(Context &ctx, std::string_view message)
 
 Assets::AssetId ContentBrowserPanel::beginAssetDrag(Context &ctx, const Project::Project &project)
 {
-    if (!bound || boundProject != project.getProjectFilePath() || catalogPending || pendingAsset.isValid() || ctx.contextMenuOwnsInput())
+    if (!bound || boundProject != project.getProjectFilePath() || catalogPending || pendingAsset.isValid() ||
+        ctx.contextMenuOwnsInput())
         return {};
 
     const auto entries = index.entries();
     for (const Tile &tile : tiles)
     {
-        if (!ctx.isPressed(tile.button) || !ctx.isEnabled(tile.button) ||tile.entry >= entries.size())
+        if (!ctx.isPressed(tile.button) || !ctx.isEnabled(tile.button) || tile.entry >= entries.size())
             continue;
 
         const auto &entry = entries[tile.entry];
@@ -278,10 +298,15 @@ Assets::AssetId ContentBrowserPanel::takeDeleteRequest()
     return request;
 }
 
-void ContentBrowserPanel::update(Context &ctx, Engine &engine, Scribe::Session &session, bool assetsChanged, bool dragOwnsInput)
+void ContentBrowserPanel::update(Context &ctx,
+                                 Engine &engine,
+                                 Scribe::Session &session,
+                                 bool assetsChanged,
+                                 bool dragOwnsInput)
 {
     catalogPending = catalogPending || assetsChanged;
-    if (dragOwnsInput) return;
+    if (dragOwnsInput)
+        return;
 
     const auto *project = engine.getProject();
     const auto &registry = engine.getAssetManager().getRegistry();
@@ -305,7 +330,8 @@ void ContentBrowserPanel::update(Context &ctx, Engine &engine, Scribe::Session &
         if (!busy)
         {
             catalogPending = false;
-            if (project) reloadCatalog(ctx, *project, registry);
+            if (project)
+                reloadCatalog(ctx, *project, registry);
         }
     }
     else if (!actionHandled && !ctx.contextMenuOwnsInput())
@@ -368,7 +394,8 @@ void ContentBrowserPanel::update(Context &ctx, Engine &engine, Scribe::Session &
         {
             const u64 value = ctx.treeViewItemUserValue(folderTree, item);
             const auto entries = index.entries();
-            if (value < entries.size() && entries[static_cast<std::size_t>(value)].folder && entries[static_cast<std::size_t>(value)].path != currentFolder)
+            if (value < entries.size() && entries[static_cast<std::size_t>(value)].folder &&
+                entries[static_cast<std::size_t>(value)].path != currentFolder)
             {
                 showFolder(ctx, entries[static_cast<std::size_t>(value)].path);
             }
@@ -378,13 +405,16 @@ void ContentBrowserPanel::update(Context &ctx, Engine &engine, Scribe::Session &
         for (const Tile &tile : tiles)
         {
             tilePressed = tilePressed || ctx.isActive(tile.button);
-            if (!ctx.isClicked(tile.button)) continue;
+            if (!ctx.isClicked(tile.button))
+                continue;
 
             const auto entries = index.entries();
-            if (tile.entry >= entries.size()) break;
+            if (tile.entry >= entries.size())
+                break;
             const auto &entry = entries[tile.entry];
 
-            const bool canOpen = entry.folder || (canEditAssets && entry.type == Assets::AssetType::Scene && !entry.missing);
+            const bool canOpen = entry.folder ||
+                                 (canEditAssets && entry.type == Assets::AssetType::Scene && !entry.missing);
             if (canOpen && lastFolderClick == entry.path && folderClickAge <= 0.35f)
             {
                 lastFolderClick.clear();
@@ -403,7 +433,8 @@ void ContentBrowserPanel::update(Context &ctx, Engine &engine, Scribe::Session &
         }
 
         const int nextType = std::clamp(ctx.comboBoxSelectedIndex(typeFilter), 0, 3);
-        if (!tilePressed && index.findFolder(currentFolder) && (searchText != ctx.text(searchInput) || appliedType != nextType))
+        if (!tilePressed && index.findFolder(currentFolder) &&
+            (searchText != ctx.text(searchInput) || appliedType != nextType))
         {
             searchText.assign(ctx.text(searchInput));
             appliedType = nextType;
@@ -414,7 +445,8 @@ void ContentBrowserPanel::update(Context &ctx, Engine &engine, Scribe::Session &
     const bool ready = project && index.findFolder(currentFolder).has_value() && !pendingAsset.isValid();
     const auto destination = index.findFolder(currentFolder);
 
-    ctx.setEnabled(importButton, ready && canEditAssets && !catalogPending && destination && !index.entries()[*destination].missing);
+    ctx.setEnabled(importButton,
+                   ready && canEditAssets && !catalogPending && destination && !index.entries()[*destination].missing);
     ctx.setEnabled(folderTree, ready);
     ctx.setEnabled(assetScroll, ready);
     ctx.setEnabled(breadcrumbs, ready);

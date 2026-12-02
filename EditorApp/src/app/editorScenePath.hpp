@@ -11,5 +11,6 @@ class Project;
 
 namespace Cthulhu::Editor
 {
-[[nodiscard]] std::optional<std::string> sceneResourcePath(const Project::Project &project, const std::filesystem::path &selected);
+[[nodiscard]] std::optional<std::string> sceneResourcePath(const Project::Project &project,
+                                                           const std::filesystem::path &selected);
 }

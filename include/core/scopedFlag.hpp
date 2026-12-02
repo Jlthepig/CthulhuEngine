@@ -6,7 +6,8 @@ class ScopedFlag
 {
   public:
     explicit ScopedFlag(bool &flag)
-        : flag(flag), previous(flag)
+        : flag(flag),
+          previous(flag)
     {
         flag = true;
     }

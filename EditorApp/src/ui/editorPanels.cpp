@@ -24,7 +24,11 @@ void stylePanelFrame(Context &ctx, NodeHandle panel, const EditorThemeSpec &spec
         style.surfaceTexture = SurfaceTextureStyle{};
 }
 
-TitledPanel createTitledPanel(Context &ctx, NodeHandle pane, std::string_view icon, std::string_view title, bool withAction)
+TitledPanel createTitledPanel(Context &ctx,
+                              NodeHandle pane,
+                              std::string_view icon,
+                              std::string_view title,
+                              bool withAction)
 {
     TitledPanel out{};
     out.panel = ctx.createPanel(pane);
@@ -87,7 +91,11 @@ TitledPanel createTitledPanel(Context &ctx, NodeHandle pane, std::string_view ic
     return out;
 }
 
-void styleTitledPanel(Context &ctx, const TitledPanel &titled, const EditorThemeSpec &spec, const EditorThemeTextures &textures, std::string_view prefix,
+void styleTitledPanel(Context &ctx,
+                      const TitledPanel &titled,
+                      const EditorThemeSpec &spec,
+                      const EditorThemeTextures &textures,
+                      std::string_view prefix,
                       std::string_view baseTitle)
 {
     if (!ctx.isValid(titled.panel))
@@ -139,7 +147,12 @@ void styleTitledPanel(Context &ctx, const TitledPanel &titled, const EditorTheme
     }
 }
 
-ComponentSection createComponentSection(Context &ctx, NodeHandle parent, std::string_view icon, std::string_view title, bool removable, const EditorThemeSpec &spec)
+ComponentSection createComponentSection(Context &ctx,
+                                        NodeHandle parent,
+                                        std::string_view icon,
+                                        std::string_view title,
+                                        bool removable,
+                                        const EditorThemeSpec &spec)
 {
     ComponentSection out{};
     out.card = ctx.createPanel(parent);
@@ -297,93 +310,93 @@ void styleButtonRole(Context &ctx, NodeHandle button, ButtonRole role, const Edi
 
     switch (role)
     {
-    case ButtonRole::Neutral:
-        style.borderWidth = theme.borderWidth;
-        style.cornerRadius = theme.controlRadius;
-        style.pressedOffsetY = spec.pressedOffsetY;
-        style.bevel = spec.controlBevel;
-        style.shadow = spec.controlShadow;
-        style.normal.background = theme.surfaceRaised;
-        style.normal.gradient = spec.buttonNormalGradient;
-        style.normal.border = theme.border;
-        style.normal.text = theme.text;
-        style.focused.background = theme.surfaceRaised;
-        style.focused.gradient = spec.buttonNormalGradient;
-        style.focused.border = theme.focus;
-        style.focused.text = theme.text;
-        style.hovered.background = theme.surfaceHovered;
-        style.hovered.gradient = spec.buttonHoverGradient;
-        style.hovered.border = theme.borderStrong;
-        style.hovered.text = theme.text;
-        style.active.background = theme.surfaceActive;
-        style.active.gradient = spec.buttonActiveGradient;
-        style.active.border = theme.focus;
-        style.active.text = theme.text;
-        style.disabled.background = theme.surfaceDisabled;
-        style.disabled.gradient = LinearGradient{};
-        style.disabled.border = theme.borderDisabled;
-        style.disabled.text = theme.textDisabled;
-        break;
+        case ButtonRole::Neutral:
+            style.borderWidth = theme.borderWidth;
+            style.cornerRadius = theme.controlRadius;
+            style.pressedOffsetY = spec.pressedOffsetY;
+            style.bevel = spec.controlBevel;
+            style.shadow = spec.controlShadow;
+            style.normal.background = theme.surfaceRaised;
+            style.normal.gradient = spec.buttonNormalGradient;
+            style.normal.border = theme.border;
+            style.normal.text = theme.text;
+            style.focused.background = theme.surfaceRaised;
+            style.focused.gradient = spec.buttonNormalGradient;
+            style.focused.border = theme.focus;
+            style.focused.text = theme.text;
+            style.hovered.background = theme.surfaceHovered;
+            style.hovered.gradient = spec.buttonHoverGradient;
+            style.hovered.border = theme.borderStrong;
+            style.hovered.text = theme.text;
+            style.active.background = theme.surfaceActive;
+            style.active.gradient = spec.buttonActiveGradient;
+            style.active.border = theme.focus;
+            style.active.text = theme.text;
+            style.disabled.background = theme.surfaceDisabled;
+            style.disabled.gradient = LinearGradient{};
+            style.disabled.border = theme.borderDisabled;
+            style.disabled.text = theme.textDisabled;
+            break;
 
-    case ButtonRole::Primary:
-        style.borderWidth = 1.0f;
-        style.cornerRadius = theme.controlRadius;
-        style.pressedOffsetY = spec.pressedOffsetY;
-        style.bevel = spec.controlBevel;
-        style.shadow = spec.controlShadow;
-        style.normal.background = theme.accent;
-        style.normal.gradient = spec.primaryGradient;
-        style.normal.border = spec.accentDeep;
-        style.normal.text = theme.accentText;
-        style.focused.background = theme.accent;
-        style.focused.gradient = spec.primaryGradient;
-        style.focused.border = theme.focus;
-        style.focused.text = theme.accentText;
-        style.hovered.background = theme.accentHovered;
-        style.hovered.gradient = spec.primaryHoverGradient;
-        style.hovered.border = theme.focus;
-        style.hovered.text = theme.accentText;
-        style.active.background = theme.accentActive;
-        style.active.gradient = spec.primaryActiveGradient;
-        style.active.border = spec.accentDeep;
-        style.active.text = theme.accentText;
-        style.disabled.background = theme.surfaceDisabled;
-        style.disabled.gradient = LinearGradient{};
-        style.disabled.border = theme.borderDisabled;
-        style.disabled.text = theme.textDisabled;
-        break;
+        case ButtonRole::Primary:
+            style.borderWidth = 1.0f;
+            style.cornerRadius = theme.controlRadius;
+            style.pressedOffsetY = spec.pressedOffsetY;
+            style.bevel = spec.controlBevel;
+            style.shadow = spec.controlShadow;
+            style.normal.background = theme.accent;
+            style.normal.gradient = spec.primaryGradient;
+            style.normal.border = spec.accentDeep;
+            style.normal.text = theme.accentText;
+            style.focused.background = theme.accent;
+            style.focused.gradient = spec.primaryGradient;
+            style.focused.border = theme.focus;
+            style.focused.text = theme.accentText;
+            style.hovered.background = theme.accentHovered;
+            style.hovered.gradient = spec.primaryHoverGradient;
+            style.hovered.border = theme.focus;
+            style.hovered.text = theme.accentText;
+            style.active.background = theme.accentActive;
+            style.active.gradient = spec.primaryActiveGradient;
+            style.active.border = spec.accentDeep;
+            style.active.text = theme.accentText;
+            style.disabled.background = theme.surfaceDisabled;
+            style.disabled.gradient = LinearGradient{};
+            style.disabled.border = theme.borderDisabled;
+            style.disabled.text = theme.textDisabled;
+            break;
 
-    case ButtonRole::Destructive:
-        style.borderWidth = 1.0f;
-        style.cornerRadius = theme.controlRadius;
-        style.pressedOffsetY = spec.pressedOffsetY;
-        style.bevel = BevelStyle{};
-        style.shadow = ShadowStyle{};
-        style.all.gradient = LinearGradient{};
-        style.normal.background = spec.dangerColor.withAlpha(0.16f);
-        style.normal.border = spec.dangerColor.withAlpha(0.55f);
-        style.normal.text = spec.dangerColor;
-        style.focused.background = spec.dangerColor.withAlpha(0.16f);
-        style.focused.border = spec.dangerColor;
-        style.focused.text = spec.dangerColor;
-        style.hovered.background = spec.dangerColor.withAlpha(0.26f);
-        style.hovered.border = spec.dangerColor;
-        style.hovered.text = spec.dangerColor;
-        style.active.background = spec.dangerColor.withAlpha(0.36f);
-        style.active.border = spec.dangerColor;
-        style.active.text = spec.dangerColor;
-        style.disabled.background = theme.surfaceDisabled;
-        style.disabled.border = theme.borderDisabled;
-        style.disabled.text = theme.textDisabled;
-        break;
+        case ButtonRole::Destructive:
+            style.borderWidth = 1.0f;
+            style.cornerRadius = theme.controlRadius;
+            style.pressedOffsetY = spec.pressedOffsetY;
+            style.bevel = BevelStyle{};
+            style.shadow = ShadowStyle{};
+            style.all.gradient = LinearGradient{};
+            style.normal.background = spec.dangerColor.withAlpha(0.16f);
+            style.normal.border = spec.dangerColor.withAlpha(0.55f);
+            style.normal.text = spec.dangerColor;
+            style.focused.background = spec.dangerColor.withAlpha(0.16f);
+            style.focused.border = spec.dangerColor;
+            style.focused.text = spec.dangerColor;
+            style.hovered.background = spec.dangerColor.withAlpha(0.26f);
+            style.hovered.border = spec.dangerColor;
+            style.hovered.text = spec.dangerColor;
+            style.active.background = spec.dangerColor.withAlpha(0.36f);
+            style.active.border = spec.dangerColor;
+            style.active.text = spec.dangerColor;
+            style.disabled.background = theme.surfaceDisabled;
+            style.disabled.border = theme.borderDisabled;
+            style.disabled.text = theme.textDisabled;
+            break;
 
-    case ButtonRole::Ghost:
-        styleGhostButton(ctx, button, spec);
-        style.normal.text = theme.textMuted;
-        style.focused.text = theme.text;
-        style.hovered.text = theme.text;
-        style.active.text = theme.text;
-        break;
+        case ButtonRole::Ghost:
+            styleGhostButton(ctx, button, spec);
+            style.normal.text = theme.textMuted;
+            style.focused.text = theme.text;
+            style.hovered.text = theme.text;
+            style.active.text = theme.text;
+            break;
     }
 }
 

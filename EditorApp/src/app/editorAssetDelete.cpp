@@ -2,8 +2,8 @@
 
 #include <GLFW/glfw3.h>
 
-#include "engine.hpp"
 #include "components.hpp"
+#include "engine.hpp"
 #include "input.hpp"
 #include "session.hpp"
 #include "window.hpp"
@@ -19,7 +19,8 @@ bool EditorShell::beginAssetDelete(Context &ctx, Engine &engine, Scribe::Session
     const auto *project = engine.getProject();
     const auto *record = engine.getAssetManager().getRegistry().findById(request);
 
-    if (!project || !record || engine.isPlaying() || session.transformEditActive() || assetDrag.asset.isValid() || assetDrag.ownsInput || exitDialog.isOpen(ctx))
+    if (!project || !record || engine.isPlaying() || session.transformEditActive() || assetDrag.asset.isValid() ||
+        assetDrag.ownsInput || exitDialog.isOpen(ctx))
     {
         contentBrowserUI.reportError(ctx, "Asset or editing state changed. Try again.");
         return true;
@@ -56,8 +57,8 @@ void EditorShell::showAssetDelete(Context &ctx, Engine &engine, Scribe::Session 
     const auto usage = session.findAssetUsage(deletingAsset);
     std::vector<std::string> lines{deletingPath};
     const auto entityName = [&](const Scribe::SceneAssetUsage &entry, Scene::EntityId id) -> std::string {
-        if (const auto *scene = engine.getActiveScene(); scene &&
-            scene->getResourcePath() == entry.scenePath && scene->getName() == entry.sceneName)
+        if (const auto *scene = engine.getActiveScene();
+            scene && scene->getResourcePath() == entry.scenePath && scene->getName() == entry.sceneName)
         {
             const auto entity = scene->findEntity(id);
             const auto *name = entity ? entity->try_get<Scene::NameComponent>() : nullptr;
@@ -85,26 +86,33 @@ void EditorShell::showAssetDelete(Context &ctx, Engine &engine, Scribe::Session 
 
         for (const auto &reference : entry.references)
         {
-            lines.push_back("    " + entityName(entry, reference.entity) + "  (" +
-                            reference.component + "." + reference.field + ")");
+            lines.push_back("    " + entityName(entry, reference.entity) + "  (" + reference.component + "." +
+                            reference.field + ")");
         }
     }
 
     const auto *active = engine.getActiveScene();
     const bool canResolve = active && !active->findAssetReferences(deletingPath).empty();
 
-    exitDialog.show(ctx, deletingMissing ? "Forget missing asset?" : "Recycle asset?", !usage.empty() ? "This asset is still used by an open scene." : deletingMissing
-                    ? "Forgetting this asset clears Undo/Redo for all open scenes." : "Recycling clears Undo/Redo for all open scenes.",
-                    deletingMissing ? "Forget" : "Recycle", canResolve ? "Resolve References..." : "", "Cancel", ButtonRole::Destructive);
+    exitDialog.show(ctx,
+                    deletingMissing ? "Forget missing asset?" : "Recycle asset?",
+                    !usage.empty()    ? "This asset is still used by an open scene."
+                    : deletingMissing ? "Forgetting this asset clears Undo/Redo for all open scenes."
+                                      : "Recycling clears Undo/Redo for all open scenes.",
+                    deletingMissing ? "Forget" : "Recycle",
+                    canResolve ? "Resolve References..." : "",
+                    "Cancel",
+                    ButtonRole::Destructive);
 
     exitDialog.setDetails(ctx, lines);
-    exitDialog.setNotice(ctx, usage.empty() ? "Other saved scenes may also use this asset." : canResolve ? "Resolve references in the active scene, then review deletion again." 
-                        : "Select a listed scene to repair its references, or close its tab.");
+    exitDialog.setNotice(ctx,
+                         usage.empty() ? "Other saved scenes may also use this asset."
+                         : canResolve  ? "Resolve references in the active scene, then review deletion again."
+                                       : "Select a listed scene to repair its references, or close its tab.");
     exitDialog.setPrimaryEnabled(ctx, usage.empty());
 }
 
-void EditorShell::handleAssetDelete(Context &ctx, Engine &engine,
-                                    Scribe::Session &session)
+void EditorShell::handleAssetDelete(Context &ctx, Engine &engine, Scribe::Session &session)
 {
     const auto choice = exitDialog.pollChoice(ctx);
     ctx.clearEvents();
@@ -129,10 +137,8 @@ void EditorShell::handleAssetDelete(Context &ctx, Engine &engine,
     const auto *record = engine.getAssetManager().getRegistry().findById(deletingAsset);
 
     if (!project || project->getProjectFilePath() != deletingProject ||
-        engine.getSceneGeneration() != deletingGeneration ||
-        engine.isPlaying() || session.transformEditActive() ||
-        !record || record->path != deletingPath ||
-        record->missing != deletingMissing)
+        engine.getSceneGeneration() != deletingGeneration || engine.isPlaying() || session.transformEditActive() ||
+        !record || record->path != deletingPath || record->missing != deletingMissing)
     {
         fail("Asset or scene changed. Cancel, refresh, and try again.");
         return;
@@ -142,7 +148,8 @@ void EditorShell::handleAssetDelete(Context &ctx, Engine &engine,
     std::error_code error;
     const bool exists = file && std::filesystem::exists(*file, error);
 
-    if (!file || error || exists == deletingMissing || (exists && !std::filesystem::is_regular_file(*file, error)) || error)
+    if (!file || error || exists == deletingMissing || (exists && !std::filesystem::is_regular_file(*file, error)) ||
+        error)
     {
         fail("The file changed or is unavailable. Cancel and refresh the browser.");
         return;

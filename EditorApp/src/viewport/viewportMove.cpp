@@ -25,8 +25,7 @@ std::optional<glm::dvec2> ViewportPanel::linearCoordinates(octogui::Vec2 point) 
 
     glm::dvec4 nearPoint = inverse * glm::dvec4{x, y, -1.0, 1.0};
     glm::dvec4 farPoint = inverse * glm::dvec4{x, y, 1.0, 1.0};
-    if (!std::isfinite(nearPoint.w) || !std::isfinite(farPoint.w) ||
-        nearPoint.w == 0.0 || farPoint.w == 0.0)
+    if (!std::isfinite(nearPoint.w) || !std::isfinite(farPoint.w) || nearPoint.w == 0.0 || farPoint.w == 0.0)
     {
         return std::nullopt;
     }
@@ -65,7 +64,9 @@ std::optional<glm::dvec2> ViewportPanel::linearCoordinates(octogui::Vec2 point) 
     return coordinates;
 }
 
-bool ViewportPanel::beginLinearDrag(Engine &engine,const glm::mat4 &inverseViewProjection, const octogui::Rect &viewport)
+bool ViewportPanel::beginLinearDrag(Engine &engine,
+                                    const glm::mat4 &inverseViewProjection,
+                                    const octogui::Rect &viewport)
 {
     if (!prepareDragParents(engine))
     {
@@ -83,8 +84,7 @@ bool ViewportPanel::beginLinearDrag(Engine &engine,const glm::mat4 &inverseViewP
     move.unitsPerPixel = static_cast<double>(drag.frame.axisLengthWorld) / gizmoSystem.style.axisLengthPixels;
 
     const auto &basis = drag.frame.basis;
-    const bool axis = drag.handle == GizmoHandle::X || drag.handle == GizmoHandle::Y ||
-                      drag.handle == GizmoHandle::Z;
+    const bool axis = drag.handle == GizmoHandle::X || drag.handle == GizmoHandle::Y || drag.handle == GizmoHandle::Z;
 
     switch (drag.handle)
     {
@@ -142,8 +142,9 @@ bool ViewportPanel::beginLinearDrag(Engine &engine,const glm::mat4 &inverseViewP
 
     if (!start)
     {
-        KalaHeaders::KalaLog::Log::Print(
-            "DRAG PLANE IS EDGE-ON TO THE CAMERA", "Gizmo", KalaHeaders::KalaLog::LogType::LOG_WARNING);
+        KalaHeaders::KalaLog::Log::Print("DRAG PLANE IS EDGE-ON TO THE CAMERA",
+                                         "Gizmo",
+                                         KalaHeaders::KalaLog::LogType::LOG_WARNING);
         return false;
     }
 
@@ -169,8 +170,7 @@ bool ViewportPanel::updateMoveDrag(octogui::Context &ctx, Scribe::Session &sessi
 
     const glm::dvec3 worldDelta = drag.linear.u * delta.x + drag.linear.v * delta.y;
     const auto start = session.transformStart();
-    if (start.size() != drag.values.size() ||
-        start.size() != drag.inverseParents.size() ||
+    if (start.size() != drag.values.size() || start.size() != drag.inverseParents.size() ||
         start.size() != drag.followsSelection.size())
     {
         return false;
@@ -188,8 +188,7 @@ bool ViewportPanel::updateMoveDrag(octogui::Context &ctx, Scribe::Session &sessi
         const glm::dvec3 position = glm::dvec3(start[i].position) + localDelta;
         for (int axis = 0; axis < 3; ++axis)
         {
-            if (!std::isfinite(position[axis]) ||
-                std::abs(position[axis]) > std::numeric_limits<float>::max())
+            if (!std::isfinite(position[axis]) || std::abs(position[axis]) > std::numeric_limits<float>::max())
             {
                 return false;
             }
@@ -200,8 +199,7 @@ bool ViewportPanel::updateMoveDrag(octogui::Context &ctx, Scribe::Session &sessi
     const auto result = session.previewTransforms(drag.values);
     if (!result.ok())
     {
-        KalaHeaders::KalaLog::Log::Print(
-            result.error, "Gizmo", KalaHeaders::KalaLog::LogType::LOG_ERROR);
+        KalaHeaders::KalaLog::Log::Print(result.error, "Gizmo", KalaHeaders::KalaLog::LogType::LOG_ERROR);
         return false;
     }
     drag.translation = worldDelta;

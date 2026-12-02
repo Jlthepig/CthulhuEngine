@@ -14,7 +14,7 @@ namespace Cthulhu::Editor
 namespace
 {
 constexpr octogui::u32 EditorFontSize = 15;
-} 
+}
 
 bool EditorUi::init(GLFWwindow *glfwWindow, const std::filesystem::path &resourceRoot, EditorThemeId initialTheme)
 {
@@ -35,7 +35,9 @@ bool EditorUi::init(GLFWwindow *glfwWindow, const std::filesystem::path &resourc
     if (!ctx.loadDefaultFont(fallbackBody, EditorFontSize) ||
         !ctx.loadFont(octogui::FontSlot::Secondary, fallbackHeading, EditorFontSize))
     {
-        Log::Print("FAILED TO LOAD EDITOR FONTS: " + fallbackBody + " / " + fallbackHeading, "Editor", LogType::LOG_ERROR);
+        Log::Print("FAILED TO LOAD EDITOR FONTS: " + fallbackBody + " / " + fallbackHeading,
+                   "Editor",
+                   LogType::LOG_ERROR);
         ctx.font().shutdown();
         ctx.font(octogui::FontSlot::Secondary).shutdown();
         ctx.setTextureBackend(nullptr);
@@ -81,13 +83,13 @@ void EditorUi::applyTheme(EditorThemeId id)
     destroyThemeTextures();
 
     const auto fontRoot = resourcesRoot / "editor" / "fonts";
-    const auto loadOrFallback = [&](octogui::FontSlot slot, std::string_view preferred,
-                                    octogui::u32 size, std::string_view fallback) {
-        const auto preferredPath = fontRoot / preferred;
-        if (std::filesystem::exists(preferredPath) && ctx.loadFont(slot, preferredPath.string(), size))
-            return;
-        (void)ctx.loadFont(slot, (fontRoot / fallback).string(), size);
-    };
+    const auto loadOrFallback =
+        [&](octogui::FontSlot slot, std::string_view preferred, octogui::u32 size, std::string_view fallback) {
+            const auto preferredPath = fontRoot / preferred;
+            if (std::filesystem::exists(preferredPath) && ctx.loadFont(slot, preferredPath.string(), size))
+                return;
+            (void)ctx.loadFont(slot, (fontRoot / fallback).string(), size);
+        };
 
     loadOrFallback(octogui::FontSlot::Default, spec.bodyFontFile, spec.bodyFontSize, "Roboto-Medium.ttf");
     loadOrFallback(octogui::FontSlot::Secondary, spec.headingFontFile, spec.headingFontSize, "Roboto-SemiBold.ttf");
@@ -158,10 +160,9 @@ Shortcuts::Action EditorUi::beginFrame(float deltaTime, bool suppressInput)
     octogui::glfw::updateInput(ctx, window);
     auto &input = ctx.input();
     const auto capturedShortcut = Shortcuts::read(input);
-    const bool mouseDown =
-        input.mouse.isDown(octogui::MouseButton::Left) ||
-        input.mouse.isDown(octogui::MouseButton::Right) ||
-        input.mouse.isDown(octogui::MouseButton::Middle);
+    const bool mouseDown = input.mouse.isDown(octogui::MouseButton::Left) ||
+                           input.mouse.isDown(octogui::MouseButton::Right) ||
+                           input.mouse.isDown(octogui::MouseButton::Middle);
 
     if (suppressInput)
         waitForMouseRelease = true;
@@ -223,7 +224,7 @@ PixelRect EditorUi::pixelRect(octogui::NodeHandle node) const
     const octogui::Vec2 display = ctx.input().displaySize;
     const float scaleX = display.x > 0.0f ? static_cast<float>(framebufferWidth) / display.x : 1.0f;
     const float scaleY = display.y > 0.0f ? static_cast<float>(framebufferHeight) / display.y : 1.0f;
-    
+
     const int left = static_cast<int>(std::round(rect.x * scaleX));
     const int top = static_cast<int>(std::round(rect.y * scaleY));
     const int right = static_cast<int>(std::round((rect.x + rect.w) * scaleX));

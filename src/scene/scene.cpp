@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <iterator>
-#include <vector>
 #include <unordered_set>
+#include <vector>
 
 #include "assetManager.hpp"
 #include "components.hpp"
@@ -26,7 +26,7 @@ void refreshSpatialRuntime(flecs::entity entity)
         const flecs::entity current = pending.back();
         pending.pop_back();
 
-        current.children([&](flecs::entity child) {pending.push_back(child); });
+        current.children([&](flecs::entity child) { pending.push_back(child); });
 
         if (const auto *physics = current.try_get<PhysicsComponent>())
         {
@@ -796,7 +796,7 @@ bool Scene::restoreSubtree(const std::vector<EntitySnapshot> &snapshots)
         }
     }
 
-    // transform first so the observers can read the correct  world poses 
+    // transform first so the observers can read the correct  world poses
     for (const auto &snapshot : snapshots)
     {
         std::vector<ComponentSnapshot> transforms;

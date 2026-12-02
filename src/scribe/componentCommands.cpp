@@ -1,8 +1,8 @@
 #include <algorithm>
 
-#include "components.hpp"
-#include "componentCommands.hpp"
 #include "assetManager.hpp"
+#include "componentCommands.hpp"
+#include "components.hpp"
 #include "log_utils.hpp"
 #include "scene.hpp"
 #include "transformUtils.hpp"
@@ -252,14 +252,16 @@ class SetFieldCommand final : public Command
 class SetTransformsCommand final : public Command
 {
   public:
-    explicit SetTransformsCommand(std::vector<TransformValue> values) : requested(std::move(values))
+    explicit SetTransformsCommand(std::vector<TransformValue> values)
+        : requested(std::move(values))
     {
         std::sort(requested.begin(), requested.end(), [](const TransformValue &a, const TransformValue &b) {
             return a.id < b.id;
         });
     }
 
-    SetTransformsCommand(std::vector<TransformValue> initial, std::vector<TransformValue> values) : SetTransformsCommand(std::move(values))
+    SetTransformsCommand(std::vector<TransformValue> initial, std::vector<TransformValue> values)
+        : SetTransformsCommand(std::move(values))
     {
         before = std::move(initial);
     }
@@ -280,7 +282,6 @@ class SetTransformsCommand final : public Command
             {
                 return Result::failed("NON-FINITE TRANSFORM");
             }
-            
 
             if (!before.empty() && before.back().id == value.id)
             {
@@ -314,6 +315,7 @@ class SetTransformsCommand final : public Command
     std::vector<TransformValue> requested;
     std::vector<TransformValue> before;
 };
+
 class ReplaceReferencesCommand final : public Command
 {
   public:

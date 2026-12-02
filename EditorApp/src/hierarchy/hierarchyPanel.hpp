@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "OctoGui/Context.h"
-#include "entityId.hpp"
 #include "editorPanels.hpp"
+#include "entityId.hpp"
 
 namespace Cthulhu
 {
@@ -19,7 +19,7 @@ namespace Cthulhu::Scribe
 {
 class Session;
 struct ChangeEvent;
-}
+} // namespace Cthulhu::Scribe
 
 namespace Cthulhu::Scene
 {
@@ -33,7 +33,10 @@ class HierarchyPanel
   public:
     void build(octogui::Context &ctx, octogui::NodeHandle parent);
     void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec, const EditorThemeTextures &textures);
-    void update(octogui::Context &ctx, Engine &engine,Scribe::Session &session,std::span<const Scribe::ChangeEvent> changes);
+    void update(octogui::Context &ctx,
+                Engine &engine,
+                Scribe::Session &session,
+                std::span<const Scribe::ChangeEvent> changes);
 
     [[nodiscard]] octogui::NodeHandle frameNode() const noexcept
     {

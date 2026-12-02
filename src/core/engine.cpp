@@ -22,8 +22,8 @@
 #include "input.hpp"
 #include "jsonWriter.hpp"
 #include "log_utils.hpp"
-#include "physics.hpp"
 #include "pathEncoding.hpp"
+#include "physics.hpp"
 #include "renderer.hpp"
 #include "scene.hpp"
 #include "sceneLoader.hpp"
@@ -115,7 +115,7 @@ void Engine::applyPendingTransition()
     {
         Log::Print("QUEUED LIFECYCLE TRANSITION FAILED", "ENGINE", LogType::LOG_ERROR);
     }
-} 
+}
 
 Engine::Engine()
 {
@@ -428,7 +428,7 @@ bool Engine::createEmptyScene(const std::string &name)
 {
     if (transitionBlocked())
     {
-        Log::Print("LIFECYCLE TRANSITION REQUIRES A FRAME BOUNDARY","ENGINE",LogType::LOG_ERROR);
+        Log::Print("LIFECYCLE TRANSITION REQUIRES A FRAME BOUNDARY", "ENGINE", LogType::LOG_ERROR);
         return false;
     }
 
@@ -488,7 +488,7 @@ void Engine::unloadScene()
 {
     if (transitionBlocked())
     {
-        Log::Print("LIFECYCLE TRANSITION REQUIRES A FRAME BOUNDARY","ENGINE",LogType::LOG_ERROR);
+        Log::Print("LIFECYCLE TRANSITION REQUIRES A FRAME BOUNDARY", "ENGINE", LogType::LOG_ERROR);
         return;
     }
 
@@ -591,14 +591,20 @@ bool Engine::saveActiveSceneAs(std::string_view resourcePath)
     std::filesystem::create_directories(resolvedPath->parent_path(), error);
     if (error)
     {
-        Log::Print("FAILED TO CREATE SCENE DIRECTORY: " + resolvedPath->parent_path().string(),"ENGINE",LogType::LOG_ERROR);
+        Log::Print("FAILED TO CREATE SCENE DIRECTORY: " + resolvedPath->parent_path().string(),
+                   "ENGINE",
+                   LogType::LOG_ERROR);
         return false;
     }
 
-    const std::string name = !activeScene->hasResourcePath() && activeScene->getName() == "Untitled" ? Utils::pathToUtf8(resolvedPath->stem())
-                             : activeScene->getName();
+    const std::string name = !activeScene->hasResourcePath() && activeScene->getName() == "Untitled"
+                                 ? Utils::pathToUtf8(resolvedPath->stem())
+                                 : activeScene->getName();
 
-    if (!Scene::SceneWriter::writeScene(*activeScene, Utils::pathToUtf8(*resolvedPath), assetManager.getRegistry(), name))
+    if (!Scene::SceneWriter::writeScene(*activeScene,
+                                        Utils::pathToUtf8(*resolvedPath),
+                                        assetManager.getRegistry(),
+                                        name))
     {
         return false;
     }
@@ -619,7 +625,8 @@ void Engine::processFixedUpdate(float fixedDt)
         const auto &state = gameplayInput.actionState(i);
         if (state.pressCount > 0)
             Log::Print("INPUT " + gameplayInput.map().actions[i].name + " x" + std::to_string(state.pressCount),
-                       "Gameplay", LogType::LOG_INFO);
+                       "Gameplay",
+                       LogType::LOG_INFO);
     }
 
     if (!activeScene)
@@ -627,23 +634,24 @@ void Engine::processFixedUpdate(float fixedDt)
         return;
     }
 
-    activeScene->getWorld().each([this](flecs::entity entity, const Scene::PhysicsComponent &physics,
-                const Scene::PhysicsRuntimeComponent &runtime,
-                const Scene::TransformComponent &) {
-            if (physics.type != Scene::PhysicsBodyType::Static || !runtime.bodyId || entity.has<Scene::CharacterControllerComponent>())
-            {
-                return;
-            }
+    activeScene->getWorld().each([this](flecs::entity entity,
+                                        const Scene::PhysicsComponent &physics,
+                                        const Scene::PhysicsRuntimeComponent &runtime,
+                                        const Scene::TransformComponent &) {
+        if (physics.type != Scene::PhysicsBodyType::Static || !runtime.bodyId ||
+            entity.has<Scene::CharacterControllerComponent>())
+        {
+            return;
+        }
 
-            const Scene::WorldTransform world = Scene::getWorldTransform(entity);
+        const Scene::WorldTransform world = Scene::getWorldTransform(entity);
 
-            physicsWorld.setStaticBodyTransform(
-                *runtime.bodyId,
-                Physics::BodyTransform{
-                    glm::vec3(world.matrix[3]),
-                    world.rotation,
-                });
-        });
+        physicsWorld.setStaticBodyTransform(*runtime.bodyId,
+                                            Physics::BodyTransform{
+                                                glm::vec3(world.matrix[3]),
+                                                world.rotation,
+                                            });
+    });
 
     activeScene->getWorld().each([fixedDt, this](const Scene::CharacterControllerComponent &config,
                                                  Scene::CharacterControllerRuntimeComponent &runtime) {
@@ -702,12 +710,12 @@ void Engine::applyMouseLook()
     auto head = choice.camera ? activeScene->findEntity(*choice.camera) : std::nullopt;
     auto body = parentId ? activeScene->findEntity(*parentId) : std::nullopt;
 
-    if (!head || !body || !body->has<Scene::TagPlayer>() ||
-        !head->has<Scene::TransformComponent>() || !body->has<Scene::TransformComponent>())
+    if (!head || !body || !body->has<Scene::TagPlayer>() || !head->has<Scene::TransformComponent>() ||
+        !body->has<Scene::TransformComponent>())
         return;
 
     constexpr float fullTurn = 6.283185307179586f;
-    constexpr float maxPitch = 1.5533430342749532f; // 89 degrees 
+    constexpr float maxPitch = 1.5533430342749532f; // 89 degrees
 
     const auto &look = gameplayInput.map().look;
     const float step = look.sensitivity * (fullTurn / 360.0f);
@@ -785,7 +793,7 @@ void Engine::addSystemRegistration(SystemRegistration registration, void *contex
 
     if (transitionBlocked())
     {
-        Log::Print("CANNOT REGISTER SYSTEMS DURING CALLBACK DISPATCH OR SIMULATION","ENGINE",LogType::LOG_ERROR);
+        Log::Print("CANNOT REGISTER SYSTEMS DURING CALLBACK DISPATCH OR SIMULATION", "ENGINE", LogType::LOG_ERROR);
         return;
     }
 
@@ -861,7 +869,7 @@ bool Engine::stop()
 {
     if (transitionBlocked())
     {
-        Log::Print("LIFECYCLE TRANSITION REQUIRES A FRAME BOUNDARY","ENGINE",LogType::LOG_ERROR);
+        Log::Print("LIFECYCLE TRANSITION REQUIRES A FRAME BOUNDARY", "ENGINE", LogType::LOG_ERROR);
         return false;
     }
 
@@ -1087,8 +1095,10 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
 
     if (activeScene)
     {
-        activeScene->getWorld().each([&](flecs::entity e, const Scene::TransformComponent &transform, const Scene::MeshComponent &,
-                                              const Scene::MeshRuntimeComponent &meshRuntime) {
+        activeScene->getWorld().each([&](flecs::entity e,
+                                         const Scene::TransformComponent &transform,
+                                         const Scene::MeshComponent &,
+                                         const Scene::MeshRuntimeComponent &meshRuntime) {
             if (!e.has<Scene::TagActive>())
             {
                 return;

@@ -1,6 +1,6 @@
-#include <unordered_map>
 #include <cmath>
 #include <filesystem>
+#include <unordered_map>
 
 #define MINIAUDIO_IMPLEMENTATION
 #include <miniaudio.h>
@@ -33,19 +33,17 @@ using VoiceMap = std::unordered_map<uint32_t, AudioVoice>;
 
 static VoiceMap activeSounds;
 
-static ma_result initFileSound(
-    const std::filesystem::path &path, ma_uint32 flags, ma_sound *sound)
+static ma_result initFileSound(const std::filesystem::path &path, ma_uint32 flags, ma_sound *sound)
 {
 #ifdef _WIN32
-    return ma_sound_init_from_file_w(
-        &g_audioEngine, path.c_str(), flags, nullptr, nullptr, sound);
+    return ma_sound_init_from_file_w(&g_audioEngine, path.c_str(), flags, nullptr, nullptr, sound);
 #else
-    return ma_sound_init_from_file(
-        &g_audioEngine, path.c_str(), flags, nullptr, nullptr, sound);
+    return ma_sound_init_from_file(&g_audioEngine, path.c_str(), flags, nullptr, nullptr, sound);
 #endif
 }
 
 uint32_t Audio::nextInstanceId = 1;
+
 static VoiceMap::iterator destroyVoice(VoiceMap::iterator voice)
 {
     ma_sound_uninit(voice->second.sound);
@@ -63,12 +61,16 @@ bool Audio::init()
     const ma_result result = ma_engine_init(nullptr, &g_audioEngine);
     if (result != MA_SUCCESS)
     {
-        KalaHeaders::KalaLog::Log::Print("Failed to initialize Miniaudio Engine", "Audio",KalaHeaders::KalaLog::LogType::LOG_ERROR);
+        KalaHeaders::KalaLog::Log::Print("Failed to initialize Miniaudio Engine",
+                                         "Audio",
+                                         KalaHeaders::KalaLog::LogType::LOG_ERROR);
         return false;
     }
 
     g_audioReady = true;
-    KalaHeaders::KalaLog::Log::Print("Miniaudio Engine initialized", "Audio",KalaHeaders::KalaLog::LogType::LOG_SUCCESS);
+    KalaHeaders::KalaLog::Log::Print("Miniaudio Engine initialized",
+                                     "Audio",
+                                     KalaHeaders::KalaLog::LogType::LOG_SUCCESS);
     return true;
 }
 
@@ -163,7 +165,9 @@ AudioClipData *Audio::loadClip(const std::filesystem::path &filePath, bool strea
         ma_sound probe;
         if (initFileSound(filePath, MA_SOUND_FLAG_STREAM, &probe) != MA_SUCCESS)
         {
-            KalaHeaders::KalaLog::Log::Print("Failed to open audio stream: " + Utils::pathToUtf8(filePath), "Audio", KalaHeaders::KalaLog::LogType::LOG_ERROR);
+            KalaHeaders::KalaLog::Log::Print("Failed to open audio stream: " + Utils::pathToUtf8(filePath),
+                                             "Audio",
+                                             KalaHeaders::KalaLog::LogType::LOG_ERROR);
             delete clip;
             return nullptr;
         }
@@ -175,7 +179,9 @@ AudioClipData *Audio::loadClip(const std::filesystem::path &filePath, bool strea
 
     if (result != MA_SUCCESS)
     {
-        KalaHeaders::KalaLog::Log::Print("Failed to load audio clip: " + Utils::pathToUtf8(filePath), "Audio", KalaHeaders::KalaLog::LogType::LOG_ERROR);
+        KalaHeaders::KalaLog::Log::Print("Failed to load audio clip: " + Utils::pathToUtf8(filePath),
+                                         "Audio",
+                                         KalaHeaders::KalaLog::LogType::LOG_ERROR);
         delete clip;
         return nullptr;
     }
@@ -186,7 +192,8 @@ AudioClipData *Audio::loadClip(const std::filesystem::path &filePath, bool strea
 
 void Audio::setClipSourcePath(AudioClipData *clip, std::filesystem::path path) noexcept
 {
-    if (clip) clip->filePath.swap(path);
+    if (clip)
+        clip->filePath.swap(path);
 }
 
 void Audio::destroyClip(AudioClipData *clip)
@@ -213,13 +220,14 @@ uint32_t Audio::playClip(const AudioClipData *clip, float volume, bool loop)
 
     ma_sound *sound = new ma_sound();
 
-    const ma_result initResult = clip->stream
-                                     ? initFileSound(clip->filePath, MA_SOUND_FLAG_STREAM, sound)
-                                     : ma_sound_init_copy(&g_audioEngine, &clip->sound, 0, nullptr, sound);
+    const ma_result initResult = clip->stream ? initFileSound(clip->filePath, MA_SOUND_FLAG_STREAM, sound)
+                                              : ma_sound_init_copy(&g_audioEngine, &clip->sound, 0, nullptr, sound);
 
     if (initResult != MA_SUCCESS)
     {
-        KalaHeaders::KalaLog::Log::Print("Failed to initialize audio voice","Audio", KalaHeaders::KalaLog::LogType::LOG_ERROR);
+        KalaHeaders::KalaLog::Log::Print("Failed to initialize audio voice",
+                                         "Audio",
+                                         KalaHeaders::KalaLog::LogType::LOG_ERROR);
 
         delete sound;
         return 0;
@@ -234,7 +242,9 @@ uint32_t Audio::playClip(const AudioClipData *clip, float volume, bool loop)
         ma_sound_uninit(sound);
         delete sound;
 
-        KalaHeaders::KalaLog::Log::Print("Failed to start audio voice", "Audio", KalaHeaders::KalaLog::LogType::LOG_ERROR);
+        KalaHeaders::KalaLog::Log::Print("Failed to start audio voice",
+                                         "Audio",
+                                         KalaHeaders::KalaLog::LogType::LOG_ERROR);
 
         return 0;
     }

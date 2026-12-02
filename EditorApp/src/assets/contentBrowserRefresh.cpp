@@ -9,7 +9,9 @@ using namespace octogui;
 
 namespace Cthulhu::Editor
 {
-void ContentBrowserPanel::reloadCatalog(Context &ctx, const Project::Project &project, const Assets::AssetRegistry &registry)
+void ContentBrowserPanel::reloadCatalog(Context &ctx,
+                                        const Project::Project &project,
+                                        const Assets::AssetRegistry &registry)
 {
     constexpr std::string_view Root = "res://";
     const float scroll = ctx.scrollOffsetY(assetScroll);
@@ -62,12 +64,14 @@ void ContentBrowserPanel::reloadCatalog(Context &ctx, const Project::Project &pr
             continue;
         }
 
-        if (write != read) history[write] = std::move(history[read]);
+        if (write != read)
+            history[write] = std::move(history[read]);
         ++write;
     }
 
     history.resize(write);
-    if (history.empty()) history.push_back(destination);
+    if (history.empty())
+        history.push_back(destination);
     historyCursor = nextCursor;
 
     // Old tile/tree indices belong to the previous catalog
@@ -78,13 +82,15 @@ void ContentBrowserPanel::reloadCatalog(Context &ctx, const Project::Project &pr
     searchText.assign(ctx.text(searchInput));
     appliedType = std::clamp(ctx.comboBoxSelectedIndex(typeFilter), 0, 3);
     showFolder(ctx, destination, false);
-    if (sameFolder) ctx.setScrollOffsetY(assetScroll, scroll);
+    if (sameFolder)
+        ctx.setScrollOffsetY(assetScroll, scroll);
 
     const auto entries = index.entries();
     for (std::size_t entry : visible)
     {
         const auto &value = entries[entry];
-        if ((!value.folder && asset.isValid() && value.assetId == asset) || (value.folder && !folderSelection.empty() && value.path == folderSelection))
+        if ((!value.folder && asset.isValid() && value.assetId == asset) ||
+            (value.folder && !folderSelection.empty() && value.path == folderSelection))
         {
             select(ctx, entry);
             break;

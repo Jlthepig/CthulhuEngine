@@ -42,7 +42,9 @@ class Window
     Window(const Window &) = delete;
     Window &operator=(const Window &) = delete;
 
-    static Window *createWindow(const WindowConfig &config, const char *windowTitle, const Window *centerOver = nullptr);
+    static Window *createWindow(const WindowConfig &config,
+                                const char *windowTitle,
+                                const Window *centerOver = nullptr);
     static void destroyWindow(Window *window);
     static void destroyAll();
 

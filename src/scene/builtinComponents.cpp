@@ -19,22 +19,16 @@ ComponentDescriptor describeTransform()
     d.core = true;
 
     d.fields.push_back(
-        makeField<TransformComponent, &TransformComponent::position>(
-            "position", FieldType::Vec3, 0.0f, 0.0f, 0.1f));
+        makeField<TransformComponent, &TransformComponent::position>("position", FieldType::Vec3, 0.0f, 0.0f, 0.1f));
 
-    auto rotation =
-        makeField<TransformComponent, &TransformComponent::rotation>(
-            "rotation", FieldType::Vec3);
+    auto rotation = makeField<TransformComponent, &TransformComponent::rotation>("rotation", FieldType::Vec3);
     rotation.hint = FieldHint::Degrees;
     d.fields.push_back(std::move(rotation));
 
     d.fields.push_back(
-        makeField<TransformComponent, &TransformComponent::scale>(
-            "scale", FieldType::Vec3, 0.0f, 0.0f, 0.1f));
+        makeField<TransformComponent, &TransformComponent::scale>("scale", FieldType::Vec3, 0.0f, 0.0f, 0.1f));
 
-    auto shear =
-        makeField<TransformComponent, &TransformComponent::shear>(
-            "shear", FieldType::Vec3, 0.0f, 0.0f, 0.1f);
+    auto shear = makeField<TransformComponent, &TransformComponent::shear>("shear", FieldType::Vec3, 0.0f, 0.0f, 0.1f);
     shear.hint = FieldHint::Hidden;
     d.fields.push_back(std::move(shear));
 
@@ -45,9 +39,7 @@ ComponentDescriptor describeMesh()
 {
     auto d = makeComponentDescriptor<MeshComponent>("Mesh");
 
-    auto model =
-        makeField<MeshComponent, &MeshComponent::modelPath>(
-            "modelPath", FieldType::AssetRef);
+    auto model = makeField<MeshComponent, &MeshComponent::modelPath>("modelPath", FieldType::AssetRef);
     model.assetType = Assets::AssetType::Model;
     d.fields.push_back(std::move(model));
 
@@ -71,12 +63,10 @@ ComponentDescriptor describePhysics()
     d.fields.push_back(std::move(type));
 
     d.fields.push_back(
-        makeField<PhysicsComponent, &PhysicsComponent::halfExtent>(
-            "halfExtent", FieldType::Vec3, 0.0f, 0.0f, 0.05f));
+        makeField<PhysicsComponent, &PhysicsComponent::halfExtent>("halfExtent", FieldType::Vec3, 0.0f, 0.0f, 0.05f));
 
     d.fields.push_back(
-        makeField<PhysicsComponent, &PhysicsComponent::mass>(
-            "mass", FieldType::Float, 0.001f, unbounded, 0.1f));
+        makeField<PhysicsComponent, &PhysicsComponent::mass>("mass", FieldType::Float, 0.001f, unbounded, 0.1f));
 
     return d;
 }
@@ -86,12 +76,10 @@ ComponentDescriptor describeWeapon()
     auto d = makeComponentDescriptor<WeaponComponent>("Weapon");
 
     d.fields.push_back(
-        makeField<WeaponComponent, &WeaponComponent::fireRate>(
-            "fireRate", FieldType::Float, 0.0f, unbounded, 0.1f));
+        makeField<WeaponComponent, &WeaponComponent::fireRate>("fireRate", FieldType::Float, 0.0f, unbounded, 0.1f));
 
     d.fields.push_back(
-        makeField<WeaponComponent, &WeaponComponent::maxRange>(
-            "maxRange", FieldType::Float, 0.0f, unbounded, 1.0f));
+        makeField<WeaponComponent, &WeaponComponent::maxRange>("maxRange", FieldType::Float, 0.0f, unbounded, 1.0f));
 
     return d;
 }
@@ -100,51 +88,65 @@ ComponentDescriptor describeAudioSource()
 {
     auto d = makeComponentDescriptor<AudioSourceComponent>("AudioSource");
 
-    auto file =
-        makeField<AudioSourceComponent, &AudioSourceComponent::filePath>(
-            "filePath", FieldType::AssetRef);
+    auto file = makeField<AudioSourceComponent, &AudioSourceComponent::filePath>("filePath", FieldType::AssetRef);
     file.assetType = Assets::AssetType::Audio;
     d.fields.push_back(std::move(file));
 
-    d.fields.push_back(
-        makeField<AudioSourceComponent, &AudioSourceComponent::volume>(
-            "volume", FieldType::Float, 0.0f, unbounded, 0.05f));
+    d.fields.push_back(makeField<AudioSourceComponent, &AudioSourceComponent::volume>("volume",
+                                                                                      FieldType::Float,
+                                                                                      0.0f,
+                                                                                      unbounded,
+                                                                                      0.05f));
 
-    d.fields.push_back(
-        makeField<AudioSourceComponent, &AudioSourceComponent::loop>(
-            "loop", FieldType::Bool));
+    d.fields.push_back(makeField<AudioSourceComponent, &AudioSourceComponent::loop>("loop", FieldType::Bool));
 
     return d;
 }
 
 ComponentDescriptor describeCharacterController()
 {
-    auto d =
-        makeComponentDescriptor<CharacterControllerComponent>("CharacterController");
+    auto d = makeComponentDescriptor<CharacterControllerComponent>("CharacterController");
+
+    d.fields.push_back(makeField<CharacterControllerComponent, &CharacterControllerComponent::gravity>("gravity",
+                                                                                                       FieldType::Float,
+                                                                                                       0.0f,
+                                                                                                       0.0f,
+                                                                                                       0.1f));
 
     d.fields.push_back(
-        makeField<CharacterControllerComponent, &CharacterControllerComponent::gravity>(
-            "gravity", FieldType::Float, 0.0f, 0.0f, 0.1f));
+        makeField<CharacterControllerComponent, &CharacterControllerComponent::jumpVelocity>("jumpVelocity",
+                                                                                             FieldType::Float,
+                                                                                             0.0f,
+                                                                                             unbounded,
+                                                                                             0.1f));
 
     d.fields.push_back(
-        makeField<CharacterControllerComponent, &CharacterControllerComponent::jumpVelocity>(
-            "jumpVelocity", FieldType::Float, 0.0f, unbounded, 0.1f));
+        makeField<CharacterControllerComponent, &CharacterControllerComponent::capsuleRadius>("capsuleRadius",
+                                                                                              FieldType::Float,
+                                                                                              0.01f,
+                                                                                              unbounded,
+                                                                                              0.01f));
 
     d.fields.push_back(
-        makeField<CharacterControllerComponent, &CharacterControllerComponent::capsuleRadius>(
-            "capsuleRadius", FieldType::Float, 0.01f, unbounded, 0.01f));
+        makeField<CharacterControllerComponent, &CharacterControllerComponent::capsuleHeight>("capsuleHeight",
+                                                                                              FieldType::Float,
+                                                                                              0.01f,
+                                                                                              unbounded,
+                                                                                              0.05f));
 
     d.fields.push_back(
-        makeField<CharacterControllerComponent, &CharacterControllerComponent::capsuleHeight>(
-            "capsuleHeight", FieldType::Float, 0.01f, unbounded, 0.05f));
+        makeField<CharacterControllerComponent, &CharacterControllerComponent::maxWalkableSlope>("maxWalkableSlope",
+                                                                                                 FieldType::Float,
+                                                                                                 0.0f,
+                                                                                                 90.0f,
+                                                                                                 1.0f));
 
     d.fields.push_back(
-        makeField<CharacterControllerComponent, &CharacterControllerComponent::maxWalkableSlope>(
-            "maxWalkableSlope", FieldType::Float, 0.0f, 90.0f, 1.0f));
-
-    d.fields.push_back(
-        makeField<CharacterControllerComponent, &CharacterControllerComponent::maxPushStrength>(
-            "maxPushStrength", FieldType::Float, 0.0f, unbounded, 1.0f));
+        makeField<CharacterControllerComponent, &CharacterControllerComponent::maxPushStrength>("maxPushStrength",
+                                                                                                FieldType::Float,
+                                                                                                0.0f,
+                                                                                                unbounded,
+                                                                                                1.0f));
 
     return d;
 }
@@ -153,7 +155,7 @@ ComponentDescriptor describeCamera()
 {
     auto d = makeComponentDescriptor<CameraComponent>("Camera");
 
-    d.fields.push_back( makeField<CameraComponent, &CameraComponent::primary>("primary", FieldType::Bool));
+    d.fields.push_back(makeField<CameraComponent, &CameraComponent::primary>("primary", FieldType::Bool));
 
     d.fields.push_back(makeField<CameraComponent, &CameraComponent::fov>("fov", FieldType::Float, 1.0f, 179.0f, 1.0f));
 

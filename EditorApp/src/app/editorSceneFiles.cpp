@@ -8,11 +8,11 @@
 #include <windows.h>
 #endif
 
-#include <cassert>
 #include <algorithm>
+#include <cassert>
 
-#include "editorShell.hpp"
 #include "editorScenePath.hpp"
+#include "editorShell.hpp"
 #include "engine.hpp"
 #include "input.hpp"
 #include "pathEncoding.hpp"
@@ -57,8 +57,7 @@ std::optional<std::string> sceneResourcePath(const Project::Project &project, co
         if (relative.empty())
             return std::nullopt;
 
-        const auto key = Assets::normaliseResourcePath(
-            "res://" + Utils::pathToUtf8(relative));
+        const auto key = Assets::normaliseResourcePath("res://" + Utils::pathToUtf8(relative));
         if (!key || Assets::getAssetType(*key) != Assets::AssetType::Scene)
             return std::nullopt;
 
@@ -83,8 +82,10 @@ std::optional<std::string> sceneResourcePath(const Project::Project &project, co
     }
 }
 
-Core::Platform::FileDialogResult EditorShell::pickSceneFile(
-    Context &ctx, Engine &engine, Scribe::Session &session, bool saving)
+Core::Platform::FileDialogResult EditorShell::pickSceneFile(Context &ctx,
+                                                            Engine &engine,
+                                                            Scribe::Session &session,
+                                                            bool saving)
 {
     using namespace Core::Platform;
 
@@ -120,7 +121,8 @@ Core::Platform::FileDialogResult EditorShell::pickSceneFile(
     ctx.clearFocus();
     session.endMerge();
 
-    auto picked = saving ? saveFileDialog(*window, filters, "scene", initial) : openFileDialog(*window, filters, initial);
+    auto picked = saving ? saveFileDialog(*window, filters, "scene", initial)
+                         : openFileDialog(*window, filters, initial);
 
     engine.resetFrameTiming();
     Core::Input::resetMouseTracking();
@@ -137,18 +139,18 @@ Core::Platform::FileDialogResult EditorShell::pickSceneFile(
         return picked;
 
     project = engine.getProject();
-    if (!project || project->getProjectFilePath() != projectFile || engine.getSceneGeneration() != generation || engine.isPlaying() || session.transformEditActive())
+    if (!project || project->getProjectFilePath() != projectFile || engine.getSceneGeneration() != generation ||
+        engine.isPlaying() || session.transformEditActive())
     {
-        return {
-            FileDialogStatus::Failed, {},
-            "The project or scene changed. Try again."
-        };
+        return {FileDialogStatus::Failed, {}, "The project or scene changed. Try again."};
     }
 
     return picked;
 }
 
-std::optional<std::size_t> EditorShell::findSceneTab(Engine &engine, std::string_view path, std::optional<std::size_t> skip) const
+std::optional<std::size_t> EditorShell::findSceneTab(Engine &engine,
+                                                     std::string_view path,
+                                                     std::optional<std::size_t> skip) const
 {
     const auto *project = engine.getProject();
     const auto *scene = engine.getActiveScene();
@@ -161,9 +163,9 @@ std::optional<std::size_t> EditorShell::findSceneTab(Engine &engine, std::string
         if (skip && i == *skip)
             continue;
 
-        const auto *current = sceneTabs[i].document
-            ? &sceneTabs[i].document->snapshot.resourcePath
-            : scene ? &scene->getResourcePath() : nullptr;
+        const auto *current = sceneTabs[i].document ? &sceneTabs[i].document->snapshot.resourcePath
+                              : scene               ? &scene->getResourcePath()
+                                                    : nullptr;
 
         if (!current || !*current)
             continue;
@@ -172,7 +174,8 @@ std::optional<std::size_t> EditorShell::findSceneTab(Engine &engine, std::string
 
         const auto file = project->resolveResourcePath(**current);
         std::error_code error;
-        if (target && file && (samePath(*target, *file) || (std::filesystem::equivalent(*target, *file, error) && !error)))
+        if (target && file &&
+            (samePath(*target, *file) || (std::filesystem::equivalent(*target, *file, error) && !error)))
         {
             return i;
         }
@@ -321,7 +324,8 @@ Scribe::Result EditorShell::saveScene(Context &ctx, Engine &engine, Scribe::Sess
         const auto refreshed = session.refreshAssets();
         if (!refreshed.ok())
         {
-            return Scribe::Result::failed("The scene was saved, but the Content Browser could not refresh. " + refreshed.error);
+            return Scribe::Result::failed("The scene was saved, but the Content Browser could not refresh. " +
+                                          refreshed.error);
         }
     }
 

@@ -5,8 +5,8 @@
 #include <utility>
 
 #include "assetRegistry.hpp"
-#include "project.hpp"
 #include "pathEncoding.hpp"
+#include "project.hpp"
 
 namespace Cthulhu::Editor
 {
@@ -29,8 +29,7 @@ std::string foldAscii(std::string_view text)
 
 bool visibleResourcePath(std::string_view path)
 {
-    if (!path.starts_with(ResourceRoot) ||
-        path.find('\\') != std::string_view::npos)
+    if (!path.starts_with(ResourceRoot) || path.find('\\') != std::string_view::npos)
     {
         return false;
     }
@@ -92,7 +91,9 @@ std::string_view ContentBrowserEntry::parent() const noexcept
     return slash == std::string_view::npos ? std::string_view{} : value.substr(0, slash + 1);
 }
 
-bool ContentBrowserIndex::rebuild(const Project::Project &project, const Assets::AssetRegistry &registry, std::string &error)
+bool ContentBrowserIndex::rebuild(const Project::Project &project,
+                                  const Assets::AssetRegistry &registry,
+                                  std::string &error)
 {
     error.clear();
     if (!registry.isUsable())
@@ -107,8 +108,9 @@ bool ContentBrowserIndex::rebuild(const Project::Project &project, const Assets:
         const std::filesystem::path &root = project.getRootPath();
 
         std::error_code scanError;
-        std::filesystem::recursive_directory_iterator iterator(
-            root, std::filesystem::directory_options::none, scanError);
+        std::filesystem::recursive_directory_iterator iterator(root,
+                                                               std::filesystem::directory_options::none,
+                                                               scanError);
         const std::filesystem::recursive_directory_iterator end;
 
         while (!scanError && iterator != end)
@@ -127,11 +129,11 @@ bool ContentBrowserIndex::rebuild(const Project::Project &project, const Assets:
             }
             else if (std::filesystem::is_directory(status))
             {
-                std::string path = std::string(ResourceRoot) + Utils::pathToUtf8(entry.path().lexically_relative(root)) + "/";
+                std::string path = std::string(ResourceRoot) +
+                                   Utils::pathToUtf8(entry.path().lexically_relative(root)) + "/";
 
                 // Uses the project's existing containment and file link policy
-                if (visibleResourcePath(path) &&
-                    project.resolveResourcePath(path))
+                if (visibleResourcePath(path) && project.resolveResourcePath(path))
                 {
                     diskFolders.push_back(std::move(path));
                 }
@@ -157,25 +159,20 @@ bool ContentBrowserIndex::rebuild(const Project::Project &project, const Assets:
 
         for (const Assets::AssetRecord &record : registry.getRecords())
         {
-            if (!record.id.isValid() ||
-                record.type == Assets::AssetType::Unknown ||
-                record.path.size() <= ResourceRoot.size() ||
-                record.path.back() == '/' ||
-                !visibleResourcePath(record.path) ||
-                !project.resolveResourcePath(record.path))
+            if (!record.id.isValid() || record.type == Assets::AssetType::Unknown ||
+                record.path.size() <= ResourceRoot.size() || record.path.back() == '/' ||
+                !visibleResourcePath(record.path) || !project.resolveResourcePath(record.path))
             {
                 continue;
             }
 
-            ContentBrowserEntry asset{
-                record.path, record.id, record.type, false, record.missing};
+            ContentBrowserEntry asset{record.path, record.id, record.type, false, record.missing};
 
             // Keep missing assets reachable when their folders were removed
             std::string directory(asset.parent());
             while (directory.size() > ResourceRoot.size())
             {
-                if (std::binary_search(
-                        diskFolders.begin(), diskFolders.end(), directory))
+                if (std::binary_search(diskFolders.begin(), diskFolders.end(), directory))
                 {
                     break;
                 }
@@ -195,22 +192,20 @@ bool ContentBrowserIndex::rebuild(const Project::Project &project, const Assets:
         }
 
         sortUnique(folders);
-        std::sort(
-            assets.begin(), assets.end(),
-            [](const ContentBrowserEntry &left,
-               const ContentBrowserEntry &right) {
-                return left.path < right.path;
-            });
+        std::sort(assets.begin(), assets.end(), [](const ContentBrowserEntry &left, const ContentBrowserEntry &right) {
+            return left.path < right.path;
+        });
 
         std::vector<ContentBrowserEntry> next;
         next.reserve(folders.size() + assets.size());
 
         for (const std::string &path : folders)
         {
-            next.push_back(ContentBrowserEntry{
-                path, {}, Assets::AssetType::Unknown, true,
-                !std::binary_search(
-                    diskFolders.begin(), diskFolders.end(), path)});
+            next.push_back(ContentBrowserEntry{path,
+                                               {},
+                                               Assets::AssetType::Unknown,
+                                               true,
+                                               !std::binary_search(diskFolders.begin(), diskFolders.end(), path)});
         }
 
         for (ContentBrowserEntry &asset : assets)
@@ -222,9 +217,7 @@ bool ContentBrowserIndex::rebuild(const Project::Project &project, const Assets:
         nextSearchKeys.reserve(next.size());
         for (const ContentBrowserEntry &entry : next)
         {
-            nextSearchKeys.push_back(
-                foldAscii(
-                    std::string_view(entry.path).substr(ResourceRoot.size())));
+            nextSearchKeys.push_back(foldAscii(std::string_view(entry.path).substr(ResourceRoot.size())));
         }
 
         // Commit only after the complete replacement has been built
@@ -235,21 +228,20 @@ bool ContentBrowserIndex::rebuild(const Project::Project &project, const Assets:
     }
     catch (const std::filesystem::filesystem_error &failure)
     {
-        error = "Could not read project folders: " +
-                std::string(failure.what());
+        error = "Could not read project folders: " + std::string(failure.what());
         return false;
     }
 }
 
-std::optional<std::size_t>
-ContentBrowserIndex::findFolder(std::string_view path) const
+std::optional<std::size_t> ContentBrowserIndex::findFolder(std::string_view path) const
 {
     const auto folders = entries().first(folderCount);
-    const auto found = std::lower_bound(
-        folders.begin(), folders.end(), path,
-        [](const ContentBrowserEntry &entry, std::string_view wanted) {
-            return std::string_view(entry.path) < wanted;
-        });
+    const auto found = std::lower_bound(folders.begin(),
+                                        folders.end(),
+                                        path,
+                                        [](const ContentBrowserEntry &entry, std::string_view wanted) {
+                                            return std::string_view(entry.path) < wanted;
+                                        });
 
     if (found == folders.end() || found->path != path)
     {
@@ -258,7 +250,10 @@ ContentBrowserIndex::findFolder(std::string_view path) const
     return static_cast<std::size_t>(found - folders.begin());
 }
 
-bool ContentBrowserIndex::query(std::string_view directory, std::string_view search, std::optional<Assets::AssetType> type, std::vector<std::size_t> &out) const
+bool ContentBrowserIndex::query(std::string_view directory,
+                                std::string_view search,
+                                std::optional<Assets::AssetType> type,
+                                std::vector<std::size_t> &out) const
 {
     out.clear();
     if (!findFolder(directory))
@@ -268,9 +263,8 @@ bool ContentBrowserIndex::query(std::string_view directory, std::string_view sea
 
     const std::size_t first = search.find_first_not_of(" \t\r\n");
     const std::size_t last = search.find_last_not_of(" \t\r\n");
-    const std::string needle = first == std::string_view::npos
-        ? std::string{}
-        : foldAscii(search.substr(first, last - first + 1));
+    const std::string needle = first == std::string_view::npos ? std::string{}
+                                                               : foldAscii(search.substr(first, last - first + 1));
     const bool recursive = !needle.empty() || type.has_value();
 
     for (std::size_t index = 0; index < cached.size(); ++index)
@@ -285,11 +279,8 @@ bool ContentBrowserIndex::query(std::string_view directory, std::string_view sea
             continue;
         }
 
-        if (entry.folder ||
-            !entry.path.starts_with(directory) ||
-            (type && entry.type != *type) ||
-            (!needle.empty() &&
-             searchKeys[index].find(needle) == std::string::npos))
+        if (entry.folder || !entry.path.starts_with(directory) || (type && entry.type != *type) ||
+            (!needle.empty() && searchKeys[index].find(needle) == std::string::npos))
         {
             continue;
         }

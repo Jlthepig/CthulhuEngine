@@ -32,8 +32,8 @@ class Input
 
     struct ButtonEdges
     {
-      std::uint16_t presses{};
-      std::uint16_t releases{};
+        std::uint16_t presses{};
+        std::uint16_t releases{};
     };
 
     [[nodiscard]] static ButtonEdges getKeyEdges(int key) noexcept;

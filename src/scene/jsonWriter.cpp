@@ -11,10 +11,10 @@
 #include "components.hpp"
 #include "jsonParser.hpp"
 #include "jsonWriter.hpp"
-#include "pathEncoding.hpp"
 #include "light.hpp"
-#include "scene.hpp"
 #include "log_utils.hpp"
+#include "pathEncoding.hpp"
+#include "scene.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -236,7 +236,10 @@ bool writeField(JsonWriter &w,
 }
 } // namespace
 
-bool SceneWriter::writeScene(const Scene &scene, const std::string &path, const Assets::AssetRegistry &registry, const std::string &name)
+bool SceneWriter::writeScene(const Scene &scene,
+                             const std::string &path,
+                             const Assets::AssetRegistry &registry,
+                             const std::string &name)
 {
     JsonWriter w;
     w.beginObject();
@@ -378,8 +381,7 @@ bool SceneWriter::writeScene(const Scene &scene, const std::string &path, const 
     const auto native = Utils::pathFromUtf8(path);
     if (!native)
     {
-        Log::Print("INVALID UTF-8 SCENE PATH",
-                "SceneWriter", LogType::LOG_ERROR);
+        Log::Print("INVALID UTF-8 SCENE PATH", "SceneWriter", LogType::LOG_ERROR);
         return false;
     }
 

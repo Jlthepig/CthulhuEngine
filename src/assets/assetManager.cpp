@@ -6,9 +6,9 @@
 #include "audio.hpp"
 #include "log_utils.hpp"
 #include "modelLoader.hpp"
+#include "pathEncoding.hpp"
 #include "platform.hpp"
 #include "project.hpp"
-#include "pathEncoding.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -19,7 +19,8 @@ namespace
 bool isInHiddenFolder(std::string_view key)
 {
     const auto relative = Cthulhu::Utils::pathFromUtf8(key.substr(std::string_view("res://").size()));
-    if (!relative) return true;
+    if (!relative)
+        return true;
 
     for (const auto &part : relative->parent_path())
     {
@@ -72,8 +73,9 @@ std::optional<std::string> normaliseResourcePath(std::string_view resourcePath)
     std::string relative(resourcePath.substr(prefix.size()));
     std::replace(relative.begin(), relative.end(), '\\', '/');
 
-   const auto decoded = Utils::pathFromUtf8(relative);
-    if (!decoded) return std::nullopt;
+    const auto decoded = Utils::pathFromUtf8(relative);
+    if (!decoded)
+        return std::nullopt;
 
     const std::filesystem::path path = decoded->lexically_normal();
 
@@ -114,7 +116,7 @@ bool AssetManager::setProject(const Project::Project *activeProject)
 {
     if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0)
     {
-        Log::Print("CANNOT CHANGE PROJECT WHILE ASSETS ARE LOADED","AssetManager",LogType::LOG_ERROR);
+        Log::Print("CANNOT CHANGE PROJECT WHILE ASSETS ARE LOADED", "AssetManager", LogType::LOG_ERROR);
         return false;
     }
 
@@ -537,8 +539,7 @@ bool AssetManager::moveFile(AssetId id, std::string_view destination)
     }
 
     const auto audioSlot = audioClipTable.find(oldKey);
-    std::filesystem::path audioPath =
-        audioSlot ? *to : std::filesystem::path{};
+    std::filesystem::path audioPath = audioSlot ? *to : std::filesystem::path{};
 
     std::filesystem::create_directories(to->parent_path(), error);
     if (error)

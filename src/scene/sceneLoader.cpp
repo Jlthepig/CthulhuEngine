@@ -234,9 +234,7 @@ bool restoreSiblingOrders(const std::vector<ParsedEntity> &entities, Scene &scen
 
 } // namespace
 
-bool SceneLoader::load(const std::string &path,
-                       Scene &scene,
-                       const Assets::AssetRegistry &registry)
+bool SceneLoader::load(const std::string &path, Scene &scene, const Assets::AssetRegistry &registry)
 {
     auto parsed = JsonParser::parseScene(path); // the parsed information provided by the json parser
     if (!parsed.has_value())
@@ -284,7 +282,7 @@ bool SceneLoader::load(const std::string &path,
         }
     }
 
-    // transform first so bodies are in correct world pose regardless of json order 
+    // transform first so bodies are in correct world pose regardless of json order
     for (const auto &parsedEntity : parsed->entities)
     {
         auto entity = scene.findEntity(parsedEntity.id);

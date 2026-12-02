@@ -38,6 +38,7 @@ void EditorShell::createPlayer(Context &ctx, Engine &engine, Scribe::Session &se
 
     pendingEntitySelection = {placed.id};
     pendingEntitySelectionGeneration = engine.getSceneGeneration();
-    contentBrowserUI.reportError(ctx, hadPlayer ? "This scene already has a player. Only one player is used in Play." : "");
+    contentBrowserUI.reportError(ctx,
+                                 hadPlayer ? "This scene already has a player. Only one player is used in Play." : "");
 }
 } // namespace Cthulhu::Editor

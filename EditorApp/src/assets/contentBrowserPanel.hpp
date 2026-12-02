@@ -1,13 +1,13 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
-#include <optional>
 
 #include "OctoGui/Context.h"
-#include "contentBrowserIndex.hpp"
 #include "assetDrag.hpp"
+#include "contentBrowserIndex.hpp"
 #include "editorTheme.hpp"
 
 namespace Cthulhu
@@ -19,11 +19,12 @@ namespace Cthulhu::Assets
 {
 struct AssetRecord;
 }
+
 namespace Cthulhu::Scribe
 {
 class Session;
 struct Result;
-}
+} // namespace Cthulhu::Scribe
 
 namespace Cthulhu::Editor
 {
@@ -32,7 +33,11 @@ class ContentBrowserPanel
   public:
     void build(octogui::Context &ctx, octogui::NodeHandle parent);
     void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec, const EditorThemeTextures &textures);
-    void update(octogui::Context &ctx, Engine &engine, Scribe::Session &session, bool assetsChanged, bool dragOwnsInput);
+    void update(octogui::Context &ctx,
+                Engine &engine,
+                Scribe::Session &session,
+                bool assetsChanged,
+                bool dragOwnsInput);
 
     [[nodiscard]] octogui::NodeHandle frameNode() const noexcept
     {
@@ -43,7 +48,10 @@ class ContentBrowserPanel
     void reportError(octogui::Context &ctx, std::string_view message);
 
     void clearFolderDropHighlight(octogui::Context &ctx);
-    std::optional<AssetDropFeedback> folderDrop(octogui::Context &ctx, Engine &engine, Scribe::Session &session, const Assets::AssetRecord &asset, 
+    std::optional<AssetDropFeedback> folderDrop(octogui::Context &ctx,
+                                                Engine &engine,
+                                                Scribe::Session &session,
+                                                const Assets::AssetRecord &asset,
                                                 bool released,
                                                 octogui::DrawList &feedback);
 
@@ -59,6 +67,7 @@ class ContentBrowserPanel
     {
         return folderSplit;
     }
+
   private:
     struct Crumb
     {
@@ -67,7 +76,8 @@ class ContentBrowserPanel
     };
 
     static std::string caption(octogui::Context &ctx,
-                               std::string_view text, float width,
+                               std::string_view text,
+                               float width,
                                octogui::FontSlot slot = octogui::FontSlot::Default);
     void applyFilter(octogui::Context &ctx);
     void rebuildBreadcrumbs(octogui::Context &ctx);
@@ -78,7 +88,8 @@ class ContentBrowserPanel
         std::size_t entry{};
     };
 
-    octogui::NodeHandle panel{}, titleIcon{}, importIcon{}, toolbarSeparator{}, navigationBar{}, moveLabel{}, actionWarning{};
+    octogui::NodeHandle panel{}, titleIcon{}, importIcon{}, toolbarSeparator{}, navigationBar{}, moveLabel{},
+        actionWarning{};
     std::array<octogui::NodeHandle, 4> navIcons{};
     const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
 
@@ -91,11 +102,18 @@ class ContentBrowserPanel
     void styleSelection(octogui::Context &ctx);
 
     void reloadCatalog(octogui::Context &ctx, const Project::Project &project, const Assets::AssetRegistry &registry);
-    bool updateActions(octogui::Context &ctx, const Project::Project *project, const Assets::AssetRegistry &registry, Scribe::Session &session, bool canEdit);
+    bool updateActions(octogui::Context &ctx,
+                       const Project::Project *project,
+                       const Assets::AssetRegistry &registry,
+                       Scribe::Session &session,
+                       bool canEdit);
     bool beginMove(octogui::Context &ctx, const ContentBrowserEntry &entry);
-    Scribe::Result moveAssetToFolder(octogui::Context &ctx, const Project::Project &project, const Assets::AssetRegistry &registry, Scribe::Session &session,
-                                    const Assets::AssetRecord &asset,
-                                    std::string_view folder);
+    Scribe::Result moveAssetToFolder(octogui::Context &ctx,
+                                     const Project::Project &project,
+                                     const Assets::AssetRegistry &registry,
+                                     Scribe::Session &session,
+                                     const Assets::AssetRecord &asset,
+                                     std::string_view folder);
     void cancelAction(octogui::Context &ctx);
 
     void importAsset(octogui::Context &ctx, Engine &engine, Scribe::Session &session);

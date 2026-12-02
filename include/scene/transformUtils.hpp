@@ -43,7 +43,8 @@ inline bool isLocalMatrixRepresentable(const TransformComponent &t)
     const glm::mat4 m = composeLocalMatrix(t, localRotationMatrix(t.rotation));
     for (int c = 0; c < 4; ++c)
         for (int r = 0; r < 4; ++r)
-            if (!std::isfinite(m[c][r])) return false;
+            if (!std::isfinite(m[c][r]))
+                return false;
     return true;
 }
 

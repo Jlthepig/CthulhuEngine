@@ -3,15 +3,15 @@
 #include <iostream>
 #include <string_view>
 
-#include "editorShell.hpp"
-#include "editorUi.hpp"
 #include "editorAppearance.hpp"
+#include "editorShell.hpp"
+#include "editorShortcuts.hpp"
+#include "editorUi.hpp"
 #include "engine.hpp"
 #include "input.hpp"
 #include "log_utils.hpp"
 #include "session.hpp"
 #include "window.hpp"
-#include "editorShortcuts.hpp"
 
 static bool isFullscreen = false;
 static bool isVSyncEnabled = true;
@@ -29,7 +29,8 @@ void onUpdate([[maybe_unused]] void *context, [[maybe_unused]] float deltaTime)
 
     const bool sceneHasMouse = !editorUi || !editorUi->wantsMouse();
 
-    const auto shortcut = editorUi ? Cthulhu::Editor::Shortcuts::read(editorUi->context()) : Cthulhu::Editor::Shortcuts::Action::None;
+    const auto shortcut = editorUi ? Cthulhu::Editor::Shortcuts::read(editorUi->context())
+                                   : Cthulhu::Editor::Shortcuts::Action::None;
 
     if (shortcut == Cthulhu::Editor::Shortcuts::Action::ToggleFullscreen)
     {
@@ -82,7 +83,8 @@ void onUpdate([[maybe_unused]] void *context, [[maybe_unused]] float deltaTime)
     const bool alreadyLooking = isCameraLooking && glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED;
 
     const bool shouldLook = camera && rightMouseDown && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE &&
-                            (!editorUi || !editorUi->context().contextMenuOwnsInput()) && (alreadyLooking || (sceneHasMouse && rightMousePressed));
+                            (!editorUi || !editorUi->context().contextMenuOwnsInput()) &&
+                            (alreadyLooking || (sceneHasMouse && rightMousePressed));
 
     const int cursorModeWanted = shouldLook ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL;
 
@@ -147,7 +149,9 @@ int main(int argc, char *argv[])
 
     if (!sceneReady)
     {
-        KalaHeaders::KalaLog::Log::Print("FAILED TO OPEN AN EDITOR SCENE", "Editor", KalaHeaders::KalaLog::LogType::LOG_ERROR);
+        KalaHeaders::KalaLog::Log::Print("FAILED TO OPEN AN EDITOR SCENE",
+                                         "Editor",
+                                         KalaHeaders::KalaLog::LogType::LOG_ERROR);
         engine.shutdown();
         return 1;
     }

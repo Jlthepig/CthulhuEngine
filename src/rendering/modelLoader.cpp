@@ -1,16 +1,16 @@
+#include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <numeric>
+#include <span>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
-#include <algorithm>
-#include <array>
-#include <cstdint>
-#include <limits>
-#include <span>
 
 #include <glm.hpp>
 #include <gtc/matrix_inverse.hpp>
@@ -20,11 +20,11 @@
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/types.hpp>
 
+#include "log_utils.hpp"
 #include "material.hpp"
 #include "mesh.hpp"
 #include "modelLoader.hpp"
 #include "pathEncoding.hpp"
-#include "log_utils.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -38,8 +38,7 @@ static std::span<const std::byte> getResidentBytes(const fastgltf::DataSource &s
         [](const auto &data) -> std::span<const std::byte> {
             using T = std::decay_t<decltype(data)>;
 
-            if constexpr (std::is_same_v<T, fastgltf::sources::Array> ||
-                          std::is_same_v<T, fastgltf::sources::Vector> ||
+            if constexpr (std::is_same_v<T, fastgltf::sources::Array> || std::is_same_v<T, fastgltf::sources::Vector> ||
                           std::is_same_v<T, fastgltf::sources::ByteView>)
             {
                 return {data.bytes.data(), data.bytes.size()};
@@ -62,10 +61,8 @@ static std::span<const std::byte> getBufferViewBytes(const fastgltf::Asset &asse
     const auto &buffer = asset.buffers[view.bufferIndex];
     const auto bytes = getResidentBytes(buffer.data);
 
-    if (view.byteLength == 0 ||
-        view.byteOffset > buffer.byteLength ||
-        view.byteLength > buffer.byteLength - view.byteOffset ||
-        view.byteOffset > bytes.size() ||
+    if (view.byteLength == 0 || view.byteOffset > buffer.byteLength ||
+        view.byteLength > buffer.byteLength - view.byteOffset || view.byteOffset > bytes.size() ||
         view.byteLength > bytes.size() - view.byteOffset)
     {
         return {};
@@ -74,17 +71,19 @@ static std::span<const std::byte> getBufferViewBytes(const fastgltf::Asset &asse
     return bytes.subspan(view.byteOffset, view.byteLength);
 }
 
-static bool rangeFits(std::size_t byteLength, std::size_t byteOffset, std::size_t count, std::size_t stride, std::size_t elementBytes)
+static bool rangeFits(std::size_t byteLength,
+                      std::size_t byteOffset,
+                      std::size_t count,
+                      std::size_t stride,
+                      std::size_t elementBytes)
 {
-    return count != 0 &&
-           elementBytes != 0 &&
-           stride >= elementBytes &&
-           byteOffset <= byteLength &&
-           elementBytes <= byteLength - byteOffset &&
-           count - 1 <= (byteLength - byteOffset - elementBytes) / stride;
+    return count != 0 && elementBytes != 0 && stride >= elementBytes && byteOffset <= byteLength &&
+           elementBytes <= byteLength - byteOffset && count - 1 <= (byteLength - byteOffset - elementBytes) / stride;
 }
 
-static bool validateAccessor(const fastgltf::Asset &asset, std::size_t accessorIndex, fastgltf::AccessorType expectedType)
+static bool validateAccessor(const fastgltf::Asset &asset,
+                             std::size_t accessorIndex,
+                             fastgltf::AccessorType expectedType)
 {
     if (accessorIndex >= asset.accessors.size())
         return false;
@@ -95,15 +94,15 @@ static bool validateAccessor(const fastgltf::Asset &asset, std::size_t accessorI
 
     switch (accessor.componentType)
     {
-    case fastgltf::ComponentType::Byte:
-    case fastgltf::ComponentType::UnsignedByte:
-    case fastgltf::ComponentType::Short:
-    case fastgltf::ComponentType::UnsignedShort:
-    case fastgltf::ComponentType::UnsignedInt:
-    case fastgltf::ComponentType::Float:
-        break;
-    default:
-        return false;
+        case fastgltf::ComponentType::Byte:
+        case fastgltf::ComponentType::UnsignedByte:
+        case fastgltf::ComponentType::Short:
+        case fastgltf::ComponentType::UnsignedShort:
+        case fastgltf::ComponentType::UnsignedInt:
+        case fastgltf::ComponentType::Float:
+            break;
+        default:
+            return false;
     }
 
     const std::size_t componentBytes = fastgltf::getComponentByteSize(accessor.componentType);
@@ -118,13 +117,10 @@ static bool validateAccessor(const fastgltf::Asset &asset, std::size_t accessorI
         const auto &view = asset.bufferViews[accessor.bufferViewIndex.value()];
         const std::size_t stride = view.byteStride.value_or(elementBytes);
 
-        if (accessor.byteOffset % componentBytes != 0 ||
-            view.byteOffset % componentBytes != 0 ||
+        if (accessor.byteOffset % componentBytes != 0 || view.byteOffset % componentBytes != 0 ||
             stride % componentBytes != 0 ||
-            (view.byteStride.has_value() &&
-             (stride < 4 || stride > 252 || stride % 4 != 0)) ||
-            !rangeFits(bytes.size(), accessor.byteOffset,
-                       accessor.count, stride, elementBytes))
+            (view.byteStride.has_value() && (stride < 4 || stride > 252 || stride % 4 != 0)) ||
+            !rangeFits(bytes.size(), accessor.byteOffset, accessor.count, stride, elementBytes))
         {
             return false;
         }
@@ -157,16 +153,12 @@ static bool validateAccessor(const fastgltf::Asset &asset, std::size_t accessorI
     const auto &valueView = asset.bufferViews[sparse.valuesBufferView];
     const std::size_t indexBytes = fastgltf::getComponentByteSize(sparse.indexComponentType);
 
-    if (indexView.byteStride.has_value() || indexView.target.has_value() ||
-        valueView.byteStride.has_value() || valueView.target.has_value() ||
-        sparse.indicesByteOffset % indexBytes != 0 ||
-        indexView.byteOffset % indexBytes != 0 ||
-        sparse.valuesByteOffset % componentBytes != 0 ||
+    if (indexView.byteStride.has_value() || indexView.target.has_value() || valueView.byteStride.has_value() ||
+        valueView.target.has_value() || sparse.indicesByteOffset % indexBytes != 0 ||
+        indexView.byteOffset % indexBytes != 0 || sparse.valuesByteOffset % componentBytes != 0 ||
         valueView.byteOffset % componentBytes != 0 ||
-        !rangeFits(indices.size(), sparse.indicesByteOffset,
-                   sparse.count, indexBytes, indexBytes) ||
-        !rangeFits(values.size(), sparse.valuesByteOffset,
-                   sparse.count, elementBytes, elementBytes))
+        !rangeFits(indices.size(), sparse.indicesByteOffset, sparse.count, indexBytes, indexBytes) ||
+        !rangeFits(values.size(), sparse.valuesByteOffset, sparse.count, elementBytes, elementBytes))
     {
         return false;
     }
@@ -210,13 +202,11 @@ static bool validateGeometry(const fastgltf::Asset &asset)
 
     const std::size_t maximumIndices = std::min({
         static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()),
-        static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) /
-            sizeof(unsigned int),
+        static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / sizeof(unsigned int),
         std::vector<unsigned int>{}.max_size(),
     });
 
-    if (asset.materials.size() >
-        static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    if (asset.materials.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
         return false;
     }
@@ -226,8 +216,7 @@ static bool validateGeometry(const fastgltf::Asset &asset)
         for (const auto &primitive : mesh.primitives)
         {
             const auto *position = primitive.findAttribute("POSITION");
-            if (position == primitive.attributes.end() ||
-                position->accessorIndex >= asset.accessors.size())
+            if (position == primitive.attributes.end() || position->accessorIndex >= asset.accessors.size())
             {
                 return false;
             }
@@ -256,8 +245,9 @@ static bool validateGeometry(const fastgltf::Asset &asset)
 
                 const bool floatData = accessor.componentType == fastgltf::ComponentType::Float && !accessor.normalized;
 
-                const bool normalizedUV = accessor.normalized && (accessor.componentType == fastgltf::ComponentType::UnsignedByte || 
-                                                                accessor.componentType == fastgltf::ComponentType::UnsignedShort);
+                const bool normalizedUV = accessor.normalized &&
+                                          (accessor.componentType == fastgltf::ComponentType::UnsignedByte ||
+                                           accessor.componentType == fastgltf::ComponentType::UnsignedShort);
 
                 if (!floatData && (rule.floatOnly || !normalizedUV))
                     return false;
@@ -267,8 +257,7 @@ static bool validateGeometry(const fastgltf::Asset &asset)
 
             const std::size_t maximumVertices = std::min(
                 std::vector<float>{}.max_size() / floatsPerVertex,
-                static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) /
-                    (floatsPerVertex * sizeof(float)));
+                static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / (floatsPerVertex * sizeof(float)));
 
             if (vertexCount > maximumVertices)
                 return false;
@@ -289,15 +278,15 @@ static bool validateGeometry(const fastgltf::Asset &asset)
                 }
 
                 const auto &accessor = asset.accessors[accessorIndex];
-                if (accessor.normalized ||
-                    (accessor.componentType != fastgltf::ComponentType::UnsignedByte &&
-                     accessor.componentType != fastgltf::ComponentType::UnsignedShort &&
-                     accessor.componentType != fastgltf::ComponentType::UnsignedInt))
+                if (accessor.normalized || (accessor.componentType != fastgltf::ComponentType::UnsignedByte &&
+                                            accessor.componentType != fastgltf::ComponentType::UnsignedShort &&
+                                            accessor.componentType != fastgltf::ComponentType::UnsignedInt))
                 {
                     return false;
                 }
 
-                if (accessor.bufferViewIndex.has_value() && asset.bufferViews[accessor.bufferViewIndex.value()].byteStride.has_value())
+                if (accessor.bufferViewIndex.has_value() &&
+                    asset.bufferViews[accessor.bufferViewIndex.value()].byteStride.has_value())
                 {
                     return false;
                 }
@@ -307,11 +296,10 @@ static bool validateGeometry(const fastgltf::Asset &asset)
                     return false;
 
                 bool indicesValid = true;
-                fastgltf::iterateAccessor<unsigned int>(
-                    asset, accessor, [&](unsigned int index) {
-                        if (index >= vertexCount)
-                            indicesValid = false;
-                    });
+                fastgltf::iterateAccessor<unsigned int>(asset, accessor, [&](unsigned int index) {
+                    if (index >= vertexCount)
+                        indicesValid = false;
+                });
 
                 if (!indicesValid)
                     return false;
@@ -322,17 +310,17 @@ static bool validateGeometry(const fastgltf::Asset &asset)
 
             switch (primitive.type)
             {
-            case fastgltf::PrimitiveType::Triangles:
-                if (indexCount % 3 != 0)
+                case fastgltf::PrimitiveType::Triangles:
+                    if (indexCount % 3 != 0)
+                        return false;
+                    break;
+                case fastgltf::PrimitiveType::TriangleStrip:
+                case fastgltf::PrimitiveType::TriangleFan:
+                    if (indexCount - 2 > maximumIndices / 3)
+                        return false;
+                    break;
+                default:
                     return false;
-                break;
-            case fastgltf::PrimitiveType::TriangleStrip:
-            case fastgltf::PrimitiveType::TriangleFan:
-                if (indexCount - 2 > maximumIndices / 3)
-                    return false;
-                break;
-            default:
-                return false;
             }
         }
     }
@@ -355,7 +343,8 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
 
     // recieve raw data from file and place it into a data buffer
     const auto native = Utils::pathFromUtf8(path);
-    if (!native) return std::nullopt;
+    if (!native)
+        return std::nullopt;
 
     auto data = fastgltf::GltfDataBuffer::FromPath(*native);
     if (data.error() != fastgltf::Error::None)
@@ -383,8 +372,7 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
     fastgltf::Asset &gltf = asset.get();
     if (!validateGeometry(gltf))
     {
-        Log::Print("INVALID OR UNSUPPORTED GLTF GEOMETRY: " + path,
-                   "ModelLoader", LogType::LOG_ERROR);
+        Log::Print("INVALID OR UNSUPPORTED GLTF GEOMETRY: " + path, "ModelLoader", LogType::LOG_ERROR);
         return std::nullopt;
     }
 
@@ -590,7 +578,8 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
                 }
             }
 
-            const int materialIndex = primitive.materialIndex.has_value() ? static_cast<int>(primitive.materialIndex.value()) : -1;
+            const int materialIndex =
+                primitive.materialIndex.has_value() ? static_cast<int>(primitive.materialIndex.value()) : -1;
 
             decodedMeshes.push_back({
                 std::move(vertexData),
@@ -660,7 +649,8 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
             {
                 for (glm::length_t row = 0; row < 4; ++row)
                 {
-                    worldTransform[column][row] = nodeTransform[static_cast<std::size_t>(column)] [static_cast<std::size_t>(row)];
+                    worldTransform[column][row] =
+                        nodeTransform[static_cast<std::size_t>(column)][static_cast<std::size_t>(row)];
                 }
             }
 
@@ -686,7 +676,7 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
         return std::nullopt;
     }
 
-        std::array<std::unordered_map<std::size_t, int>, 2> imageToTexture;
+    std::array<std::unordered_map<std::size_t, int>, 2> imageToTexture;
 
     const auto loadTexture = [&](std::size_t textureIndex, bool isSRGB) -> int {
         if (textureIndex >= gltf.textures.size())
@@ -722,17 +712,17 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
             bytes = getResidentBytes(image.data);
         }
 
-        if (bytes.empty() ||
-            bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-            model.textures.size() >=
-                static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+            model.textures.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max()))
         {
             Log::Print("INVALID OR UNSUPPORTED GLTF IMAGE DATA", "ModelLoader", LogType::LOG_ERROR);
             return -1;
         }
 
         Texture uploaded;
-        if (!uploaded.loadFromMemory(reinterpret_cast<const unsigned char *>(bytes.data()), static_cast<int>(bytes.size()), isSRGB))
+        if (!uploaded.loadFromMemory(reinterpret_cast<const unsigned char *>(bytes.data()),
+                                     static_cast<int>(bytes.size()),
+                                     isSRGB))
         {
             return -1;
         }
@@ -747,19 +737,17 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
     {
         Material material;
 
-        material.baseColorFactor = glm::vec4(
-            source.pbrData.baseColorFactor[0],
-            source.pbrData.baseColorFactor[1],
-            source.pbrData.baseColorFactor[2],
-            source.pbrData.baseColorFactor[3]);
+        material.baseColorFactor = glm::vec4(source.pbrData.baseColorFactor[0],
+                                             source.pbrData.baseColorFactor[1],
+                                             source.pbrData.baseColorFactor[2],
+                                             source.pbrData.baseColorFactor[3]);
 
         material.metallicFactor = source.pbrData.metallicFactor;
         material.roughnessFactor = source.pbrData.roughnessFactor;
 
         if (source.pbrData.baseColorTexture.has_value())
         {
-            material.baseColorTextureIndex =
-                loadTexture(source.pbrData.baseColorTexture->textureIndex, true);
+            material.baseColorTextureIndex = loadTexture(source.pbrData.baseColorTexture->textureIndex, true);
         }
 
         if (source.pbrData.metallicRoughnessTexture.has_value())
@@ -770,8 +758,7 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
 
         if (source.normalTexture.has_value())
         {
-            material.normalTextureIndex =
-                loadTexture(source.normalTexture->textureIndex, false);
+            material.normalTextureIndex = loadTexture(source.normalTexture->textureIndex, false);
         }
 
         model.materials.push_back(std::move(material));

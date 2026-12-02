@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cassert>
-#include <span>
 #include <limits>
+#include <span>
 
 #include "contentBrowserPanel.hpp"
 
@@ -18,12 +18,11 @@ constexpr u64 OpenLocation = 1;
 constexpr u64 DeleteAsset = 2;
 constexpr u64 MoveAsset = 3;
 constexpr u64 OpenScene = 4;
-}
+} // namespace
 
 void ContentBrowserPanel::cancelAction(Context &ctx)
 {
-    if (ctx.isFocused(actionConfirm) || ctx.isFocused(actionCancel) ||
-        ctx.isFocused(moveDestination))
+    if (ctx.isFocused(actionConfirm) || ctx.isFocused(actionCancel) || ctx.isFocused(moveDestination))
         ctx.clearFocus();
 
     pendingAsset = {};
@@ -32,7 +31,11 @@ void ContentBrowserPanel::cancelAction(Context &ctx)
     ctx.setVisible(moveRow, false);
 }
 
-bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *project, const Assets::AssetRegistry &registry, Scribe::Session &session, bool canEdit)
+bool ContentBrowserPanel::updateActions(Context &ctx,
+                                        const Project::Project *project,
+                                        const Assets::AssetRegistry &registry,
+                                        Scribe::Session &session,
+                                        bool canEdit)
 {
     assert(pendingAsset.isValid() == !sourcePath.empty());
 
@@ -49,7 +52,8 @@ bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *pr
     ContextMenuSelection choice;
     if (ctx.pollContextMenuSelection(choice))
     {
-        const auto tile = std::find_if(tiles.begin(), tiles.end(), [&](const Tile &value) { return value.button == choice.owner; });
+        const auto tile =
+            std::find_if(tiles.begin(), tiles.end(), [&](const Tile &value) { return value.button == choice.owner; });
         const auto entries = index.entries();
         if (catalogPending || tile == tiles.end() || tile->entry >= entries.size())
             return true;
@@ -101,7 +105,8 @@ bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *pr
         return true;
     }
 
-    if (ctx.contextMenuOwnsInput()) return true;
+    if (ctx.contextMenuOwnsInput())
+        return true;
 
     if (pendingAsset.isValid())
     {
@@ -124,15 +129,15 @@ bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *pr
         bool confirm = ctx.isClicked(actionConfirm);
         for (const InputEvent &event : ctx.input().events)
         {
-            if (event.type != InputEventType::Key ||
-                event.action != KeyAction::Press)
+            if (event.type != InputEventType::Key || event.action != KeyAction::Press)
                 continue;
 
             const bool onCancel = ctx.isFocused(actionCancel);
             const bool onConfirm = ctx.isFocused(actionConfirm);
             const bool onFolder = ctx.isFocused(moveDestination);
 
-            if (event.key == Key::Escape) cancel = true;
+            if (event.key == Key::Escape)
+                cancel = true;
             else if (event.key == Key::Tab)
             {
                 const NodeHandle controls[] = {moveDestination, actionCancel, actionConfirm};
@@ -147,20 +152,24 @@ bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *pr
                     break;
                 }
             }
-            else if (onFolder && (event.key == Key::Up || event.key == Key::Down || event.key == Key::Home || event.key == Key::End))
+            else if (onFolder && (event.key == Key::Up || event.key == Key::Down || event.key == Key::Home ||
+                                  event.key == Key::End))
             {
                 i32 selected = ctx.comboBoxSelectedIndex(moveDestination);
-                if (event.key == Key::Home) selected = 0;
+                if (event.key == Key::Home)
+                    selected = 0;
                 else if (event.key == Key::End)
                     selected = std::numeric_limits<i32>::max();
-                else if (event.key == Key::Up && selected > 0) --selected;
+                else if (event.key == Key::Up && selected > 0)
+                    --selected;
                 else if (event.key == Key::Down && selected < std::numeric_limits<i32>::max())
                     ++selected;
                 ctx.setComboBoxSelectedIndex(moveDestination, selected);
             }
             else if (event.key == Key::Enter || event.key == Key::Space)
             {
-                if (onFolder) ctx.setFocused(actionCancel);
+                if (onFolder)
+                    ctx.setFocused(actionCancel);
                 cancel = cancel || onCancel;
                 confirm = confirm || onConfirm;
             }
@@ -168,12 +177,17 @@ bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *pr
 
         ctx.setTooltip(moveDestination, ctx.comboBoxSelectedText(moveDestination));
 
-        if (cancel) cancelAction(ctx);
+        if (cancel)
+            cancelAction(ctx);
         else if (confirm)
         {
-            const auto result = project ? moveAssetToFolder(ctx, *project, registry, session, *record,
-                                    ctx.comboBoxSelectedText(moveDestination))
-                : Scribe::Result::failed("No project is open.");
+            const auto result = project ? moveAssetToFolder(ctx,
+                                                            *project,
+                                                            registry,
+                                                            session,
+                                                            *record,
+                                                            ctx.comboBoxSelectedText(moveDestination))
+                                        : Scribe::Result::failed("No project is open.");
 
             cancelAction(ctx);
             showError(result.error);
@@ -181,24 +195,25 @@ bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *pr
         return true;
     }
 
-    if (catalogPending) return false;
+    if (catalogPending)
+        return false;
 
-    const bool keyboardMenu = std::any_of(
-        ctx.input().events.begin(), ctx.input().events.end(),
-        [](const InputEvent &event) {
+    const bool keyboardMenu =
+        std::any_of(ctx.input().events.begin(), ctx.input().events.end(), [](const InputEvent &event) {
             return event.type == InputEventType::Key && event.action == KeyAction::Press &&
-                   (event.key == Key::Menu ||
-                    (event.key == Key::F10 && event.modifiers.shift));
+                   (event.key == Key::Menu || (event.key == Key::F10 && event.modifiers.shift));
         });
     const bool rightClick = ctx.input().mouse.pressed(MouseButton::Right);
-    if (!keyboardMenu && !rightClick) return false;
+    if (!keyboardMenu && !rightClick)
+        return false;
 
     const auto entries = index.entries();
     for (const Tile &tile : tiles)
     {
         if (!(rightClick && ctx.isHovered(tile.button)) && !(keyboardMenu && ctx.isFocused(tile.button)))
             continue;
-        if (tile.entry >= entries.size()) break;
+        if (tile.entry >= entries.size())
+            break;
 
         const auto &entry = entries[tile.entry];
         const bool scene = !entry.folder && entry.type == Assets::AssetType::Scene;
@@ -207,8 +222,7 @@ bool ContentBrowserPanel::updateActions(Context &ctx, const Project::Project *pr
             {OpenScene, "Open Scene", canEdit && !entry.missing},
             {OpenLocation, entry.folder ? "Open" : "Show in folder", true},
             {MoveAsset, "Move to...", canEdit && !entry.missing},
-            {DeleteAsset, entry.missing ? "Forget missing asset..." : "Delete...", canEdit}
-        };
+            {DeleteAsset, entry.missing ? "Forget missing asset..." : "Delete...", canEdit}};
 
         Vec2 position = ctx.input().mouse.position;
         if (keyboardMenu)

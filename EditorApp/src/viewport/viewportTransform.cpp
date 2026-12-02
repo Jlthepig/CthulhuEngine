@@ -30,12 +30,11 @@ bool ViewportPanel::prepareDragParents(Engine &engine)
         auto ancestor = parentId;
         while (ancestor)
         {
-            const auto found = std::lower_bound(drag.values.begin(),
-                                                drag.values.end(),
-                                                *ancestor,
-                                                [](const Scribe::TransformValue &value, Scene::EntityId id) {
-                                                       return value.id < id;
-                                                });
+            const auto found =
+                std::lower_bound(drag.values.begin(),
+                                 drag.values.end(),
+                                 *ancestor,
+                                 [](const Scribe::TransformValue &value, Scene::EntityId id) { return value.id < id; });
 
             if (found != drag.values.end() && found->id == *ancestor)
             {

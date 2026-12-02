@@ -37,8 +37,11 @@ Window *Window::createWindow(const WindowConfig &config, const char *windowTitle
 
     glfwWindowHint(GLFW_VISIBLE, config.visible ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_MAXIMIZED, config.maximised ? GLFW_TRUE : GLFW_FALSE);
-    window->glfWwindow = glfwCreateWindow(static_cast<int>(config.resolution.x), static_cast<int>(config.resolution.y),
-                                         windowTitle, nullptr, nullptr);
+    window->glfWwindow = glfwCreateWindow(static_cast<int>(config.resolution.x),
+                                          static_cast<int>(config.resolution.y),
+                                          windowTitle,
+                                          nullptr,
+                                          nullptr);
     glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
     glfwWindowHint(GLFW_MAXIMIZED, GLFW_FALSE);
     if (!window->glfWwindow)
@@ -103,9 +106,11 @@ void Window::centerOn(const Window &parent)
 
         const int minX = workX + left;
         const int minY = workY + top;
-        x = std::clamp(parentX + (parentWidth - fittedWidth) / 2, minX,
+        x = std::clamp(parentX + (parentWidth - fittedWidth) / 2,
+                       minX,
                        std::max(minX, workX + workWidth - right - fittedWidth));
-        y = std::clamp(parentY + (parentHeight - fittedHeight) / 2, minY,
+        y = std::clamp(parentY + (parentHeight - fittedHeight) / 2,
+                       minY,
                        std::max(minY, workY + workHeight - bottom - fittedHeight));
     }
 
@@ -203,7 +208,8 @@ GLFWmonitor *Window::getCurrentMonitor() const
             int xPos, yPos;
             glfwGetMonitorPos(monitors[i], &xPos, &yPos);
             const GLFWvidmode *mode = glfwGetVideoMode(monitors[i]);
-            if (mode && centerX >= xPos && centerX < xPos + mode->width && centerY >= yPos && centerY < yPos + mode->height)
+            if (mode && centerX >= xPos && centerX < xPos + mode->width && centerY >= yPos &&
+                centerY < yPos + mode->height)
             {
                 return monitors[i];
             }
@@ -215,7 +221,9 @@ GLFWmonitor *Window::getCurrentMonitor() const
 
 void Window::destroyWindow(Window *window)
 {
-    const auto it = std::find_if(windowContainer.begin(), windowContainer.end(), [window](const auto &owned) { return owned.get() == window; });
+    const auto it = std::find_if(windowContainer.begin(), windowContainer.end(), [window](const auto &owned) {
+        return owned.get() == window;
+    });
     if (it != windowContainer.end())
         windowContainer.erase(it);
 }

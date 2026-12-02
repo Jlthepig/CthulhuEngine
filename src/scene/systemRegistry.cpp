@@ -104,14 +104,13 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
         .each(
             [engineContext](flecs::entity entity, PhysicsComponent &) { createPhysicsRuntime(entity, engineContext); });
 
-    world.system<TransformComponent,
-                 const PhysicsComponent,
-                 const PhysicsRuntimeComponent>("PhysicsSyncSystem")
+    world.system<TransformComponent, const PhysicsComponent, const PhysicsRuntimeComponent>("PhysicsSyncSystem")
         .each([engineContext](flecs::entity entity,
                               TransformComponent &transform,
                               const PhysicsComponent &physics,
                               const PhysicsRuntimeComponent &runtime) {
-            if (physics.type != PhysicsBodyType::Dynamic || !runtime.bodyId || entity.has<CharacterControllerComponent>())
+            if (physics.type != PhysicsBodyType::Dynamic || !runtime.bodyId ||
+                entity.has<CharacterControllerComponent>())
             {
                 return;
             }
@@ -126,7 +125,7 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
             const glm::quat localQuat = worldRotationToLocal(entity, bodyTransform.rotation);
 
             glm::vec3 euler{};
-            glm::extractEulerAngleXYZ( glm::mat4_cast(localQuat), euler.x, euler.y, euler.z);
+            glm::extractEulerAngleXYZ(glm::mat4_cast(localQuat), euler.x, euler.y, euler.z);
 
             if (!std::isfinite(euler.x) || !std::isfinite(euler.y) || !std::isfinite(euler.z))
             {
@@ -162,10 +161,12 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
         .each([engineContext](flecs::entity entity,
                               CharacterControllerRuntimeComponent &runtime,
                               TransformComponent &transform) {
-            const float alpha = engineContext->getSimulationState() == SimulationState::Stepping ? 1.0f : engineContext->getPhysicsWorld().getInterpolationAlpha();
+            const float alpha = engineContext->getSimulationState() == SimulationState::Stepping
+                                    ? 1.0f
+                                    : engineContext->getPhysicsWorld().getInterpolationAlpha();
 
-            const auto localPosition = worldPositionToLocal(
-                entity, glm::mix(runtime.prevPos, runtime.currentPos, alpha));
+            const auto localPosition =
+                worldPositionToLocal(entity, glm::mix(runtime.prevPos, runtime.currentPos, alpha));
 
             if (localPosition)
                 transform.position = *localPosition;
@@ -206,11 +207,11 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
             }
 
             const float det = glm::determinant(glm::mat3(transform.cachedModelMatrix));
-            if (!std::isfinite(det) || det == 0.0f) 
+            if (!std::isfinite(det) || det == 0.0f)
             {
                 transform.cachedNormalMatrix = glm::mat4(1.0f);
-            } 
-            else 
+            }
+            else
             {
                 transform.cachedNormalMatrix = glm::transpose(glm::inverse(transform.cachedModelMatrix));
             }

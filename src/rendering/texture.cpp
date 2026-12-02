@@ -77,7 +77,7 @@ bool Texture::loadFromMemory(const unsigned char *data, int length, bool isSRGB)
 
     stbi_set_flip_vertically_on_load(false);
 
-    unsigned char *pixels = stbi_load_from_memory(data, length, &width, &height,&nrChannels, STBI_rgb_alpha);
+    unsigned char *pixels = stbi_load_from_memory(data, length, &width, &height, &nrChannels, STBI_rgb_alpha);
 
     if (!pixels)
     {
@@ -88,8 +88,7 @@ bool Texture::loadFromMemory(const unsigned char *data, int length, bool isSRGB)
     GLint maximumSize{};
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumSize);
 
-    if (width <= 0 || height <= 0 ||
-        width > maximumSize || height > maximumSize)
+    if (width <= 0 || height <= 0 || width > maximumSize || height > maximumSize)
     {
         stbi_image_free(pixels);
         Log::Print("IMAGE EXCEEDS GPU TEXTURE LIMITS", "Texture", LogType::LOG_ERROR);
@@ -141,7 +140,8 @@ void Texture::bind(unsigned int slot)
 
 void Texture::destroy()
 {
-    if (textureID != 0) glDeleteTextures(1, &textureID);
+    if (textureID != 0)
+        glDeleteTextures(1, &textureID);
 
     textureID = 0;
     isLoaded = false;

@@ -1,7 +1,7 @@
 #include "session.hpp"
 
-#include <utility>
 #include <algorithm>
+#include <utility>
 
 #include "engine.hpp"
 
@@ -10,9 +10,8 @@ namespace Cthulhu::Scribe
 bool Session::canSwitchDocument()
 {
     syncScene();
-    return engine.isInitialized() && engine.getWorldMode() == WorldMode::Edit &&
-           !engine.isPlaying() && !transformActive && !engine.hasTransformOwner() &&
-           !engine.transitionBlocked();
+    return engine.isInitialized() && engine.getWorldMode() == WorldMode::Edit && !engine.isPlaying() &&
+           !transformActive && !engine.hasTransformOwner() && !engine.transitionBlocked();
 }
 
 SceneDocument *Session::finishDocumentSwitch(std::optional<Scene::SceneSnapshot> previous)
@@ -75,7 +74,8 @@ MainScenePlayResult Session::playMainScene()
     {
         if (matches(document.snapshot.resourcePath))
         {
-            return {engine.playFromSnapshot(document.snapshot) ? Result::applied() : Result::failed("Could not play the open main scene.")};
+            return {engine.playFromSnapshot(document.snapshot) ? Result::applied()
+                                                               : Result::failed("Could not play the open main scene.")};
         }
     }
 
@@ -100,7 +100,7 @@ DocumentSwitchResult Session::newSceneDocument()
     if (!engine.createEmptyScene("Untitled"))
         return {Result::failed("Could not create an empty scene."), {}};
 
-    return {Result::applied(),finishDocumentSwitch(std::move(previous))};
+    return {Result::applied(), finishDocumentSwitch(std::move(previous))};
 }
 
 DocumentSwitchResult Session::openSceneDocument(std::string_view resourcePath)
@@ -121,7 +121,8 @@ DocumentSwitchResult Session::activateSceneDocument(SceneDocument *&target, bool
     if (!canSwitchDocument())
         return {Result::failed("SCENE SWITCH REQUIRES EDIT MODE AT A FRAME BOUNDARY"), {}};
 
-    const auto document = std::find_if(inactiveDocuments.begin(), inactiveDocuments.end(),
+    const auto document = std::find_if(inactiveDocuments.begin(),
+                                       inactiveDocuments.end(),
                                        [target](const SceneDocument &candidate) { return &candidate == target; });
     if (document == inactiveDocuments.end())
         return {Result::failed("NO INACTIVE SCENE FOR THIS SESSION"), {}};
@@ -158,7 +159,8 @@ Result Session::closeInactiveSceneDocument(SceneDocument *&target)
     if (!canSwitchDocument())
         return Result::failed("SCENE CLOSE REQUIRES EDIT MODE AT A FRAME BOUNDARY");
 
-    const auto document = std::find_if(inactiveDocuments.begin(), inactiveDocuments.end(),
+    const auto document = std::find_if(inactiveDocuments.begin(),
+                                       inactiveDocuments.end(),
                                        [target](const SceneDocument &candidate) { return &candidate == target; });
     if (document == inactiveDocuments.end())
         return Result::failed("NO INACTIVE SCENE FOR THIS SESSION");

@@ -6,7 +6,6 @@
 
 #include "pickingMath.hpp"
 
-
 namespace
 {
 double screenEdgeDistanceSquared(glm::dvec4 a, glm::dvec4 b, const glm::vec2 &viewportSize, const glm::vec2 &point)
@@ -66,8 +65,12 @@ double screenEdgeDistanceSquared(glm::dvec4 a, glm::dvec4 b, const glm::vec2 &vi
 
 namespace Cthulhu::Editor
 {
-GizmoHandle GizmoSystem::pick(const PickingRay &ray, float maxDistance, const glm::mat4 &viewProjection, const glm::vec2 &viewportSize, 
-                                const glm::vec2 mousePosition, GizmoHandle previous) const
+GizmoHandle GizmoSystem::pick(const PickingRay &ray,
+                              float maxDistance,
+                              const glm::mat4 &viewProjection,
+                              const glm::vec2 &viewportSize,
+                              const glm::vec2 mousePosition,
+                              GizmoHandle previous) const
 {
     GizmoHandle result = GizmoHandle::None;
     float nearestDistance = maxDistance;
@@ -80,10 +83,9 @@ GizmoHandle GizmoSystem::pick(const PickingRay &ray, float maxDistance, const gl
 
     for (const GizmoPart &part : parts)
     {
-        if (part.handle == GizmoHandle::None ||
-            part.firstVertex > vertices.size() ||
-            part.vertexCount > vertices.size() - part.firstVertex ||
-            part.firstVertex % 3 != 0 || part.vertexCount % 3 != 0)
+        if (part.handle == GizmoHandle::None || part.firstVertex > vertices.size() ||
+            part.vertexCount > vertices.size() - part.firstVertex || part.firstVertex % 3 != 0 ||
+            part.vertexCount % 3 != 0)
         {
             continue;
         }
@@ -92,8 +94,12 @@ GizmoHandle GizmoSystem::pick(const PickingRay &ray, float maxDistance, const gl
         for (std::size_t first = part.firstVertex; first < end; first += 3)
         {
             float distance = 0.0f;
-            if (rayIntersectsTriangle(ray,vertices[first].position, vertices[first + 1].position, vertices[first + 2].position, 
-                nearestDistance, distance))
+            if (rayIntersectsTriangle(ray,
+                                      vertices[first].position,
+                                      vertices[first + 1].position,
+                                      vertices[first + 2].position,
+                                      nearestDistance,
+                                      distance))
             {
                 if (result == GizmoHandle::None || distance < nearestDistance)
                 {
@@ -107,16 +113,17 @@ GizmoHandle GizmoSystem::pick(const PickingRay &ray, float maxDistance, const gl
                 continue;
             }
 
-            const glm::dvec4 clip[3]{
-                projection * glm::dvec4(vertices[first].position, 1.0),
-                projection * glm::dvec4(vertices[first + 1].position, 1.0),
-                projection * glm::dvec4(vertices[first + 2].position, 1.0)};
+            const glm::dvec4 clip[3]{projection * glm::dvec4(vertices[first].position, 1.0),
+                                     projection * glm::dvec4(vertices[first + 1].position, 1.0),
+                                     projection * glm::dvec4(vertices[first + 2].position, 1.0)};
 
             double distanceSquared = std::numeric_limits<double>::infinity();
 
             for (int edge = 0; edge < 3; ++edge)
             {
-                distanceSquared = std::min(distanceSquared, screenEdgeDistanceSquared(clip[edge], clip[(edge + 1) % 3], viewportSize, mousePosition));
+                distanceSquared =
+                    std::min(distanceSquared,
+                             screenEdgeDistanceSquared(clip[edge], clip[(edge + 1) % 3], viewportSize, mousePosition));
             }
 
             if (part.handle == previous)
@@ -124,12 +131,12 @@ GizmoHandle GizmoSystem::pick(const PickingRay &ray, float maxDistance, const gl
                 previousDistanceSquared = std::min(previousDistanceSquared, distanceSquared);
             }
 
-            if (distanceSquared <= bestDistanceSquared && (padded == GizmoHandle::None || distanceSquared < bestDistanceSquared))
+            if (distanceSquared <= bestDistanceSquared &&
+                (padded == GizmoHandle::None || distanceSquared < bestDistanceSquared))
             {
                 bestDistanceSquared = distanceSquared;
                 padded = part.handle;
             }
-
         }
     }
 

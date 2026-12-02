@@ -17,7 +17,7 @@ namespace Cthulhu::Scribe
 {
 class Session;
 struct Result;
-}
+} // namespace Cthulhu::Scribe
 
 namespace Cthulhu::Core
 {
@@ -32,22 +32,36 @@ struct ProjectConfig;
 namespace Cthulhu::Editor
 {
 
-[[nodiscard]] Scribe::Result pickProjectMainScene(octogui::Context &ctx, const Core::Window &owner, Engine &engine, Scribe::Session &session);
+[[nodiscard]] Scribe::Result pickProjectMainScene(octogui::Context &ctx,
+                                                  const Core::Window &owner,
+                                                  Engine &engine,
+                                                  Scribe::Session &session);
+
 class ProjectSettingsWindow
 {
   public:
-    [[nodiscard]] bool open(const Core::Window &parent, const std::filesystem::path &resources, const Project::ProjectConfig &config,
+    [[nodiscard]] bool open(const Core::Window &parent,
+                            const std::filesystem::path &resources,
+                            const Project::ProjectConfig &config,
                             EditorThemeId initialTheme = EditorThemeId::Classic);
     void applyTheme(EditorThemeId theme);
     void frame(Engine &engine, Scribe::Session &session);
     void close();
 
     [[nodiscard]] bool deferQuit();
-    [[nodiscard]] bool waitingForQuit() const { return quitDeferred; }
+
+    [[nodiscard]] bool waitingForQuit() const
+    {
+        return quitDeferred;
+    }
 
   private:
     void build(const Project::ProjectConfig &config);
-    void updateControls(octogui::Context &ctx, GLFWwindow *native, Engine &engine, Scribe::Session &session, bool canEdit);
+    void updateControls(octogui::Context &ctx,
+                        GLFWwindow *native,
+                        Engine &engine,
+                        Scribe::Session &session,
+                        bool canEdit);
     void selectPage(std::size_t index, bool focusTab = true);
     void applyWindowTheme();
     void applyDetails(Scribe::Session &session);

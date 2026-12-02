@@ -1,10 +1,10 @@
 #include <algorithm>
-#include <limits>
 #include <cassert>
+#include <limits>
 
 #include "editorDialog.hpp"
-#include "editorTheme.hpp"
 #include "editorMetrics.hpp"
+#include "editorTheme.hpp"
 
 namespace Cthulhu::Editor
 {
@@ -165,8 +165,14 @@ void EditorDialog::applyTheme(Context &ctx, const EditorThemeSpec &spec)
         styleButtonRole(ctx, buttons[i], buttonRoles[i], spec);
 }
 
-void EditorDialog::show(Context &ctx, std::string_view title, std::string_view message, std::string_view primary, std::string_view secondary, std::string_view cancel,
-                        ButtonRole primaryRole, ButtonRole secondaryRole)
+void EditorDialog::show(Context &ctx,
+                        std::string_view title,
+                        std::string_view message,
+                        std::string_view primary,
+                        std::string_view secondary,
+                        std::string_view cancel,
+                        ButtonRole primaryRole,
+                        ButtonRole secondaryRole)
 {
     if (!isOpen(ctx))
         previousFocus = ctx.focused();
@@ -182,8 +188,10 @@ void EditorDialog::show(Context &ctx, std::string_view title, std::string_view m
     ctx.setText(buttons[1], secondary);
     ctx.setVisible(buttons[1], !secondary.empty());
     ctx.setEnabled(buttons[0], true);
-    
-    buttonRoles = {primaryRole, secondaryRole, primary.empty() && secondary.empty() ? ButtonRole::Primary : ButtonRole::Ghost};
+
+    buttonRoles = {primaryRole,
+                   secondaryRole,
+                   primary.empty() && secondary.empty() ? ButtonRole::Primary : ButtonRole::Ghost};
     for (std::size_t i = 0; i < buttons.size(); ++i)
         styleButtonRole(ctx, buttons[i], buttonRoles[i], *themeSpec);
 
@@ -199,7 +207,10 @@ void EditorDialog::show(Context &ctx, std::string_view title, std::string_view m
     ctx.setFocused(buttons.back());
 }
 
-void EditorDialog::setChoices(Context &ctx, std::size_t index, std::string_view label, const std::vector<std::string> &items)
+void EditorDialog::setChoices(Context &ctx,
+                              std::size_t index,
+                              std::string_view label,
+                              const std::vector<std::string> &items)
 {
     assert(index < choices.size());
     if (index >= choices.size())
@@ -248,7 +259,8 @@ void EditorDialog::setDetails(Context &ctx, std::span<const std::string> lines)
         detailRows.push_back(row);
     }
 
-    const float height = 2.0f * SpaceM + (RowHeight + SpaceS) * static_cast<float>(std::min<std::size_t>(lines.size(), 8)) - SpaceS;
+    const float height = 2.0f * SpaceM +
+                         (RowHeight + SpaceS) * static_cast<float>(std::min<std::size_t>(lines.size(), 8)) - SpaceS;
     auto layout = ctx.layoutStyle(details);
     layout.minSize = Vec2{0.0f, height};
     layout.preferredSize = Vec2{0.0f, height};
@@ -277,8 +289,7 @@ void EditorDialog::hide(Context &ctx)
     ctx.setVisible(backdrop, false);
     ctx.setEnabled(content, true);
 
-    if (ctx.isValid(previousFocus) && ctx.isVisible(previousFocus) &&
-        ctx.isEnabled(previousFocus))
+    if (ctx.isValid(previousFocus) && ctx.isVisible(previousFocus) && ctx.isEnabled(previousFocus))
         ctx.setFocused(previousFocus);
 
     previousFocus = {};
@@ -296,11 +307,7 @@ DialogChoice EditorDialog::pollChoice(Context &ctx) const
     if (!isOpen(ctx) || ctx.contextMenuOwnsInput())
         return DialogChoice::None;
 
-    constexpr DialogChoice buttonChoices[] = {
-        DialogChoice::Primary,
-        DialogChoice::Secondary,
-        DialogChoice::Cancel
-    };
+    constexpr DialogChoice buttonChoices[] = {DialogChoice::Primary, DialogChoice::Secondary, DialogChoice::Cancel};
 
     const auto available = [&](NodeHandle node) {
         return ctx.isVisible(node) && ctx.isEnabled(node);
@@ -338,8 +345,7 @@ DialogChoice EditorDialog::pollChoice(Context &ctx) const
 
     for (const auto &event : ctx.input().events)
     {
-        if (event.type != InputEventType::Key ||
-            event.action != KeyAction::Press)
+        if (event.type != InputEventType::Key || event.action != KeyAction::Press)
             continue;
 
         if (event.key == Key::Escape)
@@ -349,7 +355,7 @@ DialogChoice EditorDialog::pollChoice(Context &ctx) const
         {
             do
             {
-                focused = (focused + (event.modifiers.shift ? count - 1 : 1) ) % count;
+                focused = (focused + (event.modifiers.shift ? count - 1 : 1)) % count;
             } while (!available(control(focused)));
 
             ctx.setFocused(control(focused));
@@ -383,8 +389,7 @@ DialogChoice EditorDialog::pollChoice(Context &ctx) const
             ctx.setScrollOffsetY(backdrop, offset);
         }
         else if (focused < choices.size() &&
-                 (event.key == Key::Up || event.key == Key::Down ||
-                  event.key == Key::Home || event.key == Key::End))
+                 (event.key == Key::Up || event.key == Key::Down || event.key == Key::Home || event.key == Key::End))
         {
             i32 selected = ctx.comboBoxSelectedIndex(choices[focused]);
 
@@ -405,7 +410,8 @@ DialogChoice EditorDialog::pollChoice(Context &ctx) const
             const float page = ctx.tree().rect(target).h;
             ctx.setScrollOffsetY(target, ctx.scrollOffsetY(target) + (event.key == Key::PageUp ? -page : page));
         }
-        else if ((event.key == Key::Enter || event.key == Key::Space) && !event.modifiers.ctrl && !event.modifiers.alt && !event.modifiers.shift)
+        else if ((event.key == Key::Enter || event.key == Key::Space) && !event.modifiers.ctrl &&
+                 !event.modifiers.alt && !event.modifiers.shift)
         {
             if (focused < choices.size())
             {

@@ -4,9 +4,9 @@
 #include <optional>
 #include <vector>
 
+#include "editorTheme.hpp"
 #include "gizmoSystem.hpp"
 #include "transformValue.hpp"
-#include "editorTheme.hpp"
 
 #include "OctoGui/Context.h"
 
@@ -19,6 +19,7 @@ namespace Cthulhu::Rendering
 {
 struct Model;
 }
+
 namespace Cthulhu::Scribe
 {
 class Session;
@@ -51,11 +52,23 @@ class ViewportPanel
 
     void updatePicking(octogui::Context &ctx, Engine &engine, HierarchyPanel &hierarchy, octogui::NodeHandle sceneNode);
     [[nodiscard]] bool isAssetDropTarget(const octogui::Context &ctx, octogui::NodeHandle sceneNode) const;
-    [[nodiscard]] std::optional<glm::vec3> modelDropPosition(const octogui::Context &ctx, Engine &engine, octogui::NodeHandle sceneNode,const Rendering::Model &model) const;
-    [[nodiscard]] std::optional<glm::vec3> spawnPosition(const octogui::Context &ctx, Engine &engine, octogui::NodeHandle sceneNode) const;
+    [[nodiscard]] std::optional<glm::vec3> modelDropPosition(const octogui::Context &ctx,
+                                                             Engine &engine,
+                                                             octogui::NodeHandle sceneNode,
+                                                             const Rendering::Model &model) const;
+    [[nodiscard]] std::optional<glm::vec3> spawnPosition(const octogui::Context &ctx,
+                                                         Engine &engine,
+                                                         octogui::NodeHandle sceneNode) const;
 
-    void updateMarquee(octogui::Context &ctx, octogui::NodeHandle sceneNode, bool enabled, std::uint64_t sceneGeneration);
-    void updateGizmo(octogui::Context &ctx, Engine &engine, Scribe::Session &session, const HierarchyPanel &hierarchy, octogui::NodeHandle sceneNode);
+    void updateMarquee(octogui::Context &ctx,
+                       octogui::NodeHandle sceneNode,
+                       bool enabled,
+                       std::uint64_t sceneGeneration);
+    void updateGizmo(octogui::Context &ctx,
+                     Engine &engine,
+                     Scribe::Session &session,
+                     const HierarchyPanel &hierarchy,
+                     octogui::NodeHandle sceneNode);
 
   private:
     octogui::NodeHandle overlayNode{};
@@ -94,6 +107,7 @@ class ViewportPanel
     float snapRotateValue = 15.0f;
     float snapScaleValue = 0.1f;
     bool snapActive = false;
+
     struct LinearDrag
     {
         glm::mat4 inverseViewProjection{1.0f};
@@ -102,6 +116,7 @@ class ViewportPanel
         double unitsPerPixel = 0.0;
         bool vertical = false;
     };
+
     struct RotateDrag
     {
         glm::mat4 inverseViewProjection{1.0f};
@@ -117,6 +132,7 @@ class ViewportPanel
         std::vector<glm::dmat3> initialRotations;
         std::vector<glm::dmat3> inverseFrames;
     };
+
     struct ScaleDrag
     {
         struct Root
@@ -131,6 +147,7 @@ class ViewportPanel
         double maximumFactor = 1.0;
         std::vector<Root> roots;
     };
+
     struct GizmoDrag
     {
         GizmoHandle handle = GizmoHandle::None;

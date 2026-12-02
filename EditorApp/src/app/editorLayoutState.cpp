@@ -22,8 +22,7 @@ void EditorShell::applyLayout(Context &ctx)
     ctx.setVisible(ctx.splitSecondPane(layoutSplits[0]), layoutSettings.inspector);
     ctx.setVisible(ctx.splitSecondPane(layoutSplits[1]), layoutSettings.browser);
 
-    if (ctx.isValid(ctx.focused()) &&
-        !ctx.tree().isVisibleBranch(ctx.focused()))
+    if (ctx.isValid(ctx.focused()) && !ctx.tree().isVisibleBranch(ctx.focused()))
         ctx.clearFocus();
 }
 
@@ -41,33 +40,34 @@ void EditorShell::saveLayout(Context &ctx, bool force)
 
 bool EditorShell::changeLayout(Context &ctx, Shortcuts::Action action)
 {
-    if (!Shortcuts::isLayoutAction(action)) return false;
+    if (!Shortcuts::isLayoutAction(action))
+        return false;
     captureLayout(ctx);
 
     switch (action)
     {
-    case Shortcuts::Action::ResetLayout:
-        layoutSettings = EditorLayout{};
-        break;
+        case Shortcuts::Action::ResetLayout:
+            layoutSettings = EditorLayout{};
+            break;
 
-    case Shortcuts::Action::ToggleHierarchy:
-        layoutSettings.hierarchy = !layoutSettings.hierarchy;
-        break;
+        case Shortcuts::Action::ToggleHierarchy:
+            layoutSettings.hierarchy = !layoutSettings.hierarchy;
+            break;
 
-    case Shortcuts::Action::ToggleInspector:
-        layoutSettings.inspector = !layoutSettings.inspector;
-        break;
+        case Shortcuts::Action::ToggleInspector:
+            layoutSettings.inspector = !layoutSettings.inspector;
+            break;
 
-    case Shortcuts::Action::ToggleContentBrowser:
-        layoutSettings.browser = !layoutSettings.browser;
-        break;
+        case Shortcuts::Action::ToggleContentBrowser:
+            layoutSettings.browser = !layoutSettings.browser;
+            break;
 
-    default:
-        return false;
+        default:
+            return false;
     }
 
     applyLayout(ctx);
     layoutSavePending = true;
     return true;
 }
-}
+} // namespace Cthulhu::Editor

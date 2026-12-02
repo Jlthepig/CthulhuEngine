@@ -9,39 +9,63 @@
 
 struct GLFWwindow;
 
-namespace Cthulhu::Scribe { class Session; }
+namespace Cthulhu::Scribe
+{
+class Session;
+}
 
 namespace Cthulhu::Editor
 {
 class ProjectInputEditor
 {
   public:
-    void build(octogui::Context &ctx, octogui::NodeHandle page, octogui::NodeHandle overlay, const Project::ProjectInputMap &input);
+    void build(octogui::Context &ctx,
+               octogui::NodeHandle page,
+               octogui::NodeHandle overlay,
+               const Project::ProjectInputMap &input);
     void applyTheme(octogui::Context &ctx, const EditorThemeSpec &spec);
-    void update(octogui::Context &ctx, GLFWwindow *window, EditorDialog &dialog,
-                octogui::NodeHandle activated, octogui::NodeHandle entered, bool canEdit);
+    void update(octogui::Context &ctx,
+                GLFWwindow *window,
+                EditorDialog &dialog,
+                octogui::NodeHandle activated,
+                octogui::NodeHandle entered,
+                bool canEdit);
     void setEditable(octogui::Context &ctx, bool canEdit);
     void appendControls(std::vector<octogui::NodeHandle> &controls) const;
     [[nodiscard]] bool dirty(const octogui::Context &ctx) const;
-    [[nodiscard]] bool renameValid() const { return !invalidRename; }
+
+    [[nodiscard]] bool renameValid() const
+    {
+        return !invalidRename;
+    }
+
     [[nodiscard]] bool cancelNameEdit(octogui::Context &ctx);
     [[nodiscard]] std::string apply(octogui::Context &ctx, Scribe::Session &session);
     void deleteSelected(octogui::Context &ctx);
     void showNotice(octogui::Context &ctx, std::string_view text) const;
 
-    [[nodiscard]] bool capturing() const { return captureWindow != nullptr; }
+    [[nodiscard]] bool capturing() const
+    {
+        return captureWindow != nullptr;
+    }
+
     void finishCapture(octogui::Context &ctx, bool canCapture);
     void cancelCapture();
 
   private:
     using Handle = octogui::NodeHandle;
     using Context = octogui::Context;
-    struct BindingRow {Handle replace{}, remove{}; };
+
+    struct BindingRow
+    {
+        Handle replace{}, remove{};
+    };
+
     struct ActionRow
     {
-      Project::InputActionId id{};
-      Handle label{}, addBinding{}, remove{};
-      std::vector<BindingRow> bindings;
+        Project::InputActionId id{};
+        Handle label{}, addBinding{}, remove{};
+        std::vector<BindingRow> bindings;
     };
 
     void refresh(Context &ctx);

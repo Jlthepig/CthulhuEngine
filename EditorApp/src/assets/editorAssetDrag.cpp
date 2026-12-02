@@ -6,11 +6,11 @@
 #include <GLFW/glfw3.h>
 
 #include "assetRegistry.hpp"
+#include "editorTheme.hpp"
 #include "engine.hpp"
 #include "project.hpp"
 #include "session.hpp"
 #include "window.hpp"
-#include "editorTheme.hpp"
 
 namespace Cthulhu::Editor
 {
@@ -23,7 +23,8 @@ void drawAssetBadge(Context &ctx, DrawList &draw, std::string_view name, const A
     const float width = std::min(std::min(360.0f, display.x - 8.0f), std::max(160.0f, textWidth + 16.0f));
     const float line = ctx.font().metrics().lineHeight;
     const float height = line * 2.0f + 12.0f;
-    if (width <= 0.0f || height > display.y - 8.0f) return;
+    if (width <= 0.0f || height > display.y - 8.0f)
+        return;
 
     const auto mouse = ctx.input().mouse.position;
     const float x = std::clamp(mouse.x + 14.0f, 4.0f, std::max(4.0f, display.x - width - 4.0f));
@@ -52,7 +53,11 @@ void EditorShell::clearAssetDrag(Engine &engine)
     assetPreviewPosition.reset();
 }
 
-AssetDropFeedback EditorShell::dropInViewport(Context &ctx, Engine &engine, Scribe::Session &session, const Assets::AssetRecord &asset, bool released)
+AssetDropFeedback EditorShell::dropInViewport(Context &ctx,
+                                              Engine &engine,
+                                              Scribe::Session &session,
+                                              const Assets::AssetRecord &asset,
+                                              bool released)
 {
     if (asset.type != Assets::AssetType::Model)
         return {false, "Only models can be placed in the viewport."};
@@ -93,19 +98,17 @@ void EditorShell::updateAssetDrag(Context &ctx, Engine &engine, Scribe::Session 
     const auto &mouse = ctx.input().mouse;
     const auto *project = engine.getProject();
     const auto *window = engine.getWindow();
-    const bool focused = window && window->getWindow() && glfwGetWindowAttrib(window->getWindow(), GLFW_FOCUSED) == GLFW_TRUE;
+    const bool focused = window && window->getWindow() &&
+                         glfwGetWindowAttrib(window->getWindow(), GLFW_FOCUSED) == GLFW_TRUE;
 
     const bool escape = std::any_of(ctx.input().events.begin(), ctx.input().events.end(), [](const InputEvent &event) {
         return event.type == InputEventType::Key && event.action == KeyAction::Press && event.key == Key::Escape;
     });
 
-    const bool cancelled = !project || !focused ||
-        engine.isPlaying() || session.transformEditActive() ||
-        ctx.contextMenuOwnsInput() || escape ||
-        mouse.isDown(MouseButton::Right) ||
-        (assetDrag.asset.isValid() &&
-         (assetDrag.generation != engine.getSceneGeneration() ||
-          assetDrag.projectFile != project->getProjectFilePath()));
+    const bool cancelled = !project || !focused || engine.isPlaying() || session.transformEditActive() ||
+                           ctx.contextMenuOwnsInput() || escape || mouse.isDown(MouseButton::Right) ||
+                           (assetDrag.asset.isValid() && (assetDrag.generation != engine.getSceneGeneration() ||
+                                                          assetDrag.projectFile != project->getProjectFilePath()));
 
     if (cancelled)
     {
@@ -124,7 +127,8 @@ void EditorShell::updateAssetDrag(Context &ctx, Engine &engine, Scribe::Session 
             assetDrag.press = mouse.position;
         }
     }
-    if (!assetDrag.asset.isValid()) return;
+    if (!assetDrag.asset.isValid())
+        return;
 
     const auto *asset = engine.getAssetManager().getRegistry().findById(assetDrag.asset);
 

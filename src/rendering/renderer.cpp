@@ -282,7 +282,8 @@ void Renderer::bindMaterial(const Material &material, const std::vector<Texture>
 
 void Renderer::drawOverlayTriangles(std::span<const OverlayVertex> vertices)
 {
-    if (vertices.empty() || overlayVAO == 0) return;
+    if (vertices.empty() || overlayVAO == 0)
+        return;
 
     const std::size_t maximum =
         std::min(static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()),
@@ -312,14 +313,13 @@ void Renderer::drawOverlayTriangles(std::span<const OverlayVertex> vertices)
     const auto bytes = static_cast<GLsizeiptr>(vertices.size_bytes());
     glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
     glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, vertices.data());
-    
-    const auto transparentTriangle = [&](std::size_t first)
-    {
-        return vertices[first].color.a < 1.0f || vertices[first + 1].color.a < 1.0f || vertices[first + 2].color.a < 1.0f;
+
+    const auto transparentTriangle = [&](std::size_t first) {
+        return vertices[first].color.a < 1.0f || vertices[first + 1].color.a < 1.0f ||
+               vertices[first + 2].color.a < 1.0f;
     };
 
-    const auto drawPass = [&](bool transparent)
-    {
+    const auto drawPass = [&](bool transparent) {
         std::size_t first = 0;
         while (first < vertices.size())
         {
@@ -336,7 +336,7 @@ void Renderer::drawOverlayTriangles(std::span<const OverlayVertex> vertices)
 
             if (end > first)
             {
-                glDrawArrays(GL_TRIANGLES, static_cast<GLint>(first),  static_cast<GLsizei>(end - first));
+                glDrawArrays(GL_TRIANGLES, static_cast<GLint>(first), static_cast<GLsizei>(end - first));
             }
             first = end;
         }
@@ -357,9 +357,7 @@ void Renderer::drawOverlayTriangles(std::span<const OverlayVertex> vertices)
     glEnable(GL_DEPTH_TEST);
 }
 
-void Renderer::drawOutlines(unsigned int width,
-                            unsigned int height,
-                            const std::vector<Renderable> &renderables)
+void Renderer::drawOutlines(unsigned int width, unsigned int height, const std::vector<Renderable> &renderables)
 {
     if (!outlineTargets.empty() && outlineShader.getId() != 0)
     {
@@ -383,15 +381,13 @@ void Renderer::drawOutlines(unsigned int width,
                     outlineTargets.end())
                     continue;
 
-                glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f
-                                ? GL_CW
-                                : GL_CCW);
+                glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
                 outlineShader.setMat4("mvp", projection * view * renderable.modelMatrix);
 
                 for (auto &mesh : renderable.model->meshes)
                     mesh.draw();
             }
-                    glFrontFace(GL_CCW);
+            glFrontFace(GL_CCW);
         };
 
         glStencilFunc(GL_ALWAYS, 1, 0xFF);
@@ -434,16 +430,13 @@ void Renderer::drawOutlines(unsigned int width,
     }
 }
 
-void Renderer::drawShadows(const std::vector<Renderable> &renderables,
-                           std::size_t shadowCasters)
+void Renderer::drawShadows(const std::vector<Renderable> &renderables, std::size_t shadowCasters)
 {
     // 1. shadow pass
     shadowMap.beginPass();
     for (const auto &renderable : renderables)
     {
-        glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f
-                        ? GL_CW
-                        : GL_CCW);
+        glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
         shadowMap.getDepthShader().setMat4("model", renderable.modelMatrix);
         renderable.model->draw();
     }
@@ -468,9 +461,7 @@ void Renderer::drawShadows(const std::vector<Renderable> &renderables,
             pointShadowMap.bindFace(face, captureViews[face]);
             for (const auto &renderable : renderables)
             {
-                glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f
-                                ? GL_CW
-                                : GL_CCW);
+                glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
                 pointShadowMap.getDepthShader().setMat4("model", renderable.modelMatrix);
                 renderable.model->draw();
             }
@@ -521,7 +512,9 @@ std::size_t Renderer::uploadPointLights()
     return activePointLightCount;
 }
 
-void Renderer::drawSceneGeometry(const std::vector<Renderable> &renderables, std::size_t activePointLightCount, std::size_t shadowCasters)
+void Renderer::drawSceneGeometry(const std::vector<Renderable> &renderables,
+                                 std::size_t activePointLightCount,
+                                 std::size_t shadowCasters)
 {
     basicShader.use();
 
@@ -659,7 +652,7 @@ void Renderer::render(unsigned int width,
     {
         return;
     }
-    
+
     if (!sceneFramebuffer.resize(width, height))
     {
         Log::Print("FAILED TO RESIZE SCENE FRAMEBUFFER", "Renderer", LogType::LOG_ERROR);
@@ -713,7 +706,7 @@ void Renderer::render(unsigned int width,
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
         glDepthMask(GL_FALSE);
-        glDisable(GL_CULL_FACE); 
+        glDisable(GL_CULL_FACE);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 

@@ -35,6 +35,7 @@ struct GameCameraChoice
 };
 
 [[nodiscard]] GameCameraChoice findGameCamera(Scene &scene);
+
 class Camera
 {
   public:

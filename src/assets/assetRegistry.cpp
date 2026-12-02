@@ -7,9 +7,9 @@
 #include "assetManager.hpp"
 #include "assetRegistry.hpp"
 #include "fileReader.hpp"
+#include "log_utils.hpp"
 #include "pathEncoding.hpp"
 #include "project.hpp"
-#include "log_utils.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -255,9 +255,7 @@ AssetRegistry::ScanResult AssetRegistry::scan(const Project::Project &project)
         std::optional<std::string> key;
         try
         {
-            key = normaliseResourcePath(
-                "res://" +
-                Utils::pathToUtf8(entry.path().lexically_relative(root)));
+            key = normaliseResourcePath("res://" + Utils::pathToUtf8(entry.path().lexically_relative(root)));
         }
         catch (const std::filesystem::filesystem_error &conversion)
         {
@@ -296,7 +294,6 @@ AssetRegistry::ScanResult AssetRegistry::scan(const Project::Project &project)
             continue;
         }
 
-        
         if (getAssetType(*key) == AssetType::Unknown)
         {
             continue;

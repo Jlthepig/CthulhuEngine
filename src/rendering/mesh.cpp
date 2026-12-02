@@ -44,14 +44,9 @@ void Mesh::setup(const std::vector<float> &vertices,
 {
     destroy();
 
-    if (vertices.size() >
-            static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) /
-                sizeof(float) ||
-        indices.size() >
-            static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) /
-                sizeof(unsigned int) ||
-        indices.size() >
-            static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
+    if (vertices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / sizeof(float) ||
+        indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / sizeof(unsigned int) ||
+        indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
     {
         return;
     }
@@ -140,8 +135,7 @@ void Mesh::draw()
         return;
 
     glBindVertexArray(VAO);
-    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexData.size()),
-                   GL_UNSIGNED_INT, nullptr);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexData.size()), GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
 }
 

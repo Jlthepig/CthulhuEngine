@@ -102,8 +102,14 @@ class Renderer
     void setDirectionalLight(const DirectionalLight &light);
     void setPointLights(const std::vector<PointLight> &lights);
     void setOutlineTargets(std::span<const Scene::EntityId> entities);
-    void render(unsigned int width, unsigned int height,float deltaTime, const std::vector<Renderable> &renderables, int destX = 0, int destY = 0,
-                std::span<const OverlayVertex> overlayVertices = {}, const ModelPreview &preview = {});
+    void render(unsigned int width,
+                unsigned int height,
+                float deltaTime,
+                const std::vector<Renderable> &renderables,
+                int destX = 0,
+                int destY = 0,
+                std::span<const OverlayVertex> overlayVertices = {},
+                const ModelPreview &preview = {});
     void addDebugLine(const glm::vec3 &start, const glm::vec3 &end, const glm::vec3 &color, float duration = 0.0f);
     void shutdown();
 
@@ -190,7 +196,9 @@ class Renderer
 
     std::size_t uploadPointLights();
 
-    void drawSceneGeometry(const std::vector<Renderable> &renderables, std::size_t activePointLightCount, std::size_t shadowCasters);
+    void drawSceneGeometry(const std::vector<Renderable> &renderables,
+                           std::size_t activePointLightCount,
+                           std::size_t shadowCasters);
     void drawShadows(const std::vector<Renderable> &renderables, std::size_t shadowCasters);
     void drawOutlines(unsigned int width, unsigned int height, const std::vector<Renderable> &renderables);
     void drawOverlayTriangles(std::span<const OverlayVertex> vertices);

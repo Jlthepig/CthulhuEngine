@@ -1,10 +1,11 @@
+#include "editorShell.hpp"
+
 #include <cassert>
 
 #include <GLFW/glfw3.h>
 
-#include "editorShell.hpp"
-#include "editorUi.hpp"
 #include "editorAppearance.hpp"
+#include "editorUi.hpp"
 
 #include "engine.hpp"
 #include "input.hpp"
@@ -28,11 +29,115 @@ static_assert(static_cast<u64>(Action::Count) < OpenRecent);
 
 ContextMenuItem commandItem(Action action, std::string_view text, bool enabled, bool checked = false)
 {
-    return {
-        static_cast<u64>(action), text, enabled, {},
-        Shortcuts::label(action), false, checked
-    };
+    return {static_cast<u64>(action), text, enabled, {}, Shortcuts::label(action), false, checked};
 }
+} // namespace
+
+bool EditorShell::executeCommand(Context &ctx, Engine &engine, Scribe::Session &session, Shortcuts::Action action)
+{
+    if (action == Action::Quit)
+    {
+        glfwSetWindowShouldClose(engine.getWindow()->getWindow(), GLFW_TRUE);
+        return true;
+    }
+
+    if (Shortcuts::isLayoutAction(action))
+    {
+        if (session.transformEditActive() || assetDrag.asset.isValid() || assetDrag.ownsInput ||
+            contentBrowserUI.actionPending() || exitDialog.isOpen(ctx) || restoreTabSelection)
+            return false;
+
+        session.endMerge();
+        return changeLayout(ctx, action);
+    }
+
+    if (!engine.hasActiveScene() || engine.isPlaying() || session.transformEditActive() || assetDrag.asset.isValid() ||
+        assetDrag.ownsInput)
+    {
+        return false;
+    }
+
+    session.endMerge();
+    Scribe::Result result = Scribe::Result::noChange();
+
+    switch (action)
+    {
+        case Action::Undo:
+            if (session.canUndo() && !session.undo())
+                result = Scribe::Result::failed("Could not undo the last edit. See the log.");
+            break;
+
+        case Action::Redo:
+            if (session.canRedo() && !session.redo())
+                result = Scribe::Result::failed("Could not redo the last edit. See the log.");
+            break;
+
+        case Action::Copy:
+        case Action::Cut:
+            result = session.copyEntities(hierarchyPanelUI.selection(), action == Action::Cut);
+
+            if (action == Action::Cut && result.status == Scribe::Result::Status::Applied)
+            {
+                hierarchyPanelUI.selectEntity(ctx, std::nullopt);
+            }
+            break;
+
+        case Action::Delete:
+            result = session.deleteEntities(hierarchyPanelUI.selection());
+
+            if (result.status == Scribe::Result::Status::Applied)
+                hierarchyPanelUI.selectEntity(ctx, std::nullopt);
+            break;
+
+        case Action::Duplicate:
+        case Action::Paste: {
+            auto created = action == Action::Duplicate ? session.duplicateEntities(hierarchyPanelUI.selection())
+                                                       : session.pasteEntities();
+
+            result = std::move(created.result);
+
+            if (result.status == Scribe::Result::Status::Applied)
+            {
+                pendingEntitySelection = std::move(created.ids);
+                pendingEntitySelectionGeneration = engine.getSceneGeneration();
+            }
+            break;
+        }
+
+        case Action::Rename:
+            if (!layoutSettings.hierarchy && hierarchyPanelUI.selectedEntity())
+                (void)changeLayout(ctx, Action::ToggleHierarchy);
+            hierarchyPanelUI.requestRename(ctx);
+            break;
+
+        case Action::NewScene:
+            result = newSceneTab(ctx, engine, session);
+            break;
+
+        case Action::OpenScene:
+            openSceneFile(ctx, engine, session);
+            return true;
+
+        case Action::SaveScene:
+        case Action::SaveSceneAs:
+            result = saveScene(ctx, engine, session, action == Action::SaveSceneAs);
+            break;
+
+        case Action::CloseScene:
+            if (!sceneTabs.empty())
+                requestSceneTabClose(ctx, engine, session, activeTab);
+            return true;
+
+        case Action::CloseAllScenes:
+            closingAllScenes = true;
+            return true;
+
+        default:
+            return false;
+    }
+
+    contentBrowserUI.reportError(ctx, result.error);
+    return true;
 }
 
 Scribe::Result EditorShell::newSceneTab(Context &ctx, Engine &engine, Scribe::Session &session)
@@ -44,12 +149,10 @@ Scribe::Result EditorShell::newSceneTab(Context &ctx, Engine &engine, Scribe::Se
     for (std::size_t i = 0; i < sceneTabs.size(); ++i)
     {
         const auto *document = sceneTabs[i].document;
-        const bool empty = document
-            ? !document->snapshot.resourcePath &&
-                !document->snapshot.dirty &&
-                document->snapshot.entities.empty()
-            : scene && !scene->hasResourcePath() && !scene->isDirty() &&
-                scene->getEntityCount() == 0;
+        const bool empty =
+            document
+                ? !document->snapshot.resourcePath && !document->snapshot.dirty && document->snapshot.entities.empty()
+                : scene && !scene->hasResourcePath() && !scene->isDirty() && scene->getEntityCount() == 0;
 
         if (empty)
             return selectSceneTab(engine, session, i);
@@ -76,14 +179,13 @@ Scribe::Result EditorShell::newSceneTab(Context &ctx, Engine &engine, Scribe::Se
 
 Scribe::Result EditorShell::closeAllSceneTabs(Context &ctx, Engine &engine, Scribe::Session &session)
 {
-    // Close parked documents directly do not reload each one just to close it.
+    // Close parked documents directly; do not reload each one just to close it.
     for (std::size_t i = sceneTabs.size(); i > 0; --i)
     {
         if (i - 1 == activeTab)
             continue;
 
-        const auto result =
-            closeSceneTab(ctx, engine, session, i - 1, activeTab);
+        const auto result = closeSceneTab(ctx, engine, session, i - 1, activeTab);
         if (!result.ok())
             return result;
     }
@@ -93,120 +195,6 @@ Scribe::Result EditorShell::closeAllSceneTabs(Context &ctx, Engine &engine, Scri
 
     assert(sceneTabs.size() == 1 && activeTab == 0);
     return closeSceneTab(ctx, engine, session, 0, 0);
-}
-
-bool EditorShell::executeCommand(Context &ctx, Engine &engine, Scribe::Session &session, Shortcuts::Action action)
-{
-    using Action = Shortcuts::Action;
-
-    if (action == Action::Quit)
-    {
-        glfwSetWindowShouldClose(engine.getWindow()->getWindow(), GLFW_TRUE);
-        return true;
-    }
-
-    if (Shortcuts::isLayoutAction(action))
-    {
-        if (session.transformEditActive() ||
-            assetDrag.asset.isValid() ||
-            assetDrag.ownsInput ||
-            contentBrowserUI.actionPending() ||
-            exitDialog.isOpen(ctx) ||
-            restoreTabSelection)
-            return false;
-
-        session.endMerge();
-        return changeLayout(ctx, action);
-    }
-
-    if (!engine.hasActiveScene() || engine.isPlaying() ||
-        session.transformEditActive() ||
-        assetDrag.asset.isValid() || assetDrag.ownsInput)
-    {
-        return false;
-    }
-
-    session.endMerge();
-    Scribe::Result result = Scribe::Result::noChange();
-
-    switch (action)
-    {
-    case Action::Undo:
-        if (session.canUndo() && !session.undo())
-            result = Scribe::Result::failed("Could not undo the last edit. See the log.");
-        break;
-
-    case Action::Redo:
-        if (session.canRedo() && !session.redo())
-            result = Scribe::Result::failed("Could not redo the last edit. See the log.");
-        break;
-
-    case Action::Copy:
-    case Action::Cut:
-        result = session.copyEntities(hierarchyPanelUI.selection(), action == Action::Cut);
-
-        if (action == Action::Cut && result.status == Scribe::Result::Status::Applied)
-        {
-            hierarchyPanelUI.selectEntity(ctx, std::nullopt);
-        }
-        break;
-
-    case Action::Delete:
-        result = session.deleteEntities(hierarchyPanelUI.selection());
-
-        if (result.status == Scribe::Result::Status::Applied)
-            hierarchyPanelUI.selectEntity(ctx, std::nullopt);
-        break;
-
-    case Action::Duplicate:
-    case Action::Paste:
-    {
-        auto created = action == Action::Duplicate ? session.duplicateEntities(hierarchyPanelUI.selection()) : session.pasteEntities();
-
-        result = std::move(created.result);
-
-        if (result.status == Scribe::Result::Status::Applied)
-        {
-            pendingEntitySelection = std::move(created.ids);
-            pendingEntitySelectionGeneration = engine.getSceneGeneration();
-        }
-        break;
-    }
-
-    case Action::Rename:
-        if (!layoutSettings.hierarchy && hierarchyPanelUI.selectedEntity())
-            (void)changeLayout(ctx, Action::ToggleHierarchy);
-        hierarchyPanelUI.requestRename(ctx);
-        break;
-
-    case Action::NewScene:
-        result = newSceneTab(ctx, engine, session);
-        break;
-
-    case Action::OpenScene:
-        openSceneFile(ctx, engine, session);
-        return true;
-
-    case Action::SaveScene:
-    case Action::SaveSceneAs:
-        result = saveScene(ctx, engine, session, action == Action::SaveSceneAs);
-        break;
-
-    case Action::CloseScene:
-        if (!sceneTabs.empty())
-            requestSceneTabClose(ctx, engine, session, activeTab);
-        return true;
-
-    case Action::CloseAllScenes:
-        closingAllScenes = true;
-        return true;
-
-    default:
-        return false;
-    }
-
-    contentBrowserUI.reportError(ctx, result.error);
-    return true;
 }
 
 bool EditorShell::updateFileMenu(Context &ctx, Engine &engine, Scribe::Session &session)
@@ -225,7 +213,8 @@ bool EditorShell::updateFileMenu(Context &ctx, Engine &engine, Scribe::Session &
             rememberSceneFile(engine, *scene->getResourcePath());
     }
 
-    const bool canEdit = project && engine.hasActiveScene() && !engine.isPlaying() && !session.transformEditActive() && !assetDrag.asset.isValid() && !assetDrag.ownsInput;
+    const bool canEdit = project && engine.hasActiveScene() && !engine.isPlaying() && !session.transformEditActive() &&
+                         !assetDrag.asset.isValid() && !assetDrag.ownsInput;
 
     ContextMenuSelection choice;
     if (ctx.pollContextMenuSelection(choice, fileButton))
@@ -271,20 +260,17 @@ bool EditorShell::updateFileMenu(Context &ctx, Engine &engine, Scribe::Session &
 
     const ContextMenuItem separator{0, {}, false, {}, {}, true};
 
-    const ContextMenuItem menu[] = {
-        commandItem(Action::NewScene, "New Scene", canEdit),
-        commandItem(Action::OpenScene, "Open Scene", canEdit),
-        {OpenRecent, "Open Recent",
-            canEdit && !recentScenes.empty(), recentItems},
-        separator,
-        commandItem(Action::SaveScene, "Save Scene", canEdit),
-        commandItem(Action::SaveSceneAs, "Save Scene As", canEdit),
-        separator,
-        commandItem(Action::CloseScene, "Close Scene", canEdit),
-        commandItem(Action::CloseAllScenes, "Close All Scenes", canEdit),
-        separator,
-        commandItem(Action::Quit, "Quit", true)
-    };
+    const ContextMenuItem menu[] = {commandItem(Action::NewScene, "New Scene", canEdit),
+                                    commandItem(Action::OpenScene, "Open Scene", canEdit),
+                                    {OpenRecent, "Open Recent", canEdit && !recentScenes.empty(), recentItems},
+                                    separator,
+                                    commandItem(Action::SaveScene, "Save Scene", canEdit),
+                                    commandItem(Action::SaveSceneAs, "Save Scene As", canEdit),
+                                    separator,
+                                    commandItem(Action::CloseScene, "Close Scene", canEdit),
+                                    commandItem(Action::CloseAllScenes, "Close All Scenes", canEdit),
+                                    separator,
+                                    commandItem(Action::Quit, "Quit", true)};
 
     const Rect button = ctx.visibleRect(fileButton);
     if (ctx.openContextMenu(fileButton, {button.x, button.maxY()}, menu))
@@ -303,13 +289,8 @@ bool EditorShell::updateFileMenu(Context &ctx, Engine &engine, Scribe::Session &
 bool EditorShell::updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Session &session)
 {
     auto &ctx = ui.context();
-    const bool idle =
-        !session.transformEditActive() &&
-        !assetDrag.asset.isValid() &&
-        !assetDrag.ownsInput &&
-        !contentBrowserUI.actionPending() &&
-        !exitDialog.isOpen(ctx) &&
-        !restoreTabSelection;
+    const bool idle = !session.transformEditActive() && !assetDrag.asset.isValid() && !assetDrag.ownsInput &&
+                      !contentBrowserUI.actionPending() && !exitDialog.isOpen(ctx) && !restoreTabSelection;
 
     const bool canEdit = idle && engine.hasActiveScene() && !engine.isPlaying();
 
@@ -331,8 +312,7 @@ bool EditorShell::updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Sess
     {
         if (idle)
         {
-            if (choice.action >= AppearanceThemeBase &&
-                choice.action < AppearanceThemeBase + EditorThemeCount)
+            if (choice.action >= AppearanceThemeBase && choice.action < AppearanceThemeBase + EditorThemeCount)
             {
                 const auto chosen = static_cast<EditorThemeId>(choice.action - AppearanceThemeBase);
                 ui.applyTheme(chosen);
@@ -347,24 +327,20 @@ bool EditorShell::updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Sess
 
     const bool edit = ctx.isClicked(editButton);
     const bool view = ctx.isClicked(viewButton);
-    if ((!edit && !view) || !idle) return false;
+    if ((!edit && !view) || !idle)
+        return false;
 
     const ContextMenuItem separator{0, {}, false, {}, {}, true};
     const bool selected = canEdit && !hierarchyPanelUI.selection().empty();
 
-    const ContextMenuItem editItems[] = {
-        commandItem(Action::Undo, "Undo", canEdit && session.canUndo()),
-        commandItem(Action::Redo, "Redo", canEdit && session.canRedo()),
-        separator,
-        commandItem(Action::Cut, "Cut", selected),
-        commandItem(Action::Copy, "Copy", selected),
-        commandItem(
-            Action::Paste, "Paste", canEdit && session.canPasteEntities())
-    };
+    const ContextMenuItem editItems[] = {commandItem(Action::Undo, "Undo", canEdit && session.canUndo()),
+                                         commandItem(Action::Redo, "Redo", canEdit && session.canRedo()),
+                                         separator,
+                                         commandItem(Action::Cut, "Cut", selected),
+                                         commandItem(Action::Copy, "Copy", selected),
+                                         commandItem(Action::Paste, "Paste", canEdit && session.canPasteEntities())};
 
-    const ContextMenuItem layoutItems[] = {
-        commandItem(Action::ResetLayout, "Reset to Default", true)
-    };
+    const ContextMenuItem layoutItems[] = {commandItem(Action::ResetLayout, "Reset to Default", true)};
 
     const EditorThemeId currentTheme = ui.activeThemeId();
     std::vector<ContextMenuItem> appearanceItems;
@@ -372,15 +348,8 @@ bool EditorShell::updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Sess
     for (const EditorThemeId id : allEditorThemes())
     {
         const auto &spec = editorThemeSpec(id);
-        appearanceItems.push_back({
-            AppearanceThemeBase + static_cast<u64>(id),
-            spec.displayName,
-            true,
-            {},
-            {},
-            false,
-            id == currentTheme
-        });
+        appearanceItems.push_back(
+            {AppearanceThemeBase + static_cast<u64>(id), spec.displayName, true, {}, {}, false, id == currentTheme});
         if (id == EditorThemeId::Classic)
             appearanceItems.push_back(separator);
     }
@@ -389,16 +358,9 @@ bool EditorShell::updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Sess
         {AppearanceMenu, "Appearance", true, appearanceItems},
         {LayoutMenu, "Editor Layout", true, layoutItems},
         separator,
-        commandItem(
-            Action::ToggleHierarchy, "Hierarchy",
-            true, layoutSettings.hierarchy),
-        commandItem(
-            Action::ToggleInspector, "Inspector",
-            true, layoutSettings.inspector),
-        commandItem(
-            Action::ToggleContentBrowser, "Content Browser",
-            true, layoutSettings.browser)
-    };
+        commandItem(Action::ToggleHierarchy, "Hierarchy", true, layoutSettings.hierarchy),
+        commandItem(Action::ToggleInspector, "Inspector", true, layoutSettings.inspector),
+        commandItem(Action::ToggleContentBrowser, "Content Browser", true, layoutSettings.browser)};
 
     const auto owner = edit ? editButton : viewButton;
     const Rect button = ctx.visibleRect(owner);

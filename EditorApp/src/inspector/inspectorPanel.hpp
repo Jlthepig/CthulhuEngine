@@ -9,8 +9,8 @@
 
 #include "OctoGui/Context.h"
 #include "OctoGui/Event.h"
-#include "componentRegistry.hpp"
 #include "assetDrag.hpp"
+#include "componentRegistry.hpp"
 #include "editorPanels.hpp"
 
 namespace Cthulhu
@@ -32,7 +32,7 @@ namespace Cthulhu::Assets
 {
 class AssetRegistry;
 struct AssetRecord;
-}
+} // namespace Cthulhu::Assets
 
 namespace Cthulhu::Editor
 {
@@ -49,27 +49,36 @@ class InspectorPanel
                 std::span<const octogui::UIEvent> events,
                 std::uint64_t inputGeneration,
                 bool assetsChanged);
-    
-    [[nodiscard]] octogui::NodeHandle contentNode() const noexcept { return content; }
-    [[nodiscard]] octogui::NodeHandle generatedNode() const noexcept { return generatedContent; }
-    
-    AssetDropFeedback assetDrop(octogui::Context &ctx, Engine &engine, Scribe::Session &session, const Assets::AssetRecord &asset, bool commit, octogui::DrawList &feedback);
+
+    [[nodiscard]] octogui::NodeHandle contentNode() const noexcept
+    {
+        return content;
+    }
+
+    [[nodiscard]] octogui::NodeHandle generatedNode() const noexcept
+    {
+        return generatedContent;
+    }
+
+    AssetDropFeedback assetDrop(octogui::Context &ctx,
+                                Engine &engine,
+                                Scribe::Session &session,
+                                const Assets::AssetRecord &asset,
+                                bool commit,
+                                octogui::DrawList &feedback);
 
   private:
     static double toInspectorUnits(double value, Scene::FieldHint hint);
     static double fromInspectorUnits(double value, Scene::FieldHint hint);
     static bool isNumericField(Scene::FieldType type);
 
-    static int findChoiceIndex(
-        const std::vector<Scene::FieldValue> &options,
-        const Scene::FieldValue &value);
+    static int findChoiceIndex(const std::vector<Scene::FieldValue> &options, const Scene::FieldValue &value);
 
-    static void assetChoices(
-      const Assets::AssetRegistry &registry,
-      Assets::AssetType type,
-      const Scene::FieldValue &current,
-      std::vector<std::string> &labels,
-      std::vector<Scene::FieldValue> &options);
+    static void assetChoices(const Assets::AssetRegistry &registry,
+                             Assets::AssetType type,
+                             const Scene::FieldValue &current,
+                             std::vector<std::string> &labels,
+                             std::vector<Scene::FieldValue> &options);
 
     static float getVectorAxis(const glm::vec3 &value, std::size_t axis);
 
@@ -102,9 +111,11 @@ class InspectorPanel
         ComponentSection section{};
         std::string component;
     };
+
     std::vector<SectionBinding> sections;
     std::vector<std::string> collapsedComponents;
     const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+
     struct RemoveBinding
     {
         octogui::NodeHandle button{};
@@ -119,7 +130,11 @@ class InspectorPanel
 
     void resetContent(octogui::Context &ctx);
     void rebuild(octogui::Context &ctx, Engine &engine, Scene::Scene *scene);
-    void processEvents(octogui::Context &ctx,  Engine &engine,  Scribe::Session &session, std::span<const octogui::UIEvent> events, bool assetsChanged);
+    void processEvents(octogui::Context &ctx,
+                       Engine &engine,
+                       Scribe::Session &session,
+                       std::span<const octogui::UIEvent> events,
+                       bool assetsChanged);
     void refreshAssetChoices(octogui::Context &ctx, Engine &engine);
     void syncTransform(octogui::Context &ctx, Engine &engine, Scribe::Session &session);
     void refreshValues(octogui::Context &ctx, Engine &engine);

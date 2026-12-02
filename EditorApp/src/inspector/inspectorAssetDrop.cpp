@@ -5,37 +5,44 @@
 #include <utility>
 
 #include "assetRegistry.hpp"
+#include "editorTheme.hpp"
 #include "engine.hpp"
 #include "log_utils.hpp"
 #include "project.hpp"
 #include "session.hpp"
-#include "editorTheme.hpp"
 
 namespace Cthulhu::Editor
 {
-AssetDropFeedback InspectorPanel::assetDrop(octogui::Context &ctx, Engine &engine, Scribe::Session &session,
-                                            const Assets::AssetRecord &asset, bool commit, octogui::DrawList &feedback)
+AssetDropFeedback InspectorPanel::assetDrop(octogui::Context &ctx,
+                                            Engine &engine,
+                                            Scribe::Session &session,
+                                            const Assets::AssetRecord &asset,
+                                            bool commit,
+                                            octogui::DrawList &feedback)
 {
     AssetDropFeedback result;
-    if (!initialized || boundGeneration != engine.getSceneGeneration() || builtEntity != selectedEntity || !selectedEntity ||
-        engine.isPlaying() || session.transformEditActive())
+    if (!initialized || boundGeneration != engine.getSceneGeneration() || builtEntity != selectedEntity ||
+        !selectedEntity || engine.isPlaying() || session.transformEditActive())
         return result;
 
     auto *scene = engine.getActiveScene();
     const auto entity = scene ? scene->findEntity(*selectedEntity) : std::nullopt;
-    if (!entity || asset.missing) return result;
+    if (!entity || asset.missing)
+        return result;
 
     auto &registry = engine.getComponentRegistry();
     const auto reject = DangerColor;
 
     for (const Binding &binding : bindings)
     {
-        if (binding.type != Scene::FieldType::AssetRef || !ctx.isValid(binding.control) || !ctx.isEnabled(binding.control))
+        if (binding.type != Scene::FieldType::AssetRef || !ctx.isValid(binding.control) ||
+            !ctx.isEnabled(binding.control))
             continue;
 
         const auto *component = registry.find(binding.component);
         const auto *field = component ? Scene::findField(*component, binding.field) : nullptr;
-        if (!field || !component->has(*entity)) continue;
+        if (!field || !component->has(*entity))
+            continue;
 
         const bool compatible = field->assetType == asset.type;
         const bool hovered = ctx.isHovered(binding.control);
@@ -47,7 +54,8 @@ AssetDropFeedback InspectorPanel::assetDrop(octogui::Context &ctx, Engine &engin
             feedback.addRectOutline(rect.shrink(1.0f), compatible ? ctx.theme().focus : reject, hovered ? 2.0f : 1.0f);
         }
 
-        if (!hovered) continue;
+        if (!hovered)
+            continue;
         if (!compatible)
         {
             result.message = "Expected " + std::string(Assets::assetTypeName(field->assetType)) + " asset.";
@@ -56,7 +64,8 @@ AssetDropFeedback InspectorPanel::assetDrop(octogui::Context &ctx, Engine &engin
 
         result.accepted = true;
         result.message = "Release to assign.";
-        if (!commit) return result;
+        if (!commit)
+            return result;
 
         const auto *project = engine.getProject();
         const std::string path = asset.path;
@@ -72,7 +81,9 @@ AssetDropFeedback InspectorPanel::assetDrop(octogui::Context &ctx, Engine &engin
 
         if (!applied.ok())
         {
-            KalaHeaders::KalaLog::Log::Print("ASSET DROP FAILED: " + applied.error, "Editor", KalaHeaders::KalaLog::LogType::LOG_ERROR);
+            KalaHeaders::KalaLog::Log::Print("ASSET DROP FAILED: " + applied.error,
+                                             "Editor",
+                                             KalaHeaders::KalaLog::LogType::LOG_ERROR);
             return {false, std::move(applied.error), true};
         }
 

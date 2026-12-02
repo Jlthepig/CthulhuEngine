@@ -1,6 +1,6 @@
-#include <cmath>
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include <gtc/matrix_transform.hpp>
 
@@ -92,8 +92,7 @@ struct RingVertex
 
 const std::vector<RingVertex> &rotationRingMesh()
 {
-    static const std::vector<RingVertex> mesh = []
-    {
+    static const std::vector<RingVertex> mesh = [] {
         constexpr int segments = 64;
         constexpr int sides = 6;
         constexpr float fullTurn = 6.28318530718f;
@@ -101,12 +100,11 @@ const std::vector<RingVertex> &rotationRingMesh()
         std::vector<RingVertex> result;
         result.reserve(segments * sides * 6);
 
-        const auto vertex = [&](int segment, int side)
-        {
+        const auto vertex = [&](int segment, int side) {
             const float angle = fullTurn * static_cast<float>(segment % segments) / segments;
             const float tubeAngle = fullTurn * static_cast<float>(side % sides) / sides;
 
-            return RingVertex{{std::cos(angle), std::sin(angle)},{std::cos(tubeAngle), std::sin(tubeAngle)}};
+            return RingVertex{{std::cos(angle), std::sin(angle)}, {std::cos(tubeAngle), std::sin(tubeAngle)}};
         };
 
         for (int segment = 0; segment < segments; ++segment)
@@ -128,18 +126,24 @@ const std::vector<RingVertex> &rotationRingMesh()
     return mesh;
 }
 
-void appendRotationRings(const GizmoFrame &frame, const GizmoStyle &style,const Scene::Camera &camera, std::vector<Rendering::OverlayVertex> &vertices, std::vector<GizmoPart> &parts)
+void appendRotationRings(const GizmoFrame &frame,
+                         const GizmoStyle &style,
+                         const Scene::Camera &camera,
+                         std::vector<Rendering::OverlayVertex> &vertices,
+                         std::vector<GizmoPart> &parts)
 {
     const float radius = frame.axisLengthWorld * style.rotationRadius;
     const float tubeRadius = frame.axisLengthWorld * (style.rotationThicknessPixels * 0.5f) / style.axisLengthPixels;
 
-    if (!std::isfinite(radius) || !std::isfinite(tubeRadius) || radius <= 0.0f || tubeRadius <= 0.0f || tubeRadius >= radius)
+    if (!std::isfinite(radius) || !std::isfinite(tubeRadius) || radius <= 0.0f || tubeRadius <= 0.0f ||
+        tubeRadius >= radius)
     {
         return;
     }
 
     const glm::mat4 inverseView = glm::inverse(camera.getViewMatrix());
-    const glm::vec3 light = glm::normalize(glm::vec3(inverseView[0]) * 0.35f + glm::vec3(inverseView[1]) * 0.55f + glm::vec3(inverseView[2]));
+    const glm::vec3 light = glm::normalize(glm::vec3(inverseView[0]) * 0.35f + glm::vec3(inverseView[1]) * 0.55f +
+                                           glm::vec3(inverseView[2]));
 
     const glm::vec3 viewDirection = camera.getFront();
     const float rearBrightness = std::clamp(style.rotationRearBrightness, 0.0f, 1.0f);
@@ -155,7 +159,7 @@ void appendRotationRings(const GizmoFrame &frame, const GizmoStyle &style,const 
         const glm::vec3 v = frame.basis[(axis + 2) % 3];
         const glm::vec3 normal = frame.basis[axis];
 
-        const glm::vec2 planeView{ glm::dot(u, viewDirection), glm::dot(v, viewDirection)};
+        const glm::vec2 planeView{glm::dot(u, viewDirection), glm::dot(v, viewDirection)};
         const float planeViewLength = glm::length(planeView);
 
         for (const auto &vertex : mesh)
@@ -163,7 +167,8 @@ void appendRotationRings(const GizmoFrame &frame, const GizmoStyle &style,const 
             const glm::vec3 radial = u * vertex.radial.x + v * vertex.radial.y;
             const glm::vec3 surfaceNormal = radial * vertex.tube.x + normal * vertex.tube.y;
 
-            const glm::vec3 position = frame.pivot + radial * (radius + tubeRadius * vertex.tube.x) + normal * (tubeRadius * vertex.tube.y);
+            const glm::vec3 position = frame.pivot + radial * (radius + tubeRadius * vertex.tube.x) +
+                                       normal * (tubeRadius * vertex.tube.y);
 
             float rear = 0.0f;
             if (planeViewLength > 0.0001f)
@@ -177,25 +182,31 @@ void appendRotationRings(const GizmoFrame &frame, const GizmoStyle &style,const 
             vertices.push_back({position, glm::vec4(style.axisColors[axis] * brightness, 1.0f)});
         }
 
-        parts.push_back({
-            axisHandles[axis],
-            first,
-            vertices.size() - first});
+        parts.push_back({axisHandles[axis], first, vertices.size() - first});
     }
 }
 
-void appendQuad(std::vector<Rendering::OverlayVertex> &vertices, const glm::vec3 &origin, const glm::vec3 &u, const glm::vec3 &v, const glm::vec4 &color)
+void appendQuad(std::vector<Rendering::OverlayVertex> &vertices,
+                const glm::vec3 &origin,
+                const glm::vec3 &u,
+                const glm::vec3 &v,
+                const glm::vec4 &color)
 {
-    vertices.insert(vertices.end(), {
-        {origin, color},
-        {origin + u, color},
-        {origin + u + v, color},
-        {origin, color},
-        {origin + u + v, color},
-        {origin + v, color}});
+    vertices.insert(vertices.end(),
+                    {{origin, color},
+                     {origin + u, color},
+                     {origin + u + v, color},
+                     {origin, color},
+                     {origin + u + v, color},
+                     {origin + v, color}});
 }
 
-void appendBorder(std::vector<Rendering::OverlayVertex> &vertices, const glm::vec3 &origin, const glm::vec3 &u, const glm::vec3 &v, float inset, const glm::vec4 &color)
+void appendBorder(std::vector<Rendering::OverlayVertex> &vertices,
+                  const glm::vec3 &origin,
+                  const glm::vec3 &u,
+                  const glm::vec3 &v,
+                  float inset,
+                  const glm::vec4 &color)
 {
     appendQuad(vertices, origin, u, v * inset, color);
     appendQuad(vertices, origin + v * (1.0f - inset), u, v * inset, color);
@@ -205,8 +216,12 @@ void appendBorder(std::vector<Rendering::OverlayVertex> &vertices, const glm::ve
     appendQuad(vertices, origin + u * (1.0f - inset) + v * inset, u * inset, innerV, color);
 }
 
-void appendBox(std::vector<Rendering::OverlayVertex> &vertices, const glm::vec3 &centre, const glm::mat3 &basis, const glm::vec3 &halfExtent, const glm::vec3 &color, 
-    const glm::vec3 &light)
+void appendBox(std::vector<Rendering::OverlayVertex> &vertices,
+               const glm::vec3 &centre,
+               const glm::mat3 &basis,
+               const glm::vec3 &halfExtent,
+               const glm::vec3 &color,
+               const glm::vec3 &light)
 {
     for (int axis = 0; axis < 3; ++axis)
     {
@@ -222,12 +237,20 @@ void appendBox(std::vector<Rendering::OverlayVertex> &vertices, const glm::vec3 
 
             const float brightness = 0.65f + 0.35f * glm::max(glm::dot(normal, light), 0.0f);
 
-            appendQuad(vertices, centre + normal * halfExtent[axis] - u - v, u * 2.0f, v * 2.0f, glm::vec4(color * brightness, 1.0f));
+            appendQuad(vertices,
+                       centre + normal * halfExtent[axis] - u - v,
+                       u * 2.0f,
+                       v * 2.0f,
+                       glm::vec4(color * brightness, 1.0f));
         }
     }
 }
 
-void appendScaleHandles(const GizmoFrame &frame, const GizmoStyle &style, const Scene::Camera &camera, std::vector<Rendering::OverlayVertex> &vertices, std::vector<GizmoPart> &parts)
+void appendScaleHandles(const GizmoFrame &frame,
+                        const GizmoStyle &style,
+                        const Scene::Camera &camera,
+                        std::vector<Rendering::OverlayVertex> &vertices,
+                        std::vector<GizmoPart> &parts)
 {
     const float unitsPerPixel = frame.axisLengthWorld / style.axisLengthPixels;
     const float shaftHalf = unitsPerPixel * style.scaleShaftWidthPixels * 0.5f;
@@ -237,14 +260,15 @@ void appendScaleHandles(const GizmoFrame &frame, const GizmoStyle &style, const 
     const float start = centreHalf + shaftHalf;
     const float end = frame.axisLengthWorld - handleHalf;
 
-    if (!std::isfinite(shaftHalf) || !std::isfinite(handleHalf) || !std::isfinite(centreHalf) ||
-        shaftHalf <= 0.0f || handleHalf <= 0.0f || centreHalf <= 0.0f || end <= start)
+    if (!std::isfinite(shaftHalf) || !std::isfinite(handleHalf) || !std::isfinite(centreHalf) || shaftHalf <= 0.0f ||
+        handleHalf <= 0.0f || centreHalf <= 0.0f || end <= start)
     {
         return;
     }
 
     const glm::mat4 inverseView = glm::inverse(camera.getViewMatrix());
-    const glm::vec3 light = glm::normalize(glm::vec3(inverseView[0]) * 0.35f + glm::vec3(inverseView[1]) * 0.55f + glm::vec3(inverseView[2]));
+    const glm::vec3 light = glm::normalize(glm::vec3(inverseView[0]) * 0.35f + glm::vec3(inverseView[1]) * 0.55f +
+                                           glm::vec3(inverseView[2]));
 
     constexpr std::size_t verticesPerBox = 36;
     vertices.reserve(vertices.size() + 7 * verticesPerBox);
@@ -258,27 +282,36 @@ void appendScaleHandles(const GizmoFrame &frame, const GizmoStyle &style, const 
 
         const glm::vec3 shaftCentre = frame.pivot + direction * ((start + end) * 0.5f);
 
-        appendBox(vertices, shaftCentre, shaftBasis, glm::vec3{shaftHalf, shaftHalf, (end - start) * 0.5f}, style.axisColors[axis], light);
+        appendBox(vertices,
+                  shaftCentre,
+                  shaftBasis,
+                  glm::vec3{shaftHalf, shaftHalf, (end - start) * 0.5f},
+                  style.axisColors[axis],
+                  light);
 
-        appendBox(vertices, frame.pivot + direction * frame.axisLengthWorld, frame.basis, glm::vec3(handleHalf), style.axisColors[axis], light);
+        appendBox(vertices,
+                  frame.pivot + direction * frame.axisLengthWorld,
+                  frame.basis,
+                  glm::vec3(handleHalf),
+                  style.axisColors[axis],
+                  light);
 
-        parts.push_back({
-            axisHandles[axis],
-            first,
-            vertices.size() - first});
+        parts.push_back({axisHandles[axis], first, vertices.size() - first});
     }
 
     const std::size_t first = vertices.size();
-    appendBox(vertices, frame.pivot, frame.basis, glm::vec3(centreHalf), glm::vec3{0.90f, 0.92f, 0.95f},  light);
-    parts.push_back({
-        GizmoHandle::Centre,
-        first,
-        vertices.size() - first});
+    appendBox(vertices, frame.pivot, frame.basis, glm::vec3(centreHalf), glm::vec3{0.90f, 0.92f, 0.95f}, light);
+    parts.push_back({GizmoHandle::Centre, first, vertices.size() - first});
 }
 
 } // namespace
 
-void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> selection, GizmoMode mode, GizmoSpace space, float viewportHeight, const glm::mat3 *basisOverride)
+void GizmoSystem::update(Engine &engine,
+                         std::span<const Scene::EntityId> selection,
+                         GizmoMode mode,
+                         GizmoSpace space,
+                         float viewportHeight,
+                         const glm::mat3 *basisOverride)
 {
     vertices.clear();
     parts.clear();
@@ -294,7 +327,8 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
 
     auto *scene = engine.getActiveScene();
     auto *camera = engine.getCamera();
-    if (!scene || !camera) return;
+    if (!scene || !camera)
+        return;
 
     glm::dvec3 positionSum(0.0);
     std::size_t count{};
@@ -318,7 +352,8 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
         ++count;
     }
 
-    if (count == 0) return;
+    if (count == 0)
+        return;
 
     frame.pivot = glm::vec3(positionSum / static_cast<double>(count));
 
@@ -331,7 +366,8 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
         return;
     }
 
-    const glm::mat4 projection = glm::perspective(glm::radians(camera->getFov()), 1.0f, config.nearPlane, config.farPlane);
+    const glm::mat4 projection =
+        glm::perspective(glm::radians(camera->getFov()), 1.0f, config.nearPlane, config.farPlane);
 
     const float projectionY = std::abs(projection[1][1]);
     if (!std::isfinite(projectionY) || projectionY <= 0.0f)
@@ -343,7 +379,8 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
                     finiteVector(frame.basis[2]) && std::isfinite(frame.axisLengthWorld) &&
                     frame.axisLengthWorld > 0.0f;
 
-    if (!frame.visible) return;
+    if (!frame.visible)
+        return;
 
     parts.reserve(10);
 
@@ -359,8 +396,9 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
         return;
     }
 
-    if (mode != GizmoMode::Move) return;
-    
+    if (mode != GizmoMode::Move)
+        return;
+
     const auto &arrow = moveArrowMesh();
     vertices.reserve(arrow.size() * 3 + 120);
 
@@ -376,7 +414,8 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
         {
             const glm::vec3 offset = side * vertex.position.x + up * vertex.position.y + forward * vertex.position.z;
 
-            vertices.push_back({frame.pivot + offset * frame.axisLengthWorld, glm::vec4(style.axisColors[axis] * vertex.brightness, 1.0f)});
+            vertices.push_back({frame.pivot + offset * frame.axisLengthWorld,
+                                glm::vec4(style.axisColors[axis] * vertex.brightness, 1.0f)});
         }
 
         parts.push_back({axisHandles[axis], first, vertices.size() - first});
@@ -396,9 +435,11 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
     const float length = frame.axisLengthWorld;
     const float size = length * style.planeSize;
 
-    if (!std::isfinite(size) || size <= 0.0f) return;
+    if (!std::isfinite(size) || size <= 0.0f)
+        return;
 
-    const float borderInset = std::clamp(style.borderWidthPixels / (style.planeSize * style.axisLengthPixels), 0.0f, 0.49f);
+    const float borderInset =
+        std::clamp(style.borderWidthPixels / (style.planeSize * style.axisLengthPixels), 0.0f, 0.49f);
 
     for (int normal = 0; normal < 3; ++normal)
     {
@@ -408,17 +449,16 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
         const glm::vec3 origin = frame.pivot + (u + v) * length * style.planeOffset;
         const glm::vec3 centre = origin + (u + v) * size * 0.5f;
 
-        planes[normal] = {
-            origin,
-            u * size,
-            v * size,
-            style.axisColors[normal],
-            planeHandles[normal],
-            glm::dot(centre - camera->getPosition(), camera->getFront())};
+        planes[normal] = {origin,
+                          u * size,
+                          v * size,
+                          style.axisColors[normal],
+                          planeHandles[normal],
+                          glm::dot(centre - camera->getPosition(), camera->getFront())};
 
         const std::size_t first = vertices.size();
 
-        appendBorder(vertices,  origin,  u * size,  v * size,  borderInset,  glm::vec4(style.axisColors[normal], 1.0f));
+        appendBorder(vertices, origin, u * size, v * size, borderInset, glm::vec4(style.axisColors[normal], 1.0f));
 
         parts.push_back({planeHandles[normal], first, vertices.size() - first});
     }
@@ -437,18 +477,15 @@ void GizmoSystem::update(Engine &engine, std::span<const Scene::EntityId> select
 
         const std::size_t first = vertices.size();
         appendBorder(vertices, origin, u, v, inset, glm::vec4{0.90f, 0.92f, 0.95f, 1.0f});
-        appendQuad(vertices, origin + (u + v) * inset, u * (1.0f - 2.0f * inset), v * (1.0f - 2.0f * inset), glm::vec4{0.12f, 0.14f, 0.17f, 1.0f});
-        parts.push_back({
-            GizmoHandle::Centre,
-            first,
-            vertices.size() - first});
+        appendQuad(vertices,
+                   origin + (u + v) * inset,
+                   u * (1.0f - 2.0f * inset),
+                   v * (1.0f - 2.0f * inset),
+                   glm::vec4{0.12f, 0.14f, 0.17f, 1.0f});
+        parts.push_back({GizmoHandle::Centre, first, vertices.size() - first});
     }
 
-    std::sort(planes.begin(), planes.end(),
-              [](const Plane &a, const Plane &b)
-              {
-                  return a.depth > b.depth;
-              });
+    std::sort(planes.begin(), planes.end(), [](const Plane &a, const Plane &b) { return a.depth > b.depth; });
 
     for (const auto &plane : planes)
     {

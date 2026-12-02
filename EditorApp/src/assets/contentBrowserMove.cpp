@@ -1,13 +1,13 @@
 #include "contentBrowserPanel.hpp"
 
+#include <cassert>
 #include <filesystem>
 #include <limits>
-#include <cassert>
 
 #include "assetRegistry.hpp"
+#include "engine.hpp"
 #include "project.hpp"
 #include "session.hpp"
-#include "engine.hpp"
 
 using namespace octogui;
 
@@ -20,12 +20,12 @@ bool ContentBrowserPanel::beginMove(Context &ctx, const ContentBrowserEntry &ent
     {
         if (!folder.folder || folder.missing || folder.path == entry.parent())
             continue;
-        if (folders.size() ==
-            static_cast<std::size_t>(std::numeric_limits<i32>::max()))
+        if (folders.size() == static_cast<std::size_t>(std::numeric_limits<i32>::max()))
             return false;
         folders.push_back(folder.path);
     }
-    if (folders.empty()) return false;
+    if (folders.empty())
+        return false;
 
     ctx.setComboBoxItems(moveDestination, folders);
     ctx.setComboBoxSelectedIndex(moveDestination, 0);
@@ -38,14 +38,18 @@ bool ContentBrowserPanel::beginMove(Context &ctx, const ContentBrowserEntry &ent
     layout.maxSize = Vec2{InfiniteLayoutSize, 60.0f};
     ctx.setVisible(moveRow, true);
     ctx.setText(actionConfirm, "Move");
-    ctx.setTooltip(actionConfirm,"Asset IDs are preserved. Path-only references in other scenes may need repair.");
+    ctx.setTooltip(actionConfirm, "Asset IDs are preserved. Path-only references in other scenes may need repair.");
     ctx.setVisible(actionBar, true);
     ctx.setFocused(actionCancel);
     return true;
 }
 
-Scribe::Result ContentBrowserPanel::moveAssetToFolder(Context &ctx, const Project::Project &project, const Assets::AssetRegistry &registry, Scribe::Session &session,
-                                                     const Assets::AssetRecord &asset, std::string_view folder)
+Scribe::Result ContentBrowserPanel::moveAssetToFolder(Context &ctx,
+                                                      const Project::Project &project,
+                                                      const Assets::AssetRegistry &registry,
+                                                      Scribe::Session &session,
+                                                      const Assets::AssetRecord &asset,
+                                                      std::string_view folder)
 {
     const auto folderIndex = index.findFolder(folder);
     if (!folderIndex || index.entries()[*folderIndex].missing)
@@ -101,9 +105,12 @@ void ContentBrowserPanel::clearFolderDropHighlight(Context &ctx)
     highlightedDropFolder = {};
 }
 
-std::optional<AssetDropFeedback> ContentBrowserPanel::folderDrop(Context &ctx, Engine &engine, Scribe::Session &session, const Assets::AssetRecord &asset,
-                                                                bool released,
-                                                                DrawList &feedback)
+std::optional<AssetDropFeedback> ContentBrowserPanel::folderDrop(Context &ctx,
+                                                                 Engine &engine,
+                                                                 Scribe::Session &session,
+                                                                 const Assets::AssetRecord &asset,
+                                                                 bool released,
+                                                                 DrawList &feedback)
 {
     const auto *project = engine.getProject();
     if (!project || !bound || boundProject != project->getProjectFilePath())
@@ -174,6 +181,8 @@ std::optional<AssetDropFeedback> ContentBrowserPanel::folderDrop(Context &ctx, E
     if (!result.ok())
         return AssetDropFeedback{false, result.error, true};
 
-    return AssetDropFeedback{true, result.status == Scribe::Result::Status::Applied ? "Asset moved." : "Already in this folder."};
+    return AssetDropFeedback{true,
+                             result.status == Scribe::Result::Status::Applied ? "Asset moved."
+                                                                              : "Already in this folder."};
 }
 } // namespace Cthulhu::Editor

@@ -2,8 +2,8 @@
 #include <utility>
 
 #include "fileReader.hpp"
-#include "pathEncoding.hpp"
 #include "log_utils.hpp"
+#include "pathEncoding.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -16,7 +16,8 @@ std::string FileReader::readFile(const std::string &file)
 
     std::ifstream input;
 
-    if (native) input.open(*native, std::ios::binary | std::ios::ate);
+    if (native)
+        input.open(*native, std::ios::binary | std::ios::ate);
 
     if (!input.is_open())
     {
@@ -25,8 +26,7 @@ std::string FileReader::readFile(const std::string &file)
     }
 
     const std::streamoff size = input.tellg();
-    if (size < 0 ||
-        std::cmp_greater(size, std::string{}.max_size()) ||
+    if (size < 0 || std::cmp_greater(size, std::string{}.max_size()) ||
         std::cmp_greater(size, std::numeric_limits<std::streamsize>::max()))
     {
         Log::Print("INVALID FILE SIZE: " + file, "File", LogType::LOG_ERROR);

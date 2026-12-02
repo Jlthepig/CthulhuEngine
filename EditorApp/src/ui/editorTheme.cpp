@@ -125,9 +125,14 @@ EditorThemeSpec makeBathyscaphe() noexcept
     s.primaryHoverGradient = vgrad(t.accentHovered, Color::fromRGBA8(30, 152, 178));
     s.primaryActiveGradient = vgrad(s.accentDeep, Color::fromRGBA8(14, 104, 124));
 
-    s.panelBevel = BevelStyle{Color::fromRGBA8(124, 218, 238).withAlpha(0.12f), Color::transparent(), s.ornamentPrimary.withAlpha(0.18f)};
-    s.controlBevel = BevelStyle{Color::fromRGBA8(170, 230, 255).withAlpha(0.14f), Color::transparent(), Color::transparent()};
-    s.wellBevel = BevelStyle{Color::black().withAlpha(0.65f), Color::fromRGBA8(88, 165, 200).withAlpha(0.12f), Color::transparent()};
+    s.panelBevel = BevelStyle{Color::fromRGBA8(124, 218, 238).withAlpha(0.12f),
+                              Color::transparent(),
+                              s.ornamentPrimary.withAlpha(0.18f)};
+    s.controlBevel =
+        BevelStyle{Color::fromRGBA8(170, 230, 255).withAlpha(0.14f), Color::transparent(), Color::transparent()};
+    s.wellBevel = BevelStyle{Color::black().withAlpha(0.65f),
+                             Color::fromRGBA8(88, 165, 200).withAlpha(0.12f),
+                             Color::transparent()};
 
     s.panelShadow = ShadowStyle{Color::black().withAlpha(0.55f), Vec2{0.0f, 3.0f}, 10.0f, 0.0f};
     s.topBarShadow = ShadowStyle{Color::black().withAlpha(0.55f), Vec2{0.0f, 2.0f}, 8.0f, 0.0f};
@@ -297,8 +302,10 @@ EditorThemeSpec makeGrimoire() noexcept
     s.primaryHoverGradient = vgrad(t.accentHovered, Color::fromRGBA8(28, 164, 118));
     s.primaryActiveGradient = vgrad(s.accentDeep, Color::fromRGBA8(15, 110, 78));
 
-    s.panelBevel = BevelStyle{s.ornamentPrimary.withAlpha(0.24f), Color::transparent(), s.ornamentPrimary.withAlpha(0.16f)};
-    s.controlBevel = BevelStyle{Color::fromRGBA8(152, 240, 208).withAlpha(0.12f), Color::transparent(), Color::transparent()};
+    s.panelBevel =
+        BevelStyle{s.ornamentPrimary.withAlpha(0.24f), Color::transparent(), s.ornamentPrimary.withAlpha(0.16f)};
+    s.controlBevel =
+        BevelStyle{Color::fromRGBA8(152, 240, 208).withAlpha(0.12f), Color::transparent(), Color::transparent()};
     s.wellBevel = BevelStyle{Color::black().withAlpha(0.72f), s.ornamentPrimary.withAlpha(0.16f), Color::transparent()};
 
     s.panelShadow = ShadowStyle{Color::black().withAlpha(0.65f), Vec2{0.0f, 4.0f}, 12.0f, 0.0f};
@@ -386,7 +393,9 @@ EditorThemeSpec makeAtelier() noexcept
 
     s.panelBevel = BevelStyle{Color::white().withAlpha(0.85f), Color::transparent(), Color::white().withAlpha(0.55f)};
     s.controlBevel = BevelStyle{Color::white(), Color::transparent(), Color::transparent()};
-    s.wellBevel = BevelStyle{Color::fromRGBA8(55, 45, 30).withAlpha(0.22f), Color::white().withAlpha(0.75f), Color::transparent()};
+    s.wellBevel = BevelStyle{Color::fromRGBA8(55, 45, 30).withAlpha(0.22f),
+                             Color::white().withAlpha(0.75f),
+                             Color::transparent()};
 
     s.panelShadow = ShadowStyle{Color::fromRGBA8(60, 48, 32).withAlpha(0.14f), Vec2{0.0f, 1.0f}, 3.0f, 0.0f};
     s.topBarShadow = ShadowStyle{Color::fromRGBA8(60, 48, 32).withAlpha(0.16f), Vec2{0.0f, 2.0f}, 6.0f, 0.0f};
@@ -532,24 +541,24 @@ octogui::Theme cthulhuTheme() noexcept
 
 const EditorThemeSpec &editorThemeSpec(EditorThemeId id) noexcept
 {
-    static const std::array<EditorThemeSpec, EditorThemeCount> specs{
-        makeClassic(), makeBathyscaphe(), makeIronworks(),
-        makeGrimoire(), makeAtelier(), makeMonolith()
-    };
+    static const std::array<EditorThemeSpec, EditorThemeCount> specs{makeClassic(),
+                                                                     makeBathyscaphe(),
+                                                                     makeIronworks(),
+                                                                     makeGrimoire(),
+                                                                     makeAtelier(),
+                                                                     makeMonolith()};
     const auto index = static_cast<std::size_t>(id);
     return specs[index < EditorThemeCount ? index : 0];
 }
 
 const std::array<EditorThemeId, EditorThemeCount> &allEditorThemes() noexcept
 {
-    static constexpr std::array<EditorThemeId, EditorThemeCount> ids{
-        EditorThemeId::Classic,
-        EditorThemeId::Bathyscaphe,
-        EditorThemeId::Ironworks,
-        EditorThemeId::Grimoire,
-        EditorThemeId::Atelier,
-        EditorThemeId::Monolith
-    };
+    static constexpr std::array<EditorThemeId, EditorThemeCount> ids{EditorThemeId::Classic,
+                                                                     EditorThemeId::Bathyscaphe,
+                                                                     EditorThemeId::Ironworks,
+                                                                     EditorThemeId::Grimoire,
+                                                                     EditorThemeId::Atelier,
+                                                                     EditorThemeId::Monolith};
     return ids;
 }
 } // namespace Cthulhu::Editor

@@ -1,15 +1,15 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <limits>
-#include <algorithm>
 
-#include <Jolt/Jolt.h>
 #include <Jolt/Core/Core.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/IssueReporting.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/Memory.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Jolt.h>
 #include <Jolt/Math/Real.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -22,9 +22,9 @@
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Constraints/ContactConstraintManager.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
-#include <Jolt/Physics/Constraints/ContactConstraintManager.h>
 
 #include <gtc/quaternion.hpp>
 
@@ -112,28 +112,18 @@ bool PhysicsWorld::init(const PhysicsConfig &config)
 
     const bool validConfig =
         config.tempAllocatorSizeMB > 0 &&
-        static_cast<std::size_t>(config.tempAllocatorSizeMB) <=
-            std::numeric_limits<std::size_t>::max() / bytesPerMB &&
-        config.threadCount >= -1 &&
-        config.maxBodies > 0 &&
-        static_cast<std::uint32_t>(config.maxBodies) <=
-            JPH::BodyID::cMaxBodyIndex + 1u &&
-        config.maxBodyPairs > 0 &&
-        static_cast<std::uint32_t>(config.maxBodyPairs) <=
-            JPH::ContactConstraintManager::cMaxBodyPairsLimit &&
+        static_cast<std::size_t>(config.tempAllocatorSizeMB) <= std::numeric_limits<std::size_t>::max() / bytesPerMB &&
+        config.threadCount >= -1 && config.maxBodies > 0 &&
+        static_cast<std::uint32_t>(config.maxBodies) <= JPH::BodyID::cMaxBodyIndex + 1u && config.maxBodyPairs > 0 &&
+        static_cast<std::uint32_t>(config.maxBodyPairs) <= JPH::ContactConstraintManager::cMaxBodyPairsLimit &&
         config.maxContactConstraints > 0 &&
         static_cast<std::uint32_t>(config.maxContactConstraints) <=
             JPH::ContactConstraintManager::cMaxContactConstraintsLimit &&
-        config.collisionSteps > 0 &&
-        config.maxStepsPerUpdate > 0 &&
-        std::isfinite(config.fixedDeltaTime) &&
-        config.fixedDeltaTime > 0.0f &&
-        std::isfinite(1.0f / config.fixedDeltaTime) &&
-        std::isfinite(config.maxDeltaTime) &&
-        config.maxDeltaTime >= config.fixedDeltaTime &&
-        std::isfinite(config.groundWidth) && config.groundWidth > 0.0f &&
-        std::isfinite(config.groundHeight) && config.groundHeight > 0.0f &&
-        std::isfinite(config.groundDepth) && config.groundDepth > 0.0f &&
+        config.collisionSteps > 0 && config.maxStepsPerUpdate > 0 && std::isfinite(config.fixedDeltaTime) &&
+        config.fixedDeltaTime > 0.0f && std::isfinite(1.0f / config.fixedDeltaTime) &&
+        std::isfinite(config.maxDeltaTime) && config.maxDeltaTime >= config.fixedDeltaTime &&
+        std::isfinite(config.groundWidth) && config.groundWidth > 0.0f && std::isfinite(config.groundHeight) &&
+        config.groundHeight > 0.0f && std::isfinite(config.groundDepth) && config.groundDepth > 0.0f &&
         std::isfinite(config.groundFriction) && config.groundFriction >= 0.0f;
 
     if (!validConfig)
@@ -187,13 +177,15 @@ void PhysicsWorld::step(float deltaTime)
         return;
 
     const double fixedDt = config.fixedDeltaTime;
-    physicsAccumulator = std::min(physicsAccumulator + static_cast<double>(deltaTime), static_cast<double>(config.maxDeltaTime));
+    physicsAccumulator =
+        std::min(physicsAccumulator + static_cast<double>(deltaTime), static_cast<double>(config.maxDeltaTime));
 
     int steps{};
 
     while (physicsAccumulator >= fixedDt && steps < config.maxStepsPerUpdate)
     {
-        if (onFixedUpdate) onFixedUpdate(onFixedUpdateContext, config.fixedDeltaTime);
+        if (onFixedUpdate)
+            onFixedUpdate(onFixedUpdateContext, config.fixedDeltaTime);
 
         physicsSystem->Update(config.fixedDeltaTime, config.collisionSteps, tempAllocator, jobSystem);
 
@@ -214,8 +206,9 @@ std::optional<uint32_t> PhysicsWorld::addStaticBox(glm::vec3 position, glm::quat
         return std::nullopt;
     }
 
-    if (!std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f || !std::isfinite(halfExtent.y) 
-        || halfExtent.y <= 0.0f || !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f) return std::nullopt;
+    if (!std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f || !std::isfinite(halfExtent.y) || halfExtent.y <= 0.0f ||
+        !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f)
+        return std::nullopt;
 
     JPH::BodyInterface &bodyInterface = physicsSystem->GetBodyInterface();
     JPH::BoxShapeSettings shapeSettings(JPH::Vec3(halfExtent.x, halfExtent.y, halfExtent.z));
@@ -250,9 +243,11 @@ std::optional<uint32_t> PhysicsWorld::addDynamicBox(glm::vec3 position,
         return std::nullopt;
     }
 
-    if (!std::isfinite(mass) || mass <= 0.0f) return std::nullopt;
-    if (!std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f || !std::isfinite(halfExtent.y) 
-        || halfExtent.y <= 0.0f || !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f) return std::nullopt;
+    if (!std::isfinite(mass) || mass <= 0.0f)
+        return std::nullopt;
+    if (!std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f || !std::isfinite(halfExtent.y) || halfExtent.y <= 0.0f ||
+        !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f)
+        return std::nullopt;
 
     JPH::BodyInterface &bodyInterface = physicsSystem->GetBodyInterface();
     JPH::BoxShapeSettings shapeSettings(JPH::Vec3(halfExtent.x, halfExtent.y, halfExtent.z));
@@ -317,9 +312,10 @@ RaycastHitInfo PhysicsWorld::raycast(const glm::vec3 &origin, const glm::vec3 &d
 
 float PhysicsWorld::getInterpolationAlpha()
 {
-    if (!physicsSystem) return 0.0f;
+    if (!physicsSystem)
+        return 0.0f;
 
-    return std::clamp(static_cast<float>(physicsAccumulator / config.fixedDeltaTime),0.0f, std::nextafter(1.0f, 0.0f));
+    return std::clamp(static_cast<float>(physicsAccumulator / config.fixedDeltaTime), 0.0f, std::nextafter(1.0f, 0.0f));
 }
 
 BodyTransform PhysicsWorld::getBodyTransform(uint32_t bodyIdValue)
@@ -357,9 +353,8 @@ void PhysicsWorld::setStaticBodyTransform(uint32_t bodyIdValue, const BodyTransf
     const auto &p = transform.position;
     const auto &q = transform.rotation;
 
-    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
-        !std::isfinite(q.w) || !std::isfinite(q.x) ||
-        !std::isfinite(q.y) || !std::isfinite(q.z))
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || !std::isfinite(q.w) ||
+        !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z))
     {
         return;
     }
@@ -392,12 +387,14 @@ void PhysicsWorld::removeBody(uint32_t bodyIdValue)
     const JPH::BodyID bodyId(bodyIdValue);
 
     const JPH::Body *body = physicsSystem->GetBodyLockInterface().TryGetBody(bodyId);
-    if (!body) return;
-    
+    if (!body)
+        return;
+
     const bool added = body->IsInBroadPhase();
     auto &bodyInterface = physicsSystem->GetBodyInterface();
 
-    if (added) bodyInterface.RemoveBody(bodyId);
+    if (added)
+        bodyInterface.RemoveBody(bodyId);
 
     bodyInterface.DestroyBody(bodyId);
 }

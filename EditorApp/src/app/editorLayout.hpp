@@ -17,4 +17,4 @@ struct EditorLayout
 
 EditorLayout loadEditorLayout();
 void saveEditorLayout(const EditorLayout &layout);
-}
+} // namespace Cthulhu::Editor

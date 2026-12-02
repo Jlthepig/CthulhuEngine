@@ -8,12 +8,12 @@
 #include <Windows.h>
 #endif
 
+#include "assetRegistry.hpp"
+#include "log_utils.hpp"
+#include "pathEncoding.hpp"
 #include "project.hpp"
 #include "projectParser.hpp"
 #include "projectWriter.hpp"
-#include "pathEncoding.hpp"
-#include "assetRegistry.hpp"
-#include "log_utils.hpp"
 
 using namespace KalaHeaders::KalaLog;
 
@@ -73,14 +73,17 @@ std::optional<std::filesystem::path> Project::resolveResourcePath(std::string_vi
 
     if (!resourcePath.starts_with(prefix))
     {
-        Log::Print("RESOURCE PATH MUST START WITH 'res://': " + std::string(resourcePath), "Project", LogType::LOG_ERROR);
+        Log::Print("RESOURCE PATH MUST START WITH 'res://': " + std::string(resourcePath),
+                   "Project",
+                   LogType::LOG_ERROR);
         return std::nullopt;
     }
 
     std::string_view relativePart = resourcePath.substr(prefix.size());
 
     const auto decoded = Utils::pathFromUtf8(relativePart);
-    if (!decoded) return std::nullopt;
+    if (!decoded)
+        return std::nullopt;
 
     const std::filesystem::path &relativePath = *decoded;
 
@@ -113,7 +116,9 @@ std::optional<std::filesystem::path> Project::resolveResourcePath(std::string_vi
 
     if (!hasDirectResourcePath(canonicalRoot, relativePath))
     {
-        Log::Print("RESOURCE PATH CONTAINS A LINK OR CANNOT BE CHECKED: " + std::string(resourcePath),"Project", LogType::LOG_ERROR);
+        Log::Print("RESOURCE PATH CONTAINS A LINK OR CANNOT BE CHECKED: " + std::string(resourcePath),
+                   "Project",
+                   LogType::LOG_ERROR);
         return std::nullopt;
     }
 

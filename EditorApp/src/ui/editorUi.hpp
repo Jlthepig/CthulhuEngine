@@ -23,7 +23,9 @@ struct PixelRect
 class EditorUi
 {
   public:
-    bool init(GLFWwindow *window, const std::filesystem::path &resourceRoot, EditorThemeId initialTheme = EditorThemeId::Classic);
+    bool init(GLFWwindow *window,
+              const std::filesystem::path &resourceRoot,
+              EditorThemeId initialTheme = EditorThemeId::Classic);
     void applyTheme(EditorThemeId id);
     void shutdown();
 
@@ -35,9 +37,20 @@ class EditorUi
         return ctx;
     }
 
-    [[nodiscard]] EditorThemeId activeThemeId() const noexcept { return currentTheme; }
-    [[nodiscard]] const EditorThemeSpec &themeSpec() const noexcept { return editorThemeSpec(currentTheme); }
-    [[nodiscard]] const EditorThemeTextures &themeTextures() const noexcept { return textures; }
+    [[nodiscard]] EditorThemeId activeThemeId() const noexcept
+    {
+        return currentTheme;
+    }
+
+    [[nodiscard]] const EditorThemeSpec &themeSpec() const noexcept
+    {
+        return editorThemeSpec(currentTheme);
+    }
+
+    [[nodiscard]] const EditorThemeTextures &themeTextures() const noexcept
+    {
+        return textures;
+    }
 
     [[nodiscard]] bool wantsMouse() const noexcept
     {
@@ -58,7 +71,7 @@ class EditorUi
     octogui::Context ctx;
     octogui::OpenGLBackend renderer;
     octogui::NodeHandle sceneNode{};
-    
+
     void destroyThemeTextures() noexcept;
     std::filesystem::path resourcesRoot;
     EditorThemeId currentTheme = EditorThemeId::Classic;

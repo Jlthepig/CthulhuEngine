@@ -111,6 +111,7 @@ enum class ChangeType : uint8_t
             return false;
     }
 }
+
 struct ChangeEvent
 {
     ChangeType type = ChangeType::SceneReplaced;

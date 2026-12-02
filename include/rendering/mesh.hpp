@@ -21,7 +21,7 @@ class Mesh
 
     Mesh(Mesh &&other) noexcept;
     Mesh &operator=(Mesh &&other) noexcept;
-    
+
     struct vertexAttribute
     {
         unsigned int location;

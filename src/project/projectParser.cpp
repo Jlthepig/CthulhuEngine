@@ -6,10 +6,9 @@
 #include <string>
 #include <string_view>
 
+#include "log_utils.hpp"
 #include "pathEncoding.hpp"
 #include "projectParser.hpp"
-#include "log_utils.hpp"
-
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -169,7 +168,11 @@ static bool parseFloat(std::string_view value, float &output)
     return true;
 }
 
-static std::string_view parseInputRecord(ProjectInputMap &input, std::bitset<inputControlCount> &seenSlots, bool &seenVersion, std::string_view key, std::string_view value)
+static std::string_view parseInputRecord(ProjectInputMap &input,
+                                         std::bitset<inputControlCount> &seenSlots,
+                                         bool &seenVersion,
+                                         std::string_view key,
+                                         std::string_view value)
 {
     if (key == "version")
     {
@@ -211,12 +214,12 @@ static std::string_view parseInputRecord(ProjectInputMap &input, std::bitset<inp
 
         const auto device = value.substr(0, colon);
         uint32_t code{};
-        if ((device != "key" && device != "mouse") ||
-            !parseUInt32(value.substr(colon + 1), code) || !std::in_range<int>(code))
+        if ((device != "key" && device != "mouse") || !parseUInt32(value.substr(colon + 1), code) ||
+            !std::in_range<int>(code))
             return "Invalid input binding.";
 
-        action->bindings.push_back({device == "key" ? InputDevice::Key : InputDevice::MouseButton,
-                                    static_cast<int>(code)});
+        action->bindings.push_back(
+            {device == "key" ? InputDevice::Key : InputDevice::MouseButton, static_cast<int>(code)});
         return {};
     }
 
@@ -321,8 +324,9 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
 {
     const auto native = Utils::pathFromUtf8(path);
     std::ifstream file;
-    
-    if (native) file.open(*native, std::ios::binary);
+
+    if (native)
+        file.open(*native, std::ios::binary);
 
     if (!file.is_open())
     {
@@ -388,7 +392,9 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
             if (!error.empty())
             {
                 Log::Print("INVALID '" + std::string(key) + "' ON LINE " + std::to_string(lineNumber) + ": " +
-                               std::string(error), "ProjectParser", LogType::LOG_ERROR);
+                               std::string(error),
+                           "ProjectParser",
+                           LogType::LOG_ERROR);
                 return std::nullopt;
             }
             continue;
@@ -399,7 +405,9 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
             case ProjectKey::Name: {
                 if (foundName)
                 {
-                    Log::Print("DUPLICATE PROJECT SETTING 'name' ON LINE " + std::to_string(lineNumber), "ProjectParser", LogType::LOG_ERROR);
+                    Log::Print("DUPLICATE PROJECT SETTING 'name' ON LINE " + std::to_string(lineNumber),
+                               "ProjectParser",
+                               LogType::LOG_ERROR);
                     return std::nullopt;
                 }
 
@@ -407,7 +415,9 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
 
                 if (!parseString(value, name))
                 {
-                    Log::Print("INVALID STRING FOR 'name' ON LINE " + std::to_string(lineNumber), "ProjectParser", LogType::LOG_ERROR);
+                    Log::Print("INVALID STRING FOR 'name' ON LINE " + std::to_string(lineNumber),
+                               "ProjectParser",
+                               LogType::LOG_ERROR);
                     return std::nullopt;
                 }
 
@@ -464,7 +474,9 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
                 {
                     if (!mainScene.starts_with("res://"))
                     {
-                        Log::Print("'mainScene' MUST USE A 'res://' RESOURCE PATH", "ProjectParser", LogType::LOG_ERROR);
+                        Log::Print("'mainScene' MUST USE A 'res://' RESOURCE PATH",
+                                   "ProjectParser",
+                                   LogType::LOG_ERROR);
                         return std::nullopt;
                     }
 
@@ -477,7 +489,8 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
 
             case ProjectKey::Unknown:
             default: {
-                Log::Print("UNKNOWN PROJECT SETTING '" + std::string(key) + "' ON LINE " + std::to_string(lineNumber), "ProjectParser",
+                Log::Print("UNKNOWN PROJECT SETTING '" + std::string(key) + "' ON LINE " + std::to_string(lineNumber),
+                           "ProjectParser",
                            LogType::LOG_ERROR);
                 return std::nullopt;
             }
@@ -521,7 +534,9 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
         {
             if (!seenSlots.test(i))
             {
-                Log::Print("MISSING INPUT CONTROL '" + std::string(inputControlKeys[i]) + "'.", "ProjectParser", LogType::LOG_ERROR);
+                Log::Print("MISSING INPUT CONTROL '" + std::string(inputControlKeys[i]) + "'.",
+                           "ProjectParser",
+                           LogType::LOG_ERROR);
                 return std::nullopt;
             }
         }

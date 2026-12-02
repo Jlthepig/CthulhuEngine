@@ -5,16 +5,16 @@
 
 #include <GLFW/glfw3.h>
 
+#include "editorMetrics.hpp"
+#include "editorShortcuts.hpp"
 #include "engine.hpp"
 #include "hierarchyPanel.hpp"
 #include "input.hpp"
-#include "pickingMath.hpp"
-#include "viewportPanel.hpp"
-#include "editorMetrics.hpp"
-#include "editorShortcuts.hpp"
-#include "window.hpp"
-#include "session.hpp"
 #include "log_utils.hpp"
+#include "pickingMath.hpp"
+#include "session.hpp"
+#include "viewportPanel.hpp"
+#include "window.hpp"
 
 using namespace octogui;
 
@@ -348,28 +348,29 @@ void ViewportPanel::update(Context &ctx, bool editing)
     {
         switch (Shortcuts::read(ctx))
         {
-        case Shortcuts::Action::SelectTool:
-            setMode(ctx, GizmoMode::Select);
-            break;
+            case Shortcuts::Action::SelectTool:
+                setMode(ctx, GizmoMode::Select);
+                break;
 
-        case Shortcuts::Action::MoveTool:
-            setMode(ctx, GizmoMode::Move);
-            break;
+            case Shortcuts::Action::MoveTool:
+                setMode(ctx, GizmoMode::Move);
+                break;
 
-        case Shortcuts::Action::RotateTool:
-            setMode(ctx, GizmoMode::Rotate);
-            break;
+            case Shortcuts::Action::RotateTool:
+                setMode(ctx, GizmoMode::Rotate);
+                break;
 
-        case Shortcuts::Action::ScaleTool:
-            setMode(ctx, GizmoMode::Scale);
-            break;
+            case Shortcuts::Action::ScaleTool:
+                setMode(ctx, GizmoMode::Scale);
+                break;
 
-        default:
-            break;
+            default:
+                break;
         }
     }
 
-    snapActive = Cthulhu::Core::Input::isKeyDown(GLFW_KEY_LEFT_CONTROL) || Cthulhu::Core::Input::isKeyDown(GLFW_KEY_RIGHT_CONTROL);
+    snapActive = Cthulhu::Core::Input::isKeyDown(GLFW_KEY_LEFT_CONTROL) ||
+                 Cthulhu::Core::Input::isKeyDown(GLFW_KEY_RIGHT_CONTROL);
 
     if (ctx.isClicked(selectButton))
         setMode(ctx, GizmoMode::Select);
@@ -396,9 +397,9 @@ void ViewportPanel::updateMarquee(Context &ctx, NodeHandle sceneNode, bool enabl
     completedClick.reset();
     const auto &mouse = ctx.input().mouse;
 
-    if (!enabled || ctx.contextMenuOwnsInput() ||  mouse.isDown(MouseButton::Right) ||
-    ((marqueePending || gizmoCaptured) && marqueeGeneration != sceneGeneration) ||
-    Cthulhu::Core::Input::isKeyPressed(GLFW_KEY_ESCAPE))
+    if (!enabled || ctx.contextMenuOwnsInput() || mouse.isDown(MouseButton::Right) ||
+        ((marqueePending || gizmoCaptured) && marqueeGeneration != sceneGeneration) ||
+        Cthulhu::Core::Input::isKeyPressed(GLFW_KEY_ESCAPE))
     {
         gizmoCaptured = false;
         marqueePending = false;
@@ -509,7 +510,11 @@ bool ViewportPanel::finishGizmoDrag(Scribe::Session &session, bool commit)
     return true;
 }
 
-void ViewportPanel::updateGizmo(Context &ctx, Engine &engine, Scribe::Session &session, const HierarchyPanel &hierarchy, NodeHandle sceneNode)
+void ViewportPanel::updateGizmo(Context &ctx,
+                                Engine &engine,
+                                Scribe::Session &session,
+                                const HierarchyPanel &hierarchy,
+                                NodeHandle sceneNode)
 {
     const auto &mouse = ctx.input().mouse;
 
@@ -520,11 +525,10 @@ void ViewportPanel::updateGizmo(Context &ctx, Engine &engine, Scribe::Session &s
         const bool resized = viewport.x != startViewport.x || viewport.y != startViewport.y ||
                              viewport.w != startViewport.w || viewport.h != startViewport.h;
 
-        const bool cancel = ctx.contextMenuOwnsInput() || resized || !session.transformEditActive() || engine.isPlaying() ||
-                            !engine.getWindow() ||
+        const bool cancel = ctx.contextMenuOwnsInput() || resized || !session.transformEditActive() ||
+                            engine.isPlaying() || !engine.getWindow() ||
                             glfwGetWindowAttrib(engine.getWindow()->getWindow(), GLFW_FOCUSED) != GLFW_TRUE ||
-                            engine.getSceneGeneration() != drag.generation ||
-                            hierarchy.selection() != drag.selection ||
+                            engine.getSceneGeneration() != drag.generation || hierarchy.selection() != drag.selection ||
                             currentMode != drag.mode || currentSpace != drag.space ||
                             Core::Input::isKeyPressed(GLFW_KEY_ESCAPE) || mouse.isDown(MouseButton::Right) ||
                             (!mouse.isDown(MouseButton::Left) && !mouse.released(MouseButton::Left));
@@ -539,13 +543,11 @@ void ViewportPanel::updateGizmo(Context &ctx, Engine &engine, Scribe::Session &s
             {
                 (void)finishGizmoDrag(session, false);
             }
-            if (drag.handle != GizmoHandle::None && drag.mode == GizmoMode::Rotate &&
-                !updateRotateDrag(ctx, session))
+            if (drag.handle != GizmoHandle::None && drag.mode == GizmoMode::Rotate && !updateRotateDrag(ctx, session))
             {
                 (void)finishGizmoDrag(session, false);
             }
-            if (drag.handle != GizmoHandle::None && drag.mode == GizmoMode::Scale &&
-                !updateScaleDrag(ctx, session))
+            if (drag.handle != GizmoHandle::None && drag.mode == GizmoMode::Scale && !updateScaleDrag(ctx, session))
             {
                 (void)finishGizmoDrag(session, false);
             }
@@ -565,21 +567,16 @@ void ViewportPanel::updateGizmo(Context &ctx, Engine &engine, Scribe::Session &s
         basisOverride = &drag.frame.basis;
     }
 
-    gizmoSystem.update(engine,
-                       hierarchy.selection(),
-                       currentMode,
-                       currentSpace,
-                       ctx.tree().rect(sceneNode).h,
-                       basisOverride);
+    gizmoSystem
+        .update(engine, hierarchy.selection(), currentMode, currentSpace, ctx.tree().rect(sceneNode).h, basisOverride);
 
     if (drag.handle == GizmoHandle::None)
     {
         const Rect rect = ctx.tree().rect(sceneNode);
         const NodeHandle hovered = ctx.hovered();
 
-        if (ctx.contextMenuOwnsInput() || gizmoCaptured || Core::Input::isKeyPressed(GLFW_KEY_ESCAPE) || !gizmoSystem.frame.visible ||
-            mouse.isDown(MouseButton::Right) ||
-            !rect.contains(mouse.position) ||
+        if (ctx.contextMenuOwnsInput() || gizmoCaptured || Core::Input::isKeyPressed(GLFW_KEY_ESCAPE) ||
+            !gizmoSystem.frame.visible || mouse.isDown(MouseButton::Right) || !rect.contains(mouse.position) ||
             ctx.tree().rect(header).contains(mouse.position) ||
             (ctx.isValid(hovered) && hovered != sceneNode && hovered != overlayNode))
         {
@@ -618,9 +615,9 @@ void ViewportPanel::updateGizmo(Context &ctx, Engine &engine, Scribe::Session &s
 
         const auto &config = engine.getRenderer().getConfig();
         const glm::mat4 projection = glm::perspective(glm::radians(camera->getFov()),
-                                                    static_cast<float>(width) / static_cast<float>(height),
-                                                    config.nearPlane,
-                                                    config.farPlane);
+                                                      static_cast<float>(width) / static_cast<float>(height),
+                                                      config.nearPlane,
+                                                      config.farPlane);
 
         const glm::mat4 viewProjection = projection * camera->getViewMatrix();
         const glm::mat4 inverseViewProjection = glm::inverse(viewProjection);
@@ -646,11 +643,14 @@ void ViewportPanel::updateGizmo(Context &ctx, Engine &engine, Scribe::Session &s
             return;
         }
 
-        gizmoSystem.hovered = gizmoSystem.pick(PickingRay{glm::vec3(nearPoint), segment / distance},distance, viewProjection,
-                                    glm::vec2{rect.w, rect.h}, glm::vec2{mouse.position.x - rect.x, mouse.position.y - rect.y}, previous);
+        gizmoSystem.hovered = gizmoSystem.pick(PickingRay{glm::vec3(nearPoint), segment / distance},
+                                               distance,
+                                               viewProjection,
+                                               glm::vec2{rect.w, rect.h},
+                                               glm::vec2{mouse.position.x - rect.x, mouse.position.y - rect.y},
+                                               previous);
 
-        if (mouse.pressed(MouseButton::Left) && !gizmoCaptured &&
-            gizmoSystem.hovered != GizmoHandle::None)
+        if (mouse.pressed(MouseButton::Left) && !gizmoCaptured && gizmoSystem.hovered != GizmoHandle::None)
         {
             gizmoCaptured = true;
             marqueeGeneration = engine.getSceneGeneration();

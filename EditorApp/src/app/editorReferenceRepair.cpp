@@ -29,12 +29,17 @@ std::vector<Scribe::MissingAsset> repairGroupsFor(Engine &engine, Scribe::Sessio
 
     return {{std::string(source), std::move(references)}};
 }
-}
+} // namespace
 
-bool EditorShell::beginReferenceRepair(Context &ctx, Engine &engine, Scribe::Session &session, bool manual, std::string_view source)
+bool EditorShell::beginReferenceRepair(Context &ctx,
+                                       Engine &engine,
+                                       Scribe::Session &session,
+                                       bool manual,
+                                       std::string_view source)
 {
     const auto *project = engine.getProject();
-    if (!project || !engine.hasActiveScene() || engine.isPlaying() || session.transformEditActive() || assetDrag.asset.isValid() || assetDrag.ownsInput)
+    if (!project || !engine.hasActiveScene() || engine.isPlaying() || session.transformEditActive() ||
+        assetDrag.asset.isValid() || assetDrag.ownsInput)
         return false;
 
     repairSource = source;
@@ -70,13 +75,18 @@ void EditorShell::showReferenceRepair(Context &ctx, Engine &engine)
     assert(scene);
 
     const std::string sceneName = scene->getName().empty() ? "Untitled" : scene->getName();
-    const std::string scope = "Scene: " + sceneName + (scene->getResourcePath() ? "  (" + *scene->getResourcePath() + ")" : "  (unsaved)");
+    const std::string scope = "Scene: " + sceneName +
+                              (scene->getResourcePath() ? "  (" + *scene->getResourcePath() + ")" : "  (unsaved)");
 
     const bool empty = repairGroups.empty();
-    exitDialog.show(ctx, repairSource.empty() ? "Missing Assets" : "Resolve References", scope, empty ? "" : "Replace", empty ? "" : "Clear References",
+    exitDialog.show(ctx,
+                    repairSource.empty() ? "Missing Assets" : "Resolve References",
+                    scope,
+                    empty ? "" : "Replace",
+                    empty ? "" : "Clear References",
                     empty ? "Close" : "Leave Unresolved");
 
-    exitDialog.setNotice( ctx, "Current scene only. Import outside files before replacing.");
+    exitDialog.setNotice(ctx, "Current scene only. Import outside files before replacing.");
 
     repairGroup = -1;
     repairTargets.clear();
@@ -93,7 +103,8 @@ void EditorShell::showReferenceRepair(Context &ctx, Engine &engine)
 
     for (const auto &group : repairGroups)
     {
-        paths.push_back(group.path + "  (" + std::to_string(group.references.size()) + (group.references.size() == 1 ? " reference)" : " references)"));
+        paths.push_back(group.path + "  (" + std::to_string(group.references.size()) +
+                        (group.references.size() == 1 ? " reference)" : " references)"));
     }
 
     exitDialog.setChoices(ctx, 0, "Asset", paths);
@@ -103,8 +114,7 @@ void EditorShell::showReferenceRepair(Context &ctx, Engine &engine)
 void EditorShell::showRepairGroup(Context &ctx, Engine &engine)
 {
     repairGroup = exitDialog.selectedChoice(ctx, 0);
-    if (repairGroup < 0 ||
-        static_cast<std::size_t>(repairGroup) >= repairGroups.size())
+    if (repairGroup < 0 || static_cast<std::size_t>(repairGroup) >= repairGroups.size())
         return;
 
     const auto &group = repairGroups[repairGroup];
@@ -117,7 +127,8 @@ void EditorShell::showRepairGroup(Context &ctx, Engine &engine)
         const auto entity = scene->findEntity(reference.entity);
         const auto *name = entity ? entity->try_get<Scene::NameComponent>() : nullptr;
 
-        const std::string label = name && !name->name.empty() ? name->name : "Entity " + Scene::entityIdToString(reference.entity);
+        const std::string label = name && !name->name.empty() ? name->name
+                                                              : "Entity " + Scene::entityIdToString(reference.entity);
 
         lines.push_back(label + "  (" + reference.component + "." + reference.field + ")");
     }
@@ -134,16 +145,12 @@ void EditorShell::showRepairGroup(Context &ctx, Engine &engine)
         if (asset.missing || asset.path == group.path)
             continue;
 
-        const bool compatible = std::all_of(
-            group.references.begin(), group.references.end(),
-            [&](const Scene::AssetReference &reference) {
+        const bool compatible =
+            std::all_of(group.references.begin(), group.references.end(), [&](const Scene::AssetReference &reference) {
                 const auto *component = components.find(reference.component);
-                const auto *field = component
-                    ? Scene::findField(*component, reference.field)
-                    : nullptr;
+                const auto *field = component ? Scene::findField(*component, reference.field) : nullptr;
 
-                return field && field->type == Scene::FieldType::AssetRef &&
-                    field->assetType == asset.type;
+                return field && field->type == Scene::FieldType::AssetRef && field->assetType == asset.type;
             });
 
         if (!compatible)
@@ -180,8 +187,8 @@ void EditorShell::finishReferenceRepair(Context &ctx, Engine &engine, Scribe::Se
 void EditorShell::handleReferenceRepair(Context &ctx, Engine &engine, Scribe::Session &session)
 {
     const auto *project = engine.getProject();
-    if (!project || project->getProjectFilePath() != repairProject || engine.getSceneGeneration() != repairGeneration || !engine.hasActiveScene() || engine.isPlaying() ||
-        session.transformEditActive())
+    if (!project || project->getProjectFilePath() != repairProject || engine.getSceneGeneration() != repairGeneration ||
+        !engine.hasActiveScene() || engine.isPlaying() || session.transformEditActive())
     {
         deletingAsset = {};
         finishReferenceRepair(ctx, engine, session);
@@ -227,15 +234,14 @@ void EditorShell::handleReferenceRepair(Context &ctx, Engine &engine, Scribe::Se
     const auto &group = repairGroups[repairGroup];
     const auto current = engine.getActiveScene()->findAssetReferences(group.path);
 
-    const bool unchanged = std::is_permutation(
-        current.begin(), current.end(),
-        group.references.begin(), group.references.end(),
-        [](const Scene::AssetReference &a, const Scene::AssetReference &b) {
-            return a.entity == b.entity &&
-                a.component == b.component &&
-                a.field == b.field &&
-                a.path == b.path;
-        });
+    const bool unchanged = std::is_permutation(current.begin(),
+                                               current.end(),
+                                               group.references.begin(),
+                                               group.references.end(),
+                                               [](const Scene::AssetReference &a, const Scene::AssetReference &b) {
+                                                   return a.entity == b.entity && a.component == b.component &&
+                                                          a.field == b.field && a.path == b.path;
+                                               });
 
     if (!unchanged)
     {

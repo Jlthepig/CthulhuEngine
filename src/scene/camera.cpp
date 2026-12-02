@@ -1,7 +1,7 @@
-#include <vector>
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <vector>
 
 #include <common.hpp>
 #include <ext/matrix_transform.hpp>
@@ -14,9 +14,9 @@
 
 #include "camera.hpp"
 #include "components.hpp"
-#include "scene.hpp"
 #include "input.hpp"
 #include "log_utils.hpp"
+#include "scene.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -218,15 +218,17 @@ glm::mat4 Camera::getViewMatrix() const
 
     if (currentRecoil != glm::vec2(0.0f))
     {
-        finalFront = glm::normalize(glm::rotate(glm::mat4(1.0f), glm::radians(currentRecoil.y), right) * glm::vec4(finalFront, 0.0f));
-        finalFront = glm::normalize(glm::rotate(glm::mat4(1.0f), glm::radians(currentRecoil.x), up) * glm::vec4(finalFront, 0.0f));
+        finalFront = glm::normalize(glm::rotate(glm::mat4(1.0f), glm::radians(currentRecoil.y), right) *
+                                    glm::vec4(finalFront, 0.0f));
+        finalFront = glm::normalize(glm::rotate(glm::mat4(1.0f), glm::radians(currentRecoil.x), up) *
+                                    glm::vec4(finalFront, 0.0f));
     }
     return glm::lookAt(position, position + finalFront, up);
 }
 
 glm::vec3 Camera::getFront() const
 {
-  return front;
+    return front;
 }
 
 float Camera::getFov() const
