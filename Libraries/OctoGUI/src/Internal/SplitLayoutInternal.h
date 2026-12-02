@@ -53,6 +53,10 @@ inline Rect splitContentRect(const Tree& tree, NodeHandle node, Rect rect) noexc
     return rect;
 }
 
+inline f32 splitReservedWidth(const SplitContainerState& state) noexcept {
+    return state.flush ? 0.0f : SplitDividerWidth;
+}
+
 inline f32 constrainedSplitRatio(const Tree& tree, NodeHandle node, Rect content, f32 ratio) noexcept {
     const SplitContainerState* state = tree.splitContainerState(node);
 
@@ -63,7 +67,7 @@ inline f32 constrainedSplitRatio(const Tree& tree, NodeHandle node, Rect content
     ratio = splitClamp(ratio, 0.0f, 1.0f);
 
     const f32 mainSize = state->orientation == SplitOrientation::Horizontal ? content.w : content.h;
-    const f32 available = mainSize - SplitDividerWidth;
+    const f32 available = mainSize - splitReservedWidth(*state);
 
     if (available <= 0.0f) {
         return 0.5f;
@@ -144,9 +148,11 @@ inline SplitGeometry splitGeometry(const Tree& tree, NodeHandle node, Rect rect)
     }
 
     const f32 ratio = constrainedSplitRatio(tree, node, content, state->ratio);
+    const f32 reserved = splitReservedWidth(*state);
+    const f32 dividerOffset = (reserved - SplitDividerWidth) * 0.5f;
 
     if (state->orientation == SplitOrientation::Horizontal) {
-        const f32 available = content.w - SplitDividerWidth;
+        const f32 available = content.w - reserved;
 
         if (available <= 0.0f) {
             return geometry;
@@ -155,9 +161,10 @@ inline SplitGeometry splitGeometry(const Tree& tree, NodeHandle node, Rect rect)
         const f32 firstWidth = available * ratio;
         const f32 secondWidth = available - firstWidth;
 
+        const f32 edge = content.x + firstWidth;
         geometry.first = Rect{content.x, content.y, firstWidth, content.h};
-        geometry.divider = Rect{content.x + firstWidth, content.y, SplitDividerWidth, content.h};
-        geometry.second = Rect{geometry.divider.maxX(), content.y, secondWidth, content.h};
+        geometry.divider = Rect{edge + dividerOffset, content.y, SplitDividerWidth, content.h};
+        geometry.second = Rect{edge + reserved, content.y, secondWidth, content.h};
 
         const f32 hitLeft = geometry.divider.x - SplitDividerHitPadding;
         const f32 hitRight = geometry.divider.maxX() + SplitDividerHitPadding;
@@ -170,7 +177,7 @@ inline SplitGeometry splitGeometry(const Tree& tree, NodeHandle node, Rect rect)
                 : hitRight - (hitLeft < content.x ? content.x : hitLeft),
             content.h};
     } else {
-        const f32 available = content.h - SplitDividerWidth;
+        const f32 available = content.h - reserved;
 
         if (available <= 0.0f) {
             return geometry;
@@ -179,9 +186,10 @@ inline SplitGeometry splitGeometry(const Tree& tree, NodeHandle node, Rect rect)
         const f32 firstHeight = available * ratio;
         const f32 secondHeight = available - firstHeight;
 
+        const f32 edge = content.y + firstHeight;
         geometry.first = Rect{content.x, content.y, content.w, firstHeight};
-        geometry.divider = Rect{content.x, content.y + firstHeight, content.w, SplitDividerWidth};
-        geometry.second = Rect{content.x, geometry.divider.maxY(), content.w, secondHeight};
+        geometry.divider = Rect{content.x, edge + dividerOffset, content.w, SplitDividerWidth};
+        geometry.second = Rect{content.x, edge + reserved, content.w, secondHeight};
 
         const f32 hitTop = geometry.divider.y - SplitDividerHitPadding;
         const f32 hitBottom = geometry.divider.maxY() + SplitDividerHitPadding;

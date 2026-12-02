@@ -590,7 +590,8 @@ void InteractionSystem::updateSplitterDrag(Tree &tree, WidgetSystem &widgets,
   const f32 mainSize = state->orientation == SplitOrientation::Horizontal
                            ? content.w
                            : content.h;
-  const f32 available = mainSize - detail::SplitDividerWidth;
+  const f32 reserved = detail::splitReservedWidth(*state);
+  const f32 available = mainSize - reserved;
 
   if (available <= 0.0f) {
     return;
@@ -600,10 +601,10 @@ void InteractionSystem::updateSplitterDrag(Tree &tree, WidgetSystem &widgets,
 
   if (state->orientation == SplitOrientation::Horizontal) {
     const f32 dividerCenter = mousePosition.x - splitterGrabOffset;
-    firstSize = dividerCenter - content.x - detail::SplitDividerWidth * 0.5f;
+    firstSize = dividerCenter - content.x - reserved * 0.5f;
   } else {
     const f32 dividerCenter = mousePosition.y - splitterGrabOffset;
-    firstSize = dividerCenter - content.y - detail::SplitDividerWidth * 0.5f;
+    firstSize = dividerCenter - content.y - reserved * 0.5f;
   }
 
   const f32 ratio = detail::constrainedSplitRatio(

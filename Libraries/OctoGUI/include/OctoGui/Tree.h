@@ -55,6 +55,7 @@ struct SplitContainerState {
   // 0 draws the classic filled divider. Above 0, the divider is drawn as a
   // centred line of this width, and only while it is hovered or dragged.
   f32 dividerLineWidth = 0.0f;
+  bool flush = false;
 };
 struct NumericInputState {
   f64 value = 0.0;

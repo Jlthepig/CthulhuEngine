@@ -552,6 +552,18 @@ void Context::setSplitDividerLineWidth(NodeHandle handle, f32 width) {
   impl->tree.markPaintDirty(handle);
 }
 
+void Context::setSplitFlush(NodeHandle handle, bool flush) {
+  SplitContainerState *state = impl->tree.splitContainerState(handle);
+
+  if (!state || state->flush == flush) {
+    return;
+  }
+
+  state->flush = flush;
+  impl->tree.markLayoutDirty(handle);
+  impl->tree.markPaintDirty(handle);
+}
+
 NodeHandle Context::createComboBox(
     NodeHandle parent,
     const std::vector<std::string>& items,

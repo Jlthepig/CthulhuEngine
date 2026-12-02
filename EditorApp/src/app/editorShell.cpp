@@ -227,6 +227,7 @@ void EditorShell::build(Context &ctx)
     ctx.setIconColor(playCurrentSceneButton.icon, ctx.theme().textDisabled);
     // left >> hierarchy viewport and browser. right >> inspector.
     workspaceSplit = ctx.createSplitContainer(editorContent, SplitOrientation::Horizontal, 0.80f);
+    ctx.setSplitFlush(workspaceSplit, true);
     const NodeHandle workspace = workspaceSplit;
     ctx.setSplitMinimumSizes(workspace, 444.0f, 280.0f);
     styleSplitter(ctx, workspace);

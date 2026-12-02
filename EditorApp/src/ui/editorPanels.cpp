@@ -468,7 +468,7 @@ void styleCheckboxControl(Context &ctx, NodeHandle node, const EditorThemeSpec &
 
 void styleSplitter(Context &ctx, NodeHandle split, const EditorThemeSpec &spec)
 {
-    ctx.setSplitDividerLineWidth(split, 1.0f);
+    ctx.setSplitDividerLineWidth(split, 0.0f);
     auto style = ctx.style(split);
     style.normal.indicator = spec.base.border;
     style.hovered.indicator = spec.base.focus;
