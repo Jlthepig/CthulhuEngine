@@ -269,8 +269,9 @@ inline void validateWorldModes(Engine& engine, Results& r)
 	check(r, gameplaySystemsAre(engine, false), "W4 Play + Paused keeps gameplay off");
 
 	auto *stepScene = engine.getActiveScene();
+	(void)ensureTestWeapon(engine);
 	auto weapon = stepScene->createEntity("V_StepWeapon");
-	weapon.set(CS::WeaponComponent{10.0f, 50.0f});
+	weapon.set(CS::WeaponComponent{std::string(TEST_WEAPON)});
 	weapon.set(CS::CameraComponent{});
       auto character = stepScene->createEntity("V_StepCharacter");
       character.set(CS::CharacterControllerComponent{});

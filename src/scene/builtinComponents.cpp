@@ -75,11 +75,9 @@ ComponentDescriptor describeWeapon()
 {
     auto d = makeComponentDescriptor<WeaponComponent>("Weapon");
 
-    d.fields.push_back(
-        makeField<WeaponComponent, &WeaponComponent::fireRate>("fireRate", FieldType::Float, 0.0f, unbounded, 0.1f));
-
-    d.fields.push_back(
-        makeField<WeaponComponent, &WeaponComponent::maxRange>("maxRange", FieldType::Float, 0.0f, unbounded, 1.0f));
+    auto definition = makeField<WeaponComponent, &WeaponComponent::definitionPath>("definitionPath", FieldType::AssetRef);
+    definition.assetType = Assets::AssetType::Weapon;
+    d.fields.push_back(std::move(definition));
 
     return d;
 }

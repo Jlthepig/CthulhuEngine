@@ -106,7 +106,7 @@ std::optional<std::string> normaliseResourcePath(std::string_view resourcePath)
 
 AssetManager::~AssetManager()
 {
-    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0)
+    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0 || weaponTable.liveCount() != 0)
     {
         Log::Print("ASSET MANAGER DESTROYED WITHOUT SHUTDOWN", "AssetManager", LogType::LOG_WARNING);
     }
@@ -114,7 +114,7 @@ AssetManager::~AssetManager()
 
 bool AssetManager::setProject(const Project::Project *activeProject)
 {
-    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0)
+    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0 || weaponTable.liveCount() != 0)
     {
         Log::Print("CANNOT CHANGE PROJECT WHILE ASSETS ARE LOADED", "AssetManager", LogType::LOG_ERROR);
         return false;
@@ -122,6 +122,8 @@ bool AssetManager::setProject(const Project::Project *activeProject)
 
     modelTable.clear();
     audioClipTable.clear();
+    weaponTable.clear();
+    weaponDefinitions.clear();
     registry.clear();
     registryLoaded = false;
     project = activeProject;
@@ -371,7 +373,7 @@ std::size_t AssetManager::collectUnusedAudioClips()
 
 std::size_t AssetManager::collectUnusedAssets()
 {
-    return collectUnusedModels() + collectUnusedAudioClips();
+    return collectUnusedModels() + collectUnusedAudioClips() + collectUnusedWeaponDefinitions();
 }
 
 void AssetManager::shutdown()
@@ -394,6 +396,8 @@ void AssetManager::shutdown()
 
     audioClips.clear();
     audioClipTable.clear();
+    weaponDefinitions.clear();
+    weaponTable.clear();
     registry.clear();
     registryLoaded = false;
     project = nullptr;
@@ -566,6 +570,7 @@ bool AssetManager::moveFile(AssetId id, std::string_view destination)
 
     modelTable.renameKey(oldKey, *key);
     audioClipTable.renameKey(oldKey, *key);
+    weaponTable.renameKey(oldKey, *key);
 
     Log::Print("Moved " + oldKey + " -> " + *key, "AssetManager", LogType::LOG_SUCCESS);
     return true;
@@ -598,7 +603,7 @@ bool AssetManager::deleteFile(AssetId id)
     {
         collectUnusedAssets();
 
-        if (modelTable.find(key) || audioClipTable.find(key))
+        if (modelTable.find(key) || audioClipTable.find(key) || weaponTable.find(key))
         {
             return deleteFailed("ASSET IS STILL IN USE: " + key);
         }
@@ -663,6 +668,173 @@ bool AssetManager::setAudioImportSettings(AssetId id, const AudioImportSettings 
         Log::Print("Reimported " + key + (settings.stream ? " (streamed)" : ""), "AssetManager", LogType::LOG_SUCCESS);
     }
 
+    return true;
+}
+
+WeaponDefinitionHandle AssetManager::loadWeaponDefinition(std::string_view resourcePath)
+{
+    auto key = makeAssetKey(resourcePath, AssetType::Weapon);
+    if (!key)
+    {
+        return {};
+    }
+
+    if (auto existing = weaponTable.find(*key))
+    {
+        return WeaponDefinitionHandle{existing->index, existing->generation};
+    }
+
+    if (!project)
+    {
+        Log::Print("CANNOT LOAD WEAPON DEFINITION WITHOUT A PROJECT: " + *key, "AssetManager", LogType::LOG_ERROR);
+        return {};
+    }
+
+    auto filePath = project->resolveResourcePath(*key);
+    if (!filePath)
+    {
+        return {};
+    }
+
+    auto loaded = loadWeaponDefinitionFile(*filePath);
+    if (!loaded)
+    {
+        Log::Print("FAILED TO LOAD WEAPON DEFINITION: " + *key, "AssetManager", LogType::LOG_ERROR);
+        return {};
+    }
+
+    const auto slot = weaponTable.allocate(*key);
+    if (slot.index >= weaponDefinitions.size())
+    {
+        weaponDefinitions.resize(slot.index + 1);
+    }
+    weaponDefinitions[slot.index] = std::make_unique<WeaponDefinition>(*loaded);
+
+    Log::Print("Loaded weapon definition: " + *key, "AssetManager", LogType::LOG_INFO);
+    return WeaponDefinitionHandle{slot.index, slot.generation};
+}
+
+WeaponDefinitionHandle AssetManager::acquireWeaponDefinition(std::string_view resourcePath)
+{
+    const WeaponDefinitionHandle handle = loadWeaponDefinition(resourcePath);
+    if (handle.isValid())
+    {
+        weaponTable.addRef(handle.index, handle.generation);
+    }
+    return handle;
+}
+
+void AssetManager::releaseWeaponDefinition(WeaponDefinitionHandle handle)
+{
+    weaponTable.release(handle.index, handle.generation);
+}
+
+const WeaponDefinition *AssetManager::getWeaponDefinition(WeaponDefinitionHandle handle) const
+{
+    return weaponTable.isAlive(handle.index, handle.generation) ? weaponDefinitions[handle.index].get() : nullptr;
+}
+
+uint32_t AssetManager::getWeaponDefinitionRefCount(WeaponDefinitionHandle handle) const
+{
+    return weaponTable.refCount(handle.index, handle.generation);
+}
+
+uint32_t AssetManager::getTotalWeaponDefinitionRefCount() const noexcept
+{
+    return weaponTable.totalRefCount();
+}
+
+std::size_t AssetManager::getLoadedWeaponDefinitionCount() const noexcept
+{
+    return weaponTable.liveCount();
+}
+
+std::size_t AssetManager::collectUnusedWeaponDefinitions()
+{
+    const auto collected = weaponTable.collectUnreferenced();
+    for (const auto &entry : collected)
+    {
+        weaponDefinitions[entry.index].reset();
+        Log::Print("Unloaded weapon definition: " + entry.key, "AssetManager", LogType::LOG_INFO);
+    }
+    return collected.size();
+}
+
+std::optional<AssetId> AssetManager::createWeaponDefinition(std::string_view resourcePath,
+                                                             const WeaponDefinition &definition)
+{
+    auto fail = [](const std::string &why) -> std::optional<AssetId> {
+        Log::Print("CREATE WEAPON FAILED: " + why, "AssetManager", LogType::LOG_ERROR);
+        return std::nullopt;
+    };
+    if (!project)
+        return fail("NO PROJECT");
+    if (!registry.isUsable())
+        return fail("ASSET REGISTRY IS UNUSABLE");
+    if (!isValidWeaponDefinition(definition))
+        return fail("INVALID WEAPON DEFINITION VALUES");
+
+    auto key = makeAssetKey(resourcePath, AssetType::Weapon);
+    if (!key)
+        return std::nullopt;
+    if (isInHiddenFolder(*key))
+        return fail("DESTINATION IS IN A HIDDEN FOLDER: " + *key);
+
+    auto target = project->resolveResourcePath(*key);
+    if (!target)
+        return fail("DESTINATION IS OUTSIDE THE PROJECT: " + *key);
+
+    std::error_code error;
+    if (std::filesystem::exists(*target, error))
+        return fail("DESTINATION ALREADY EXISTS: " + *key);
+    if (!saveWeaponDefinitionFile(*target, definition))
+        return fail("COULD NOT WRITE FILE: " + *key);
+
+    auto id = registry.registerFile(*key);
+    if (!id)
+    {
+        std::filesystem::remove(*target, error);
+        return fail("COULD NOT REGISTER: " + *key);
+    }
+
+    Log::Print("Created weapon definition " + *key, "AssetManager", LogType::LOG_SUCCESS);
+    return id;
+}
+
+bool AssetManager::saveWeaponDefinition(AssetId id, const WeaponDefinition &definition)
+{
+    auto fail = [](const std::string &why) {
+        Log::Print("SAVE WEAPON FAILED: " + why, "AssetManager", LogType::LOG_ERROR);
+        return false;
+    };
+    if (!project)
+        return fail("NO PROJECT");
+    if (!registry.isUsable())
+        return fail("ASSET REGISTRY IS UNUSABLE");
+    if (!isValidWeaponDefinition(definition))
+        return fail("INVALID WEAPON DEFINITION VALUES");
+
+    const AssetRecord *record = registry.findById(id);
+    if (!record || record->type != AssetType::Weapon)
+        return fail("NOT A WEAPON ASSET");
+    if (record->missing)
+        return fail("WEAPON ASSET FILE IS MISSING: " + record->path);
+
+    auto target = project->resolveResourcePath(record->path);
+    if (!target)
+        return fail("PATH IS OUTSIDE THE PROJECT: " + record->path);
+    if (!saveWeaponDefinitionFile(*target, definition))
+        return fail("COULD NOT WRITE FILE: " + record->path);
+
+    if (const auto slot = weaponTable.find(record->path))
+    {
+        if (slot->index < weaponDefinitions.size() && weaponDefinitions[slot->index])
+        {
+            *weaponDefinitions[slot->index] = definition;
+        }
+    }
+
+    Log::Print("Saved weapon definition " + record->path, "AssetManager", LogType::LOG_SUCCESS);
     return true;
 }
 

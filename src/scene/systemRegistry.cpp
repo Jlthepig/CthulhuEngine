@@ -220,11 +220,28 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
     // << weapon >>
     world.observer<WeaponComponent>("WeaponRuntimeCreateObserver")
         .event(flecs::OnSet)
-        .each([](flecs::entity entity, WeaponComponent &) {
-            if (!entity.has<WeaponRuntimeComponent>())
+        .each([engineContext](flecs::entity entity, WeaponComponent &weapon) {
+            auto &assets = engineContext->getAssetManager();
+            const Assets::WeaponDefinitionHandle handle =
+                weapon.definitionPath.empty() ? Assets::WeaponDefinitionHandle{}
+                                              : assets.acquireWeaponDefinition(weapon.definitionPath);
+            if (!handle.isValid())
             {
-                entity.set(WeaponRuntimeComponent{});
+                entity.remove<WeaponRuntimeComponent>();
+                return;
             }
+
+            WeaponRuntimeComponent runtime{};
+            if (const auto *old = entity.try_get<WeaponRuntimeComponent>())
+            {
+                if (old->definition == handle)
+                {
+                    runtime = *old;
+                }
+                assets.releaseWeaponDefinition(old->definition);
+            }
+            runtime.definition = handle;
+            entity.set(runtime);
         });
 
     world
@@ -232,7 +249,7 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
             "WeaponSystem")
         .each([engineContext](flecs::iter &it,
                               size_t,
-                              const WeaponComponent &weapon,
+                              const WeaponComponent &,
                               WeaponRuntimeComponent &runtime,
                               const TransformComponent &transform,
                               const CameraComponent &) {
@@ -243,13 +260,15 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
                 return;
             }
 
-            if (weapon.fireRate <= 0.0f)
+            const Assets::WeaponDefinition *definition =
+                engineContext->getAssetManager().getWeaponDefinition(runtime.definition);
+            if (!definition || definition->fireRate <= 0.0f)
             {
                 runtime.wantsToFire = false;
                 return;
             }
 
-            const float cooldown = 1.0f / weapon.fireRate;
+            const float cooldown = 1.0f / definition->fireRate;
 
             if (runtime.timeSinceLastShot >= cooldown)
             {
@@ -257,12 +276,12 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
                 const glm::vec3 forward = glm::normalize(-glm::vec3(transform.cachedModelMatrix[2]));
 
                 Physics::RaycastHitInfo hit =
-                    engineContext->getPhysicsWorld().raycast(origin, forward, weapon.maxRange);
+                    engineContext->getPhysicsWorld().raycast(origin, forward, definition->maxRange);
 
                 if (!hit.didHit)
                 {
-                    hit.position = origin + forward * weapon.maxRange;
-                    hit.distance = weapon.maxRange;
+                    hit.position = origin + forward * definition->maxRange;
+                    hit.distance = definition->maxRange;
                 }
 
                 engineContext->triggerRaycastCallback(hit);
@@ -277,6 +296,12 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
     world.observer<WeaponComponent>("WeaponRuntimeRemoveObserver")
         .event(flecs::OnRemove)
         .each([](flecs::entity entity, WeaponComponent &) { entity.remove<WeaponRuntimeComponent>(); });
+
+    world.observer<WeaponRuntimeComponent>("WeaponCleanupObserver")
+        .event(flecs::OnRemove)
+        .each([engineContext](flecs::entity, WeaponRuntimeComponent &runtime) {
+            engineContext->getAssetManager().releaseWeaponDefinition(runtime.definition);
+        });
 
     // << audio >>
     world.observer<AudioSourceComponent>("AudioRuntimeCreateObserver")

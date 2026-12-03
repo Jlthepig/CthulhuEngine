@@ -14,6 +14,7 @@
 #include "assetSlotTable.hpp"
 #include "assetType.hpp"
 #include "model.hpp"
+#include "weaponDefinition.hpp"
 
 namespace Cthulhu::Project
 {
@@ -46,6 +47,9 @@ class AssetManager
 
     [[nodiscard]] bool setAudioImportSettings(AssetId id, const AudioImportSettings &settings);
 
+    [[nodiscard]] std::optional<AssetId> createWeaponDefinition(std::string_view resourcePath, const WeaponDefinition &definition = {});
+    [[nodiscard]] bool saveWeaponDefinition(AssetId id, const WeaponDefinition &definition);
+
     [[nodiscard]] AssetRegistry &getRegistry() noexcept
     {
         return registry;
@@ -74,6 +78,16 @@ class AssetManager
 
     std::size_t collectUnusedAudioClips();
 
+    [[nodiscard]] WeaponDefinitionHandle loadWeaponDefinition(std::string_view resourcePath);
+    [[nodiscard]] WeaponDefinitionHandle acquireWeaponDefinition(std::string_view resourcePath);
+    void releaseWeaponDefinition(WeaponDefinitionHandle handle);
+
+    [[nodiscard]] const WeaponDefinition *getWeaponDefinition(WeaponDefinitionHandle handle) const;
+    [[nodiscard]] uint32_t getWeaponDefinitionRefCount(WeaponDefinitionHandle handle) const;
+    [[nodiscard]] uint32_t getTotalWeaponDefinitionRefCount() const noexcept;
+    [[nodiscard]] std::size_t getLoadedWeaponDefinitionCount() const noexcept;
+    std::size_t collectUnusedWeaponDefinitions();
+
     std::size_t collectUnusedAssets();
 
     void releaseModel(ModelHandle handle);
@@ -98,6 +112,8 @@ class AssetManager
 
     AssetSlotTable audioClipTable;
     std::vector<Core::AudioClipData *> audioClips;
+    AssetSlotTable weaponTable;
+    std::vector<std::unique_ptr<WeaponDefinition>> weaponDefinitions;
 
     [[nodiscard]] std::optional<std::string> makeAssetKey(std::string_view resourcePath, AssetType expected) const;
 };

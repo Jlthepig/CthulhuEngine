@@ -11,7 +11,8 @@ enum class AssetType : uint8_t
     Unknown,
     Model,
     Audio,
-    Scene
+    Scene,
+    Weapon
 };
 
 [[nodiscard]] AssetType getAssetType(std::string_view resourcePath);

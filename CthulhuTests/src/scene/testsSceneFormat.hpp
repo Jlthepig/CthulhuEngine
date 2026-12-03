@@ -90,14 +90,15 @@ inline void validateSceneFormat(Engine& engine, Results& r)
         { "id": "0123456789abcdef0123456789abcdef", "name": "V_Lenient", "components": {
             "Transform": { "position": [1, 2, 3] },
             "Camera": { "front": [0, 0, -1] },
-            "Weapon": { "fireRate": 4, "noSuchField": 1 },
+            "CharacterController": { "moveSpeed": 4, "noSuchField": 1 },
             "NoSuchComponent": { "x": 1 } } })");
     const bool lenientLoaded = lenientWritten && engine.loadScene(FORMAT_PATH);
     auto lenientId = lenientLoaded ? engine.getActiveScene()->findEntityByName("V_Lenient") : std::nullopt;
     auto lenient = lenientId ? engine.getActiveScene()->findEntity(*lenientId) : std::nullopt;
-    const auto* weapon = lenient ? lenient->try_get<CS::WeaponComponent>() : nullptr;
+    const auto* controller = lenient ? lenient->try_get<CS::CharacterControllerComponent>() : nullptr;
     const auto* transform = lenient ? lenient->try_get<CS::TransformComponent>() : nullptr;
-    check(r, weapon && weapon->fireRate == 4.0f && weapon->maxRange == CS::WeaponComponent{}.maxRange && transform &&
+    check(r, controller && controller->moveSpeed == 4.0f &&
+                 controller->jumpVelocity == CS::CharacterControllerComponent{}.jumpVelocity && transform &&
                  transform->position == glm::vec3(1.0f, 2.0f, 3.0f) && transform->scale == glm::vec3(1.0f),
           "F4 missing fields keep defaults; unknown fields and components are skipped");
 
@@ -107,7 +108,7 @@ inline void validateSceneFormat(Engine& engine, Results& r)
 
     check(r, writeFormat4SceneText(engine, R"(
         { "id": "0123456789abcdef0123456789abcdef", "name": "V_Bad", "components": {
-            "Weapon": { "fireRate": "fast" } } })") && !engine.loadScene(FORMAT_PATH),
+            "CharacterController": { "moveSpeed": "fast" } } })") && !engine.loadScene(FORMAT_PATH),
           "F5 a wrong value type is rejected");
 
     check(r, writeFormat4SceneText(engine, R"(

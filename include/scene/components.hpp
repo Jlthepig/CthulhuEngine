@@ -115,12 +115,12 @@ struct CharacterControllerRuntimeComponent
 
 struct WeaponComponent
 {
-    float fireRate{10.0f};
-    float maxRange{100.0f};
+    std::string definitionPath{""};
 };
 
 struct WeaponRuntimeComponent
 {
+    Assets::WeaponDefinitionHandle definition{};
     float timeSinceLastShot{0.0f};
     bool wantsToFire{false};
 };

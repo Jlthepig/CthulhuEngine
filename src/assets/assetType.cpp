@@ -36,6 +36,11 @@ AssetType getAssetType(std::string_view resourcePath)
         return AssetType::Scene;
     }
 
+    if (extension == ".weapon")
+    {
+        return AssetType::Weapon;
+    }
+
     return AssetType::Unknown;
 }
 
@@ -49,6 +54,8 @@ std::string_view assetTypeName(AssetType type)
             return "Audio";
         case AssetType::Scene:
             return "Scene";
+        case AssetType::Weapon:
+            return "Weapon";
         case AssetType::Unknown:
         default:
             return "Unknown";

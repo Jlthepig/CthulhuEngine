@@ -149,15 +149,16 @@ inline void validateEditorDay(Engine& engine, Results& r)
 	ok(session.addComponent(player, "Player"));
 	ok(session.addComponent(player, "CharacterController"));
 	ok(session.setField(player, "CharacterController", "capsuleHeight", 1.8f));
+	session.endMerge();
+	ok(session.setField(player, "CharacterController", "moveSpeed", 11.0f)); // a slider drag
+	ok(session.setField(player, "CharacterController", "moveSpeed", 12.0f));
+	ok(session.setField(player, "CharacterController", "moveSpeed", 13.25f));
+	session.endMerge();
 	ok(session.setField(player, "Transform", "position", glm::vec3(1.2345678f, 2.0f, -3.5f))); // needs 9 digits
 
 	const auto gun = entity("Gun", player);
 	ok(session.addComponent(gun, "Weapon"));
-	session.endMerge();
-	ok(session.setField(gun, "Weapon", "fireRate", 11.0f)); // a slider drag
-	ok(session.setField(gun, "Weapon", "fireRate", 12.0f));
-	ok(session.setField(gun, "Weapon", "fireRate", 13.25f));
-	session.endMerge();
+	ok(session.setField(gun, "Weapon", "definitionPath", std::string(TEST_WEAPON)));
 
 	allOk = allOk && session.importAsset(*floorFile, cratePath).ok();
 	const auto crate = entity("Crate", root);

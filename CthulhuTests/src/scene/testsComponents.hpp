@@ -104,11 +104,21 @@ inline void validateCharacter(CS::Scene& scene, Results& r)
 	scene.destroyEntity(idOf(c));
 }
 
-inline void validateWeapon(CS::Scene& scene, Results& r)
+inline void validateWeapon(Engine& engine, CS::Scene& scene, Results& r)
 {
+	if (!ensureTestWeapon(engine))
+	{
+		check(r, false, "08 weapon fixture setup");
+		return;
+	}
+
+	auto& assets = engine.getAssetManager();
+	const uint32_t baseRefs = assets.getTotalWeaponDefinitionRefCount();
+
 	flecs::entity w = scene.createEntity("V_Weapon");
-	w.set(CS::WeaponComponent{5.0f, 50.0f});
-	check(r, w.has<CS::WeaponRuntimeComponent>(), "08 add WeaponComponent -> runtime created");
+	w.set(CS::WeaponComponent{std::string(TEST_WEAPON)});
+	check(r, w.has<CS::WeaponRuntimeComponent>() && assets.getTotalWeaponDefinitionRefCount() == baseRefs + 1,
+		  "08 add WeaponComponent -> runtime created");
 	if (w.has<CS::WeaponRuntimeComponent>())
 	{
 		auto& rt = w.get_mut<CS::WeaponRuntimeComponent>();
@@ -122,11 +132,15 @@ inline void validateWeapon(CS::Scene& scene, Results& r)
 		auto dup = scene.findEntity(*dupId);
 		const auto* cfg = dup ? dup->try_get<CS::WeaponComponent>() : nullptr;
 		const auto* rt = dup ? dup->try_get<CS::WeaponRuntimeComponent>() : nullptr;
-		check(r, cfg && cfg->fireRate == 5.0f && cfg->maxRange == 50.0f, "08 duplicate copies weapon authoring data");
-		check(r, rt && rt->timeSinceLastShot == 0.0f && !rt->wantsToFire, "08 duplicate has fresh weapon runtime");
+		const auto* srcRt = w.try_get<CS::WeaponRuntimeComponent>();
+		check(r, cfg && cfg->definitionPath == TEST_WEAPON, "08 duplicate copies weapon authoring data");
+		check(r, rt && srcRt && rt->definition == srcRt->definition && rt->timeSinceLastShot == 0.0f &&
+					 !rt->wantsToFire && assets.getTotalWeaponDefinitionRefCount() == baseRefs + 2,
+			  "08 duplicate shares weapon definition with fresh runtime");
 		scene.destroyEntity(*dupId);
 	}
 	scene.destroyEntity(idOf(w));
+	check(r, assets.getTotalWeaponDefinitionRefCount() == baseRefs, "08 destroy weapon releases definition reference");
 }
 
 inline void validateAudio(Engine& engine, CS::Scene& scene, Results& r)

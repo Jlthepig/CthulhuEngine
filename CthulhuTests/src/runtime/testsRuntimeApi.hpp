@@ -29,7 +29,7 @@ inline void validateRuntimeApi(Engine& engine, Results& r)
 		if (frame == 1)
 		{
 			bullet = scene->createEntity("V_Bullet");
-			bullet.set(CS::WeaponComponent{3.0f, 30.0f});
+			bullet.set(CS::WeaponComponent{std::string(TEST_WEAPON)});
 			scene->createEntity("V_Flash").destruct(); // spawned and gone in the same frame
 		}
 		else if (frame == 2)
@@ -43,7 +43,7 @@ inline void validateRuntimeApi(Engine& engine, Results& r)
 	const auto bulletId = scene->findEntityByName("V_Bullet");
 	const auto bulletEntity = bulletId ? scene->findEntity(*bulletId) : std::nullopt;
 	const auto* weapon = bulletEntity ? bulletEntity->try_get<CS::WeaponComponent>() : nullptr;
-	check(r, weapon && weapon->fireRate == 3.0f && bulletEntity->has<CS::WeaponRuntimeComponent>(),
+	check(r, weapon && weapon->definitionPath == TEST_WEAPON && bulletEntity->has<CS::WeaponRuntimeComponent>(),
 		  "RT2 spawning inside a system works (components arrive after the frame)");
 	check(r, !scene->findEntityByName("V_Flash") && inSync(),
 		  "RT3 created and destroyed in the same frame leaves nothing behind");

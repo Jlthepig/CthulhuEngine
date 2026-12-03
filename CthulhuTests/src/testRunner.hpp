@@ -8,6 +8,7 @@
 #include "scene/testsComponents.hpp"
 #include "scene/testsDescriptors.hpp"
 #include "assets/testsAssets.hpp"
+#include "assets/testsWeaponDefinition.hpp"
 #include "runtime/testsPlayMode.hpp"
 #include "runtime/testsRuntimeApi.hpp"
 #include "scene/testsSceneFormat.hpp"
@@ -41,7 +42,7 @@ inline int run(Engine& engine)
 	auto& scene = *engine.getActiveScene();
 	validatePhysics(engine, scene, r);
 	validateCharacter(scene, r);
-	validateWeapon(scene, r);
+	validateWeapon(engine, scene, r);
 	validateAudio(engine, scene, r);
 	validateAudioClips(engine, scene, r);
 	validateMeshAndDuplication(engine, scene, r);
@@ -63,6 +64,9 @@ inline int run(Engine& engine)
 
 	validateAssetReferences(engine, r);
 	checkRefInvariant(engine, r, "after asset references");
+
+	validateWeaponDefinitions(engine, r);
+	checkRefInvariant(engine, r, "after weapon definitions");
 
 	validateImportSettings(engine, r);
     checkRefInvariant(engine, r, "after import settings");

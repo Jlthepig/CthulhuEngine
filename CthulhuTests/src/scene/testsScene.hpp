@@ -62,10 +62,14 @@ inline void validateHierarchyOrdering(CS::Scene& scene, Results& r)
 inline void validateSave(Engine& engine, Results& r)
 {
 	auto& scene = *engine.getActiveScene();
+	(void)ensureTestWeapon(engine);
 	flecs::entity w = scene.createEntity("V_SavedWeapon");
-	w.set(CS::WeaponComponent{7.0f, 70.0f});
-	w.get_mut<CS::WeaponRuntimeComponent>().timeSinceLastShot = 99.0f;
-	w.get_mut<CS::WeaponRuntimeComponent>().wantsToFire = true;
+	w.set(CS::WeaponComponent{std::string(TEST_WEAPON)});
+	if (auto* rt = w.try_get_mut<CS::WeaponRuntimeComponent>())
+	{
+		rt->timeSinceLastShot = 99.0f;
+		rt->wantsToFire = true;
+	}
 	flecs::entity ch = scene.createEntity("V_SavedCharacter");
 	ch.set(CS::CharacterControllerComponent{});
 	ch.get_mut<CS::CharacterControllerRuntimeComponent>().verticalVelocity = 12.0f;
@@ -135,8 +139,9 @@ inline void validateLoadAndSwitch(Engine& engine, Results& r)
 		{
 			const auto* cfg = e.try_get<CS::WeaponComponent>();
 			const auto* rt = e.try_get<CS::WeaponRuntimeComponent>();
-			weaponOk = cfg && cfg->fireRate == 7.0f && cfg->maxRange == 70.0f &&
-					   rt && rt->timeSinceLastShot == 0.0f && !rt->wantsToFire;
+			weaponOk = cfg && cfg->definitionPath == TEST_WEAPON && rt &&
+					   engine.getAssetManager().getWeaponDefinition(rt->definition) &&
+					   rt->timeSinceLastShot == 0.0f && !rt->wantsToFire;
 		}
 		else if (name.name == "V_SavedAudio")
 		{
@@ -227,6 +232,17 @@ inline void validateUnload(Engine& engine, Results& r)
 	check(r, engine.getAssetManager().getLoadedModelCount() == 0, "14 unload -> all unused models freed");
 	check(r, engine.getAssetManager().getTotalAudioClipRefCount() == 0 &&
 			 engine.getAssetManager().getLoadedAudioClipCount() == 0, "14 unload -> audio clips released and freed");
+	check(r, engine.getAssetManager().getTotalWeaponDefinitionRefCount() == 0 &&
+			 engine.getAssetManager().getLoadedWeaponDefinitionCount() == 0,
+		  "14 unload -> weapon definitions released and freed");
+	if (const auto* project = engine.getProject())
+	{
+		if (const auto weaponFile = project->resolveResourcePath(TEST_WEAPON))
+		{
+			std::error_code error;
+			std::filesystem::remove(*weaponFile, error);
+		}
+	}
 	engine.createEmptyScene("Validation");
 }
 
@@ -243,5 +259,7 @@ inline void validateShutdown(Engine& engine, Results& r)
 	check(r, sounds() == 0, "16 shutdown leaves no active sounds");
 	check(r, engine.getAssetManager().getLoadedModelCount() == 0, "16 shutdown frees all model assets");
 	check(r, engine.getAssetManager().getLoadedAudioClipCount() == 0, "16 shutdown frees all audio clips");
+	check(r, engine.getAssetManager().getLoadedWeaponDefinitionCount() == 0,
+		  "16 shutdown frees all weapon definitions");
 }
 } // namespace Cthulhu::Validation

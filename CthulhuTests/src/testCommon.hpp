@@ -18,6 +18,14 @@ using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
 
 inline constexpr std::string_view TEST_AUDIO = "res://assets/audio/gunshot.wav";
+inline constexpr std::string_view TEST_WEAPON = "res://.cthulhu/validation_weapon.weapon";
+
+inline bool ensureTestWeapon(Engine& engine)
+{
+	const auto* project = engine.getProject();
+	const auto resolved = project ? project->resolveResourcePath(TEST_WEAPON) : std::nullopt;
+	return resolved && Assets::saveWeaponDefinitionFile(*resolved, Assets::WeaponDefinition{});
+}
 
 inline constexpr std::string_view SAVE_PATH =
 	"res://.cthulhu/validation_caf\xC3\xA9.scene";
@@ -58,10 +66,12 @@ inline void checkRefInvariant(Engine& engine, Results& r, const std::string& lab
 	auto* scene = engine.getActiveScene();
 	const int meshUsers = scene ? scene->getWorld().count<CS::MeshRuntimeComponent>() : 0;
 	const int audioUsers = scene ? scene->getWorld().count<CS::AudioSourceRuntimeComponent>() : 0;
+	const int weaponUsers = scene ? scene->getWorld().count<CS::WeaponRuntimeComponent>() : 0;
 
 	auto& assets = engine.getAssetManager();
 	check(r, assets.getTotalModelRefCount() == static_cast<uint32_t>(meshUsers) &&
-			 assets.getTotalAudioClipRefCount() == static_cast<uint32_t>(audioUsers),
+			 assets.getTotalAudioClipRefCount() == static_cast<uint32_t>(audioUsers) &&
+			 assets.getTotalWeaponDefinitionRefCount() == static_cast<uint32_t>(weaponUsers),
 		  "F1 asset refs == runtime users (" + label + ")");
 }
 } // namespace Cthulhu::Validation

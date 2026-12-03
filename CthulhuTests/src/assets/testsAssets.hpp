@@ -294,6 +294,7 @@ inline void validateAssetTypes(Engine& engine, Results& r)
 	check(r, getAssetType("res://models/Gun.GLB") == AssetType::Model, "G1 .glb (any case) -> Model");
 	check(r, getAssetType("res://audio/shot.wav") == AssetType::Audio, "G1 .wav -> Audio");
 	check(r, getAssetType("res://maps/level.scene") == AssetType::Scene, "G1 .scene -> Scene");
+	check(r, getAssetType("res://weapons/Rifle.WEAPON") == AssetType::Weapon, "G1 .weapon (any case) -> Weapon");
 	check(r, getAssetType("res://folder.v2/readme") == AssetType::Unknown, "G1 dot in directory name -> Unknown");
 	check(r, getAssetType("res://noextension") == AssetType::Unknown, "G1 no extension -> Unknown");
 	auto& assets = engine.getAssetManager();

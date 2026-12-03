@@ -72,23 +72,27 @@ inline void validateComponentDescriptors(Engine& engine, CS::Scene& scene, Resul
 	check(r, !local.registerComponent(std::move(bad)), "D2 enum field without names rejected");
 
 	flecs::entity w = scene.createEntity("V_Descriptors");
-	w.set(CS::WeaponComponent{5.0f, 50.0f});
+	w.set(CS::CharacterControllerComponent{});
 
-	auto rate = registry.getField(w, "Weapon", "fireRate");
-	check(r, rate && std::holds_alternative<float>(*rate) && std::get<float>(*rate) == 5.0f, "D3 getField reads a value");
+	auto speed = registry.getField(w, "CharacterController", "moveSpeed");
+	check(r, speed && std::holds_alternative<float>(*speed) && std::get<float>(*speed) == 5.0f,
+		  "D3 getField reads a value");
 
-	check(r, registry.setField(w, "Weapon", "fireRate", 8.0f) && w.get<CS::WeaponComponent>().fireRate == 8.0f,
+	check(r, registry.setField(w, "CharacterController", "moveSpeed", 8.0f) &&
+				 w.get<CS::CharacterControllerComponent>().moveSpeed == 8.0f,
 		  "D4 setField writes a value");
 
-	check(r, !registry.setField(w, "Weapon", "fireRate", 3), "D5 wrong value type rejected");
-	check(r, !registry.setField(w, "Weapon", "fireRate", std::numeric_limits<float>::quiet_NaN()), "D5 NaN rejected");
-	check(r, w.get<CS::WeaponComponent>().fireRate == 8.0f, "D5 rejected writes change nothing");
+	check(r, !registry.setField(w, "CharacterController", "moveSpeed", 3), "D5 wrong value type rejected");
+	check(r, !registry.setField(w, "CharacterController", "moveSpeed", std::numeric_limits<float>::quiet_NaN()),
+		  "D5 NaN rejected");
+	check(r, w.get<CS::CharacterControllerComponent>().moveSpeed == 8.0f, "D5 rejected writes change nothing");
 
-	check(r, registry.setField(w, "Weapon", "fireRate", -4.0f) && w.get<CS::WeaponComponent>().fireRate == 0.0f,
+	check(r, registry.setField(w, "CharacterController", "moveSpeed", -4.0f) &&
+				 w.get<CS::CharacterControllerComponent>().moveSpeed == 0.0f,
 		  "D6 value clamped to field limits");
 
 	check(r, !registry.getField(w, "Physics", "mass"), "D7 getField on a missing component returns nothing");
-	check(r, !registry.setField(w, "Weapon", "noSuchField", 1.0f), "D7 unknown field rejected");
+	check(r, !registry.setField(w, "CharacterController", "noSuchField", 1.0f), "D7 unknown field rejected");
 
 	const auto* physics = registry.find("Physics");
 	const auto* player = registry.find("Player");
@@ -201,20 +205,22 @@ inline void validateDescriptorSnapshots(Engine& engine, CS::Scene& scene, Result
 
 	flecs::entity e = scene.createEntity("V_Snapshot");
 	e.set(ValidationHealth{42.0f, true});
-	e.set(CS::WeaponComponent{5.0f, -5.0f}); // maxRange below the field limit on purpose
+	CS::CharacterControllerComponent unclamped{};
+	unclamped.jumpVelocity = -5.0f; // below the field limit on purpose
+	e.set(unclamped);
 	registry.setField(e, "Transform", "position", glm::vec3(4.0f, 5.0f, 6.0f));
 	registry.setField(e, "Transform", "shear", glm::vec3(0.25f, -0.5f, 0.75f));
 
 	auto dupId = scene.duplicateEntity(idOf(e));
 	auto dup = dupId ? scene.findEntity(*dupId) : std::nullopt;
 	const auto* dupHealth = dup ? dup->try_get<ValidationHealth>() : nullptr;
-	const auto* dupWeapon = dup ? dup->try_get<CS::WeaponComponent>() : nullptr;
+	const auto* dupController = dup ? dup->try_get<CS::CharacterControllerComponent>() : nullptr;
 	const auto* dupTransform = dup ? dup->try_get<CS::TransformComponent>() : nullptr;
 	check(r, dupHealth && dupHealth->health == 42.0f && dupHealth->armored, "S2 duplicate copies user component");
 	check(r, dupTransform && dupTransform->position == glm::vec3(4.0f, 5.0f, 6.0f) &&
 				 dupTransform->shear == glm::vec3(0.25f, -0.5f, 0.75f),
 		  "S2 duplicate copies transform");
-	check(r, dupWeapon && dupWeapon->maxRange == -5.0f, "S3 snapshots keep values exactly (no clamping)");
+	check(r, dupController && dupController->jumpVelocity == -5.0f, "S3 snapshots keep values exactly (no clamping)");
 	if (dupId)
 	{
 		scene.destroyEntity(*dupId);
@@ -272,54 +278,59 @@ inline void validateScribeComponents(Engine& engine, Results& r)
 	const CS::EntityId id = created.id;
 	(void)session.takeEvents();
 
-	auto weapon = [&]() { return entity->try_get<CS::WeaponComponent>(); };
+	auto controller = [&]() { return entity->try_get<CS::CharacterControllerComponent>(); };
 
-	check(r, session.addComponent(id, "Weapon").status == Status::Applied && weapon() &&
-				 entity->has<CS::WeaponRuntimeComponent>(),
+	check(r, session.addComponent(id, "CharacterController").status == Status::Applied && controller() &&
+				 entity->has<CS::CharacterControllerRuntimeComponent>(),
 		  "C1 addComponent adds component and runtime");
-	check(r, hasEvent(session.takeEvents(), ChangeType::ComponentAdded, "Weapon"), "C1 addComponent emits ComponentAdded");
-	check(r, session.addComponent(id, "Weapon").status == Status::NoChange, "C1 adding an existing component is NoChange");
+	check(r, hasEvent(session.takeEvents(), ChangeType::ComponentAdded, "CharacterController"),
+		  "C1 addComponent emits ComponentAdded");
+	check(r, session.addComponent(id, "CharacterController").status == Status::NoChange,
+		  "C1 adding an existing component is NoChange");
 	check(r, !session.addComponent(id, "Transform").ok() && !session.addComponent(id, "NoSuchComponent").ok(),
 		  "C2 core and unknown components rejected");
 
 	session.endMerge();
-	check(r, session.setField(id, "Weapon", "fireRate", 7.0f).status == Status::Applied && weapon() &&
-				 weapon()->fireRate == 7.0f,
+	check(r, session.setField(id, "CharacterController", "moveSpeed", 7.0f).status == Status::Applied && controller() &&
+				 controller()->moveSpeed == 7.0f,
 		  "C3 setField applies");
-	check(r, hasEvent(session.takeEvents(), ChangeType::ComponentChanged, "Weapon"), "C3 setField emits ComponentChanged");
-	check(r, session.undoName() == "Set Weapon.fireRate", "C3 undo label names the field");
-	check(r, session.setField(id, "Weapon", "fireRate", 7.0f).status == Status::NoChange, "C4 same value is NoChange");
+	check(r, hasEvent(session.takeEvents(), ChangeType::ComponentChanged, "CharacterController"),
+		  "C3 setField emits ComponentChanged");
+	check(r, session.undoName() == "Set CharacterController.moveSpeed", "C3 undo label names the field");
+	check(r, session.setField(id, "CharacterController", "moveSpeed", 7.0f).status == Status::NoChange,
+		  "C4 same value is NoChange");
 
 	session.endMerge();
-	session.setField(id, "Weapon", "fireRate", 8.0f);
-	session.setField(id, "Weapon", "fireRate", 9.0f); // like a slider drag
+	session.setField(id, "CharacterController", "moveSpeed", 8.0f);
+	session.setField(id, "CharacterController", "moveSpeed", 9.0f); // like a slider drag
 	session.undo();
-	const bool mergedBack = weapon() && weapon()->fireRate == 7.0f;
+	const bool mergedBack = controller() && controller()->moveSpeed == 7.0f;
 	session.undo();
-	check(r, mergedBack && weapon() && weapon()->fireRate == 10.0f, "C5 a drag merges into one undo step");
+	check(r, mergedBack && controller() && controller()->moveSpeed == 5.0f, "C5 a drag merges into one undo step");
 
 	session.endMerge();
-	session.setField(id, "Weapon", "fireRate", -3.0f);
-	const bool clamped = weapon() && weapon()->fireRate == 0.0f;
+	session.setField(id, "CharacterController", "moveSpeed", -3.0f);
+	const bool clamped = controller() && controller()->moveSpeed == 0.0f;
 	session.undo();
-	check(r, clamped && weapon() && weapon()->fireRate == 10.0f, "C6 clamped edit undoes to the old value");
+	check(r, clamped && controller() && controller()->moveSpeed == 5.0f, "C6 clamped edit undoes to the old value");
 
 	const std::string labelBefore(session.undoName());
-	check(r, !session.setField(id, "Weapon", "fireRate", 3).ok() && session.undoName() == labelBefore,
+	check(r, !session.setField(id, "CharacterController", "moveSpeed", 3).ok() && session.undoName() == labelBefore,
 		  "C7 wrong value type fails and records nothing");
 
 	session.endMerge();
-	session.setField(id, "Weapon", "maxRange", 77.0f);
+	session.setField(id, "CharacterController", "jumpVelocity", 77.0f);
 	(void)session.takeEvents();
-	const bool removed = session.removeComponent(id, "Weapon").status == Status::Applied && !weapon() &&
-						 !entity->has<CS::WeaponRuntimeComponent>();
-	check(r, removed && hasEvent(session.takeEvents(), ChangeType::ComponentRemoved, "Weapon"),
+	const bool removed = session.removeComponent(id, "CharacterController").status == Status::Applied && !controller() &&
+						 !entity->has<CS::CharacterControllerRuntimeComponent>();
+	check(r, removed && hasEvent(session.takeEvents(), ChangeType::ComponentRemoved, "CharacterController"),
 		  "C8 removeComponent removes and emits");
 	session.undo();
-	check(r, weapon() && weapon()->maxRange == 77.0f, "C8 undo remove restores field values");
+	check(r, controller() && controller()->jumpVelocity == 77.0f, "C8 undo remove restores field values");
 	session.redo();
-	check(r, !weapon(), "C9 redo remove removes again");
-	check(r, session.removeComponent(id, "Weapon").status == Status::NoChange, "C9 removing a missing component is NoChange");
+	check(r, !controller(), "C9 redo remove removes again");
+	check(r, session.removeComponent(id, "CharacterController").status == Status::NoChange,
+		  "C9 removing a missing component is NoChange");
 
 	const bool userAdded = session.addComponent(id, "V_Health").status == Status::Applied &&
 						   session.setField(id, "V_Health", "health", 5.0f).status == Status::Applied;

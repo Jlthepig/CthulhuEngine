@@ -19,29 +19,31 @@ inline void validateClampedMerge(Engine &engine, Results &r)
     }
     auto &scene = *engine.getActiveScene();
     auto entity = scene.createEntity("ClampedField");
-    entity.set(CS::WeaponComponent{0.0f, 50.0f});
+    CS::CharacterControllerComponent initial{};
+    initial.moveSpeed = 0.0f;
+    entity.set(initial);
     scene.markClean();
     Scribe::Session session(engine);
     const auto id = idOf(entity);
-    const bool changed = session.setField(id, "Weapon", "fireRate", 3.0f).ok();
-    const bool returned = session.setField(id, "Weapon", "fireRate", -4.0f).ok();
-    check(r, changed && returned && entity.get<CS::WeaponComponent>().fireRate == 0.0f &&
+    const bool changed = session.setField(id, "CharacterController", "moveSpeed", 3.0f).ok();
+    const bool returned = session.setField(id, "CharacterController", "moveSpeed", -4.0f).ok();
+    check(r, changed && returned && entity.get<CS::CharacterControllerComponent>().moveSpeed == 0.0f &&
                  !scene.isDirty() && !session.canUndo(),
           "Audit: merged clamped edit returning to the initial value leaves no dirty history");
     session.endMerge();
-    const bool edited = session.setField(id, "Weapon", "fireRate", 5.0f).ok();
-    const bool clamped = session.setField(id, "Weapon", "fireRate", -2.0f).ok();
+    const bool edited = session.setField(id, "CharacterController", "moveSpeed", 5.0f).ok();
+    const bool clamped = session.setField(id, "CharacterController", "moveSpeed", -2.0f).ok();
     check(r, edited && clamped && !session.canUndo() && !scene.isDirty(),
           "Audit: repeated clamped gestures preserve the save point");
     session.endMerge();
-    entity.get_mut<CS::WeaponComponent>().fireRate = 5.0f;
-    entity.modified<CS::WeaponComponent>();
+    entity.get_mut<CS::CharacterControllerComponent>().moveSpeed = 5.0f;
+    entity.modified<CS::CharacterControllerComponent>();
     scene.markClean();
-    const bool applied = session.setField(id, "Weapon", "fireRate", -1000000.0f).ok();
-    const float actual = entity.get<CS::WeaponComponent>().fireRate;
+    const bool applied = session.setField(id, "CharacterController", "moveSpeed", -1000000.0f).ok();
+    const float actual = entity.get<CS::CharacterControllerComponent>().moveSpeed;
     const bool undone = session.undo();
     check(r, applied && actual == 0.0f && undone && !scene.isDirty() && session.redo() &&
-                 entity.get<CS::WeaponComponent>().fireRate == actual && scene.isDirty(),
+                 entity.get<CS::CharacterControllerComponent>().moveSpeed == actual && scene.isDirty(),
           "Audit: redo restores the applied clamped value");
 }
 
