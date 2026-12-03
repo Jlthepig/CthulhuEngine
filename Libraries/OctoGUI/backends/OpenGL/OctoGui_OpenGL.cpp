@@ -207,6 +207,15 @@ namespace octogui
             if (t < 0.0f) {t = 0.0f;}
             if (t > 1.0f) {t = 1.0f;}
 
+            if (gradient.startStop > 0.0f || gradient.endStop < 1.0f) {
+                const f32 span = gradient.endStop - gradient.startStop;
+                t = span > 0.0001f
+                        ? (t - gradient.startStop) / span
+                        : (t >= gradient.startStop ? 1.0f : 0.0f);
+                if (t < 0.0f) {t = 0.0f;}
+                if (t > 1.0f) {t = 1.0f;}
+            }
+
             return Color{
                 gradient.start.r + (gradient.end.r - gradient.start.r) * t,
                 gradient.start.g + (gradient.end.g - gradient.start.g) * t,
@@ -802,6 +811,34 @@ namespace octogui
                 batchVertices.push_back(Vertex{position.x, position.y, color.r, color.g, color.b, color.a, 0.0f, 0.0f});
             };
 
+            if (gradient.startStop > 0.0f || gradient.endStop < 1.0f) {
+                constexpr int cols = 4;
+                constexpr int rows = 12;
+                for (int r = 0; r < rows; ++r) {
+                    const f32 y0 = rect.y + rect.h * (static_cast<f32>(r) / static_cast<f32>(rows));
+                    const f32 y1 = rect.y + rect.h * (static_cast<f32>(r + 1) / static_cast<f32>(rows));
+                    for (int c = 0; c < cols; ++c) {
+                        const f32 x0 = rect.x + rect.w * (static_cast<f32>(c) / static_cast<f32>(cols));
+                        const f32 x1 = rect.x + rect.w * (static_cast<f32>(c + 1) / static_cast<f32>(cols));
+                        const Vec2 p0{x0, y0};
+                        const Vec2 p1{x1, y0};
+                        const Vec2 p2{x1, y1};
+                        const Vec2 p3{x0, y1};
+                        const Color k0 = gradientColorAt(p0, rect, gradient);
+                        const Color k1 = gradientColorAt(p1, rect, gradient);
+                        const Color k2 = gradientColorAt(p2, rect, gradient);
+                        const Color k3 = gradientColorAt(p3, rect, gradient);
+                        appendVertex(p0, k0);
+                        appendVertex(p1, k1);
+                        appendVertex(p2, k2);
+                        appendVertex(p0, k0);
+                        appendVertex(p2, k2);
+                        appendVertex(p3, k3);
+                    }
+                }
+                return;
+            }
+
             appendVertex(topLeft, c0);
             appendVertex(topRight, c1);
             appendVertex(bottomRight, c2);
@@ -833,6 +870,59 @@ namespace octogui
             auto appendVertex = [&](Vec2 position, Color color) {
                 batchVertices.push_back(Vertex{position.x, position.y, color.r, color.g, color.b, color.a, 0.0f, 0.0f});
             };
+
+            if (gradient.startStop > 0.0f || gradient.endStop < 1.0f) {
+                Vec2 perim[256];
+                usize perimCount = 0;
+                for (usize i = 0; i < count && perimCount < 255; ++i) {
+                    const Vec2 a = points[i];
+                    const Vec2 b = points[(i + 1) % count];
+                    const f32 dx = b.x - a.x;
+                    const f32 dy = b.y - a.y;
+                    const f32 dist = std::sqrt(dx * dx + dy * dy);
+                    const int steps = dist > 16.0f ? 8 : 1;
+                    for (int s = 0; s < steps && perimCount < 255; ++s) {
+                        const f32 frac = static_cast<f32>(s) / static_cast<f32>(steps);
+                        perim[perimCount++] = Vec2{a.x + dx * frac, a.y + dy * frac};
+                    }
+                }
+
+                constexpr int rings = 8;
+                auto ringPt = [&](usize idx, int ring) -> Vec2 {
+                    const f32 frac = static_cast<f32>(ring) / static_cast<f32>(rings);
+                    return Vec2{
+                        center.x + (perim[idx].x - center.x) * frac,
+                        center.y + (perim[idx].y - center.y) * frac
+                    };
+                };
+
+                for (usize i = 0; i < perimCount; ++i) {
+                    const usize next = (i + 1) % perimCount;
+                    const Vec2 p1 = ringPt(i, 1);
+                    const Vec2 p2 = ringPt(next, 1);
+                    appendVertex(center, centerColor);
+                    appendVertex(p1, gradientColorAt(p1, rect, gradient));
+                    appendVertex(p2, gradientColorAt(p2, rect, gradient));
+
+                    for (int r = 1; r < rings; ++r) {
+                        const Vec2 a0 = ringPt(i, r);
+                        const Vec2 b0 = ringPt(next, r);
+                        const Vec2 b1 = ringPt(next, r + 1);
+                        const Vec2 a1 = ringPt(i, r + 1);
+                        const Color ca0 = gradientColorAt(a0, rect, gradient);
+                        const Color cb0 = gradientColorAt(b0, rect, gradient);
+                        const Color cb1 = gradientColorAt(b1, rect, gradient);
+                        const Color ca1 = gradientColorAt(a1, rect, gradient);
+                        appendVertex(a0, ca0);
+                        appendVertex(b0, cb0);
+                        appendVertex(b1, cb1);
+                        appendVertex(a0, ca0);
+                        appendVertex(b1, cb1);
+                        appendVertex(a1, ca1);
+                    }
+                }
+                return;
+            }
 
             for (usize i = 0; i < count; ++i) {
                 const usize next = (i + 1) % count;

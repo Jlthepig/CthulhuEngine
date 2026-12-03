@@ -78,6 +78,20 @@ struct SurfaceTextureStyle {
   friend constexpr bool operator==(const SurfaceTextureStyle &,
                                    const SurfaceTextureStyle &) noexcept = default;
 };
+
+struct CornerRivetsStyle {
+  f32 radius = 0.0f;
+  f32 inset = 6.0f;
+  Color bodyColor = Color::transparent();
+  Color rimColor = Color::transparent();
+  Color highlightColor = Color::transparent();
+  Color shadowColor = Color::transparent();
+  Color slotColor = Color::transparent();
+
+  friend constexpr bool operator==(const CornerRivetsStyle &,
+                                   const CornerRivetsStyle &) noexcept = default;
+};
+
 struct VisualStyle {
   f32 cornerRadius = 0.0f;
   f32 borderWidth = 0.0f;
@@ -90,6 +104,7 @@ struct VisualStyle {
   CheckboxShape checkboxShape = CheckboxShape::Square;
   BevelStyle bevel{};
   SurfaceTextureStyle surfaceTexture{};
+  CornerRivetsStyle cornerRivets{};
 
   std::array<StateStyle, StyleStateCount> states{};
 

@@ -344,6 +344,27 @@ struct StyleSurfaceTextureProperty {
   }
 };
 
+struct StyleCornerRivetsProperty {
+  StyleTarget target;
+
+  StyleCornerRivetsProperty &operator=(const CornerRivetsStyle &value) noexcept {
+    if (VisualStyle *style = target.style()) {
+      if (!(style->cornerRivets == value)) {
+        style->cornerRivets = value;
+        target.dirty();
+      }
+    }
+    return *this;
+  }
+
+  operator CornerRivetsStyle() const noexcept {
+    if (const VisualStyle *style = target.style()) {
+      return style->cornerRivets;
+    }
+    return CornerRivetsStyle{};
+  }
+};
+
 struct StyleGradientProperty {
   StyleTarget target;
   StyleState state;
@@ -466,6 +487,7 @@ public:
   detail::StyleCheckboxShapeProperty checkboxShape;
   detail::StyleBevelProperty bevel;
   detail::StyleSurfaceTextureProperty surfaceTexture;
+  detail::StyleCornerRivetsProperty cornerRivets;
 
   detail::StyleStateProxy normal;
   detail::StyleStateProxy hovered;
@@ -481,6 +503,7 @@ public:
         pressedOffsetY{target, &VisualStyle::pressedOffsetY}, shadow{target},
         focusRing{target}, accentEdge{target}, cornerStyle{target}, 
         checkboxShape{target}, bevel{target}, surfaceTexture{target},
+        cornerRivets{target},
         normal{target, StyleState::Normal}, hovered{target, StyleState::Hovered},
         active{target, StyleState::Active},
         disabled{target, StyleState::Disabled},

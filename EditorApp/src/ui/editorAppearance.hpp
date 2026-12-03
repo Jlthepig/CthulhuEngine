@@ -14,6 +14,10 @@ enum class EditorThemeId : std::uint8_t
     Grimoire,
     Atelier,
     Monolith,
+    Copperplate,
+    Obsidian,
+    Blueprint,
+    Kintsugi,
     Count
 };
 

@@ -501,6 +501,383 @@ EditorThemeSpec makeMonolith() noexcept
     s.hasStatusSigil = true;
     return s;
 }
+
+EditorThemeSpec makeCopperplate() noexcept
+{
+    EditorThemeSpec s{};
+    s.id = EditorThemeId::Copperplate;
+    s.displayName = "Copperplate";
+    s.badgeText = "COPPERPLATE";
+    s.assetFolder = "copperplate";
+
+    Theme &t = s.base;
+    t = octogui::darkTheme();
+    t.background = Color::fromRGBA8(18, 13, 10);
+    t.surface = Color::fromRGBA8(28, 21, 17);
+    t.surfaceRaised = Color::fromRGBA8(40, 30, 24);
+    t.surfaceHovered = Color::fromRGBA8(52, 39, 31);
+    t.surfaceActive = Color::fromRGBA8(24, 18, 14);
+    t.surfaceDisabled = Color::fromRGBA8(24, 19, 16);
+    t.border = Color::fromRGBA8(66, 49, 38);
+    t.borderStrong = Color::fromRGBA8(104, 76, 56);
+    t.borderDisabled = Color::fromRGBA8(46, 35, 28);
+    t.accent = Color::fromRGBA8(212, 132, 74);
+    t.accentHovered = Color::fromRGBA8(228, 152, 94);
+    t.accentActive = Color::fromRGBA8(180, 106, 54);
+    t.accentText = Color::fromRGBA8(20, 12, 7);
+    t.focus = Color::fromRGBA8(232, 158, 98);
+    t.text = Color::fromRGBA8(240, 231, 218);
+    t.textMuted = Color::fromRGBA8(168, 148, 130);
+    t.textDisabled = Color::fromRGBA8(106, 90, 78);
+    t.panelRadius = 4.0f;
+    t.controlRadius = 3.0f;
+    t.smallRadius = 2.0f;
+    t.borderWidth = 1.0f;
+    t.elevationMedium = ShadowStyle{Color::black().withAlpha(0.58f), Vec2{0.0f, 4.0f}, 14.0f, 0.0f};
+    t.elevationHigh = ShadowStyle{Color::black().withAlpha(0.72f), Vec2{0.0f, 8.0f}, 26.0f, 0.0f};
+
+    s.panelBgSecondary = Color::fromRGBA8(22, 16, 13);
+    s.wellBg = Color::fromRGBA8(15, 11, 9);
+    s.wellBorder = Color::fromRGBA8(68, 50, 39);
+    s.wellText = t.text;
+    s.panelTitleText = Color::fromRGBA8(234, 206, 170);
+    s.ornamentPrimary = Color::fromRGBA8(206, 142, 84);
+    s.ornamentSecondary = Color::fromRGBA8(84, 178, 162);
+    s.accentDeep = Color::fromRGBA8(152, 86, 42);
+    s.treeSelectionAccent = t.accent;
+    s.liveColor = Color::fromRGBA8(82, 196, 174);
+    s.warningColor = Color::fromRGBA8(236, 188, 88);
+    s.dangerColor = Color::fromRGBA8(224, 96, 86);
+    s.axisX = Color::fromRGBA8(226, 96, 88);
+    s.axisY = Color::fromRGBA8(116, 198, 128);
+    s.axisZ = Color::fromRGBA8(98, 162, 224);
+
+    s.topBarGradient = vgrad(Color::fromRGBA8(36, 27, 21), Color::fromRGBA8(22, 16, 13));
+    s.headerGradient = vgrad(Color::fromRGBA8(38, 28, 22), Color::fromRGBA8(25, 19, 15));
+    s.buttonNormalGradient = vgrad(Color::fromRGBA8(46, 35, 28), Color::fromRGBA8(33, 25, 20));
+    s.buttonHoverGradient = vgrad(Color::fromRGBA8(58, 44, 35), Color::fromRGBA8(42, 32, 25));
+    s.buttonActiveGradient = vgrad(Color::fromRGBA8(22, 16, 13), Color::fromRGBA8(30, 22, 18));
+    s.primaryGradient = vgrad(t.accent, s.accentDeep);
+    s.primaryHoverGradient = vgrad(t.accentHovered, Color::fromRGBA8(176, 102, 52));
+    s.primaryActiveGradient = vgrad(s.accentDeep, Color::fromRGBA8(124, 68, 32));
+
+    s.panelBevel =
+        BevelStyle{s.ornamentPrimary.withAlpha(0.24f), Color::transparent(), s.ornamentPrimary.withAlpha(0.14f)};
+    s.controlBevel =
+        BevelStyle{Color::fromRGBA8(248, 216, 180).withAlpha(0.15f), Color::black().withAlpha(0.30f), Color::transparent()};
+    s.wellBevel = BevelStyle{Color::black().withAlpha(0.72f), s.ornamentPrimary.withAlpha(0.18f), Color::transparent()};
+    s.panelRivets = octogui::CornerRivetsStyle{
+        2.4f,
+        5.0f,
+        Color::fromRGBA8(204, 134, 78),
+        Color::fromRGBA8(92, 58, 36),
+        Color::fromRGBA8(255, 232, 198).withAlpha(0.82f),
+        Color::fromRGBA8(8, 5, 3).withAlpha(0.78f),
+        Color::fromRGBA8(28, 16, 10).withAlpha(0.75f)};
+
+    s.panelShadow = ShadowStyle{Color::black().withAlpha(0.62f), Vec2{0.0f, 4.0f}, 12.0f, 0.0f};
+    s.topBarShadow = ShadowStyle{Color::black().withAlpha(0.58f), Vec2{0.0f, 2.0f}, 8.0f, 0.0f};
+    s.controlShadow = ShadowStyle{Color::black().withAlpha(0.45f), Vec2{0.0f, 1.0f}, 3.0f, 0.0f};
+    s.activeGlowShadow = ShadowStyle{t.accent.withAlpha(0.30f), Vec2{0.0f, 0.0f}, 8.0f, 0.0f};
+
+    s.pressedOffsetY = 1.0f;
+    s.seamGap = 4.0f;
+    s.componentHeaderLeftAccent = true;
+    s.activeToolBottomLed = true;
+    s.bodyFontFile = "Inter-Medium.ttf";
+    s.bodyFontSize = 14;
+    s.headingFontFile = "SourceSerif4-SemiBold.ttf";
+    s.headingFontSize = 15;
+    s.monoFontFile = "JetBrainsMono-Medium.ttf";
+    s.monoFontSize = 13;
+    s.hasGrain = true;
+    return s;
+}
+
+EditorThemeSpec makeObsidian() noexcept
+{
+    EditorThemeSpec s{};
+    s.id = EditorThemeId::Obsidian;
+    s.displayName = "Obsidian";
+    s.badgeText = "OBSIDIAN";
+    s.assetFolder = "obsidian";
+
+    Theme &t = s.base;
+    t = octogui::darkTheme();
+    t.background = Color::fromRGBA8(9, 8, 12);
+    t.surface = Color::fromRGBA8(22, 20, 28);
+    t.surfaceRaised = Color::fromRGBA8(31, 28, 39);
+    t.surfaceHovered = Color::fromRGBA8(43, 39, 54);
+    t.surfaceActive = Color::fromRGBA8(18, 16, 23);
+    t.surfaceDisabled = Color::fromRGBA8(19, 17, 24);
+    t.border = Color::fromRGBA8(46, 41, 58);
+    t.borderStrong = Color::fromRGBA8(78, 70, 96);
+    t.borderDisabled = Color::fromRGBA8(33, 30, 42);
+    t.accent = Color::fromRGBA8(224, 49, 75);
+    t.accentHovered = Color::fromRGBA8(242, 74, 98);
+    t.accentActive = Color::fromRGBA8(182, 34, 58);
+    t.accentText = Color::white();
+    t.focus = Color::fromRGBA8(245, 76, 102);
+    t.text = Color::fromRGBA8(236, 234, 242);
+    t.textMuted = Color::fromRGBA8(154, 148, 168);
+    t.textDisabled = Color::fromRGBA8(92, 87, 104);
+    t.panelRadius = 3.0f;
+    t.controlRadius = 2.0f;
+    t.smallRadius = 2.0f;
+    t.borderWidth = 1.0f;
+    t.elevationMedium = ShadowStyle{Color::black().withAlpha(0.60f), Vec2{0.0f, 4.0f}, 14.0f, 0.0f};
+    t.elevationHigh = ShadowStyle{Color::black().withAlpha(0.76f), Vec2{0.0f, 8.0f}, 26.0f, 0.0f};
+
+    s.panelBgSecondary = Color::fromRGBA8(17, 15, 22);
+    s.wellBg = Color::fromRGBA8(6, 5, 8);
+    s.wellBorder = Color::fromRGBA8(36, 32, 46);
+    s.wellText = Color::fromRGBA8(240, 238, 248);
+    s.panelTitleText = Color::fromRGBA8(232, 228, 240);
+    s.ornamentPrimary = Color::fromRGBA8(196, 188, 212);
+    s.ornamentSecondary = t.accent;
+    s.accentDeep = Color::fromRGBA8(154, 26, 48);
+    s.treeSelectionAccent = t.accent;
+    s.liveColor = Color::fromRGBA8(72, 224, 158);
+    s.warningColor = Color::fromRGBA8(242, 188, 72);
+    s.dangerColor = Color::fromRGBA8(248, 86, 104);
+    s.axisX = Color::fromRGBA8(240, 74, 92);
+    s.axisY = Color::fromRGBA8(78, 214, 138);
+    s.axisZ = Color::fromRGBA8(86, 158, 248);
+
+    s.panelGradient = LinearGradient{
+        t.surface,
+        Color::fromRGBA8(58, 20, 35),
+        Vec2{0.22f, 1.0f},
+        true,
+        0.62f,
+        1.0f};
+    s.topBarGradient = vgrad(Color::fromRGBA8(27, 24, 34), Color::fromRGBA8(15, 13, 19));
+    s.headerGradient = vgrad(Color::fromRGBA8(29, 26, 37), Color::fromRGBA8(19, 17, 25));
+    s.buttonNormalGradient = vgrad(Color::fromRGBA8(37, 33, 46), Color::fromRGBA8(26, 23, 33));
+    s.buttonHoverGradient = vgrad(Color::fromRGBA8(49, 44, 62), Color::fromRGBA8(35, 31, 44));
+    s.buttonActiveGradient = vgrad(Color::fromRGBA8(16, 14, 21), Color::fromRGBA8(23, 20, 29));
+    s.primaryGradient = vgrad(t.accent, s.accentDeep);
+    s.primaryHoverGradient = vgrad(t.accentHovered, Color::fromRGBA8(184, 36, 60));
+    s.primaryActiveGradient = vgrad(s.accentDeep, Color::fromRGBA8(122, 18, 36));
+
+    s.panelBevel = BevelStyle{Color::fromRGBA8(228, 224, 245).withAlpha(0.13f),
+                              Color::black().withAlpha(0.55f),
+                              Color::fromRGBA8(210, 200, 230).withAlpha(0.06f)};
+    s.controlBevel = BevelStyle{Color::white().withAlpha(0.14f), Color::black().withAlpha(0.35f), Color::transparent()};
+    s.wellBevel = BevelStyle{Color::black().withAlpha(0.92f),
+                             Color::fromRGBA8(220, 215, 240).withAlpha(0.09f),
+                             Color::transparent()};
+
+    s.panelShadow = ShadowStyle{Color::black().withAlpha(0.62f), Vec2{0.0f, 3.0f}, 10.0f, 0.0f};
+    s.topBarShadow = ShadowStyle{Color::black().withAlpha(0.64f), Vec2{0.0f, 2.0f}, 10.0f, 0.0f};
+    s.controlShadow = ShadowStyle{Color::black().withAlpha(0.48f), Vec2{0.0f, 1.0f}, 3.0f, 0.0f};
+    s.activeGlowShadow = ShadowStyle{t.accent.withAlpha(0.42f), Vec2{0.0f, 0.0f}, 9.0f, 0.0f};
+
+    s.checkboxShape = CheckboxShape::Diamond;
+    s.pressedOffsetY = 1.0f;
+    s.seamGap = 3.0f;
+    s.componentHeaderLeftAccent = true;
+    s.activeToolBottomLed = true;
+    s.bodyFontFile = "Inter-Medium.ttf";
+    s.bodyFontSize = 14;
+    s.headingFontFile = "SpaceGrotesk-SemiBold.ttf";
+    s.headingFontSize = 14;
+    s.monoFontFile = "JetBrainsMono-Medium.ttf";
+    s.monoFontSize = 13;
+    s.hasGrain = true;
+    return s;
+}
+
+EditorThemeSpec makeBlueprint() noexcept
+{
+    EditorThemeSpec s{};
+    s.id = EditorThemeId::Blueprint;
+    s.displayName = "Blueprint";
+    s.badgeText = "BLUEPRINT";
+    s.assetFolder = "blueprint";
+
+    Theme &t = s.base;
+    t = octogui::darkTheme();
+    t.background = Color::fromRGBA8(14, 28, 49);
+    t.surface = Color::fromRGBA8(23, 45, 76);
+    t.surfaceRaised = Color::fromRGBA8(31, 59, 98);
+    t.surfaceHovered = Color::fromRGBA8(41, 75, 122);
+    t.surfaceActive = Color::fromRGBA8(16, 33, 57);
+    t.surfaceDisabled = Color::fromRGBA8(20, 39, 66);
+    t.border = Color::fromRGBA8(68, 108, 160);
+    t.borderStrong = Color::fromRGBA8(122, 166, 218);
+    t.borderDisabled = Color::fromRGBA8(44, 72, 110);
+    t.accent = Color::fromRGBA8(78, 198, 255);
+    t.accentHovered = Color::fromRGBA8(118, 214, 255);
+    t.accentActive = Color::fromRGBA8(48, 168, 226);
+    t.accentText = Color::fromRGBA8(8, 20, 36);
+    t.focus = Color::fromRGBA8(245, 204, 86);
+    t.text = Color::fromRGBA8(235, 244, 255);
+    t.textMuted = Color::fromRGBA8(158, 188, 224);
+    t.textDisabled = Color::fromRGBA8(96, 126, 164);
+    t.panelRadius = 0.0f;
+    t.controlRadius = 0.0f;
+    t.smallRadius = 0.0f;
+    t.borderWidth = 1.0f;
+    t.elevationMedium = ShadowStyle{Color::fromRGBA8(6, 14, 28).withAlpha(0.55f), Vec2{0.0f, 3.0f}, 10.0f, 0.0f};
+    t.elevationHigh = ShadowStyle{Color::fromRGBA8(6, 14, 28).withAlpha(0.68f), Vec2{0.0f, 6.0f}, 20.0f, 0.0f};
+
+    s.panelBgSecondary = Color::fromRGBA8(18, 36, 62);
+    s.wellBg = Color::fromRGBA8(13, 27, 47);
+    s.wellBorder = Color::fromRGBA8(58, 96, 146);
+    s.wellText = t.text;
+    s.panelTitleText = Color::fromRGBA8(235, 244, 255);
+    s.ornamentPrimary = Color::fromRGBA8(245, 204, 86);
+    s.ornamentSecondary = t.accent;
+    s.accentDeep = Color::fromRGBA8(36, 134, 192);
+    s.treeSelectionAccent = t.focus;
+    s.liveColor = Color::fromRGBA8(94, 232, 168);
+    s.warningColor = Color::fromRGBA8(248, 204, 86);
+    s.dangerColor = Color::fromRGBA8(255, 102, 108);
+    s.axisX = Color::fromRGBA8(255, 102, 108);
+    s.axisY = Color::fromRGBA8(98, 228, 146);
+    s.axisZ = Color::fromRGBA8(94, 186, 255);
+
+    s.panelGradient = LinearGradient{
+        t.surface,
+        Color::fromRGBA8(16, 32, 56),
+        Vec2{0.0f, 1.0f},
+        true,
+        0.55f,
+        1.0f};
+    s.topBarGradient = vgrad(Color::fromRGBA8(26, 51, 86), Color::fromRGBA8(17, 35, 60));
+    s.headerGradient = vgrad(Color::fromRGBA8(28, 55, 92), Color::fromRGBA8(19, 39, 67));
+    s.buttonNormalGradient = vgrad(Color::fromRGBA8(35, 66, 108), Color::fromRGBA8(26, 51, 86));
+    s.buttonHoverGradient = vgrad(Color::fromRGBA8(46, 84, 134), Color::fromRGBA8(34, 65, 106));
+    s.buttonActiveGradient = vgrad(Color::fromRGBA8(16, 33, 57), Color::fromRGBA8(22, 43, 73));
+    s.primaryGradient = vgrad(t.accent, s.accentDeep);
+    s.primaryHoverGradient = vgrad(t.accentHovered, Color::fromRGBA8(46, 156, 218));
+    s.primaryActiveGradient = vgrad(s.accentDeep, Color::fromRGBA8(24, 104, 156));
+
+    s.panelBevel = BevelStyle{Color::fromRGBA8(196, 224, 255).withAlpha(0.18f),
+                              Color::fromRGBA8(6, 14, 28).withAlpha(0.42f),
+                              Color::fromRGBA8(180, 214, 255).withAlpha(0.08f)};
+    s.controlBevel = BevelStyle{Color::fromRGBA8(210, 232, 255).withAlpha(0.18f),
+                                Color::fromRGBA8(6, 14, 28).withAlpha(0.32f),
+                                Color::transparent()};
+    s.wellBevel = BevelStyle{Color::fromRGBA8(6, 14, 28).withAlpha(0.65f),
+                             Color::fromRGBA8(170, 208, 255).withAlpha(0.16f),
+                             Color::transparent()};
+
+    s.panelShadow = ShadowStyle{Color::fromRGBA8(6, 14, 28).withAlpha(0.45f), Vec2{0.0f, 2.0f}, 6.0f, 0.0f};
+    s.topBarShadow = ShadowStyle{Color::fromRGBA8(6, 14, 28).withAlpha(0.48f), Vec2{0.0f, 2.0f}, 8.0f, 0.0f};
+    s.controlShadow = ShadowStyle{Color::fromRGBA8(6, 14, 28).withAlpha(0.34f), Vec2{0.0f, 1.0f}, 2.0f, 0.0f};
+    s.activeGlowShadow = ShadowStyle{t.focus.withAlpha(0.30f), Vec2{0.0f, 0.0f}, 7.0f, 0.0f};
+
+    s.pressedOffsetY = 1.0f;
+    s.seamGap = 3.0f;
+    s.componentHeaderLeftAccent = true;
+    s.activeToolBottomLed = true;
+    s.bodyFontFile = "Inter-Medium.ttf";
+    s.bodyFontSize = 14;
+    s.headingFontFile = "JetBrainsMono-Medium.ttf";
+    s.headingFontSize = 13;
+    s.monoFontFile = "JetBrainsMono-Medium.ttf";
+    s.monoFontSize = 13;
+    s.hasGrain = true;
+    return s;
+}
+
+EditorThemeSpec makeKintsugi() noexcept
+{
+    EditorThemeSpec s{};
+    s.id = EditorThemeId::Kintsugi;
+    s.displayName = "Kintsugi";
+    s.badgeText = "KINTSUGI";
+    s.assetFolder = "kintsugi";
+
+    Theme &t = s.base;
+    t = octogui::darkTheme();
+    t.background = Color::fromRGBA8(8, 8, 7);
+    t.surface = Color::fromRGBA8(19, 18, 16);
+    t.surfaceRaised = Color::fromRGBA8(28, 26, 23);
+    t.surfaceHovered = Color::fromRGBA8(39, 36, 31);
+    t.surfaceActive = Color::fromRGBA8(15, 14, 12);
+    t.surfaceDisabled = Color::fromRGBA8(16, 15, 14);
+    t.border = Color::fromRGBA8(42, 39, 35);
+    t.borderStrong = Color::fromRGBA8(66, 61, 54);
+    t.borderDisabled = Color::fromRGBA8(30, 28, 25);
+    t.accent = Color::fromRGBA8(226, 180, 82);
+    t.accentHovered = Color::fromRGBA8(240, 198, 106);
+    t.accentActive = Color::fromRGBA8(188, 144, 56);
+    t.accentText = Color::fromRGBA8(14, 11, 6);
+    t.focus = Color::fromRGBA8(242, 202, 108);
+    t.text = Color::fromRGBA8(242, 237, 228);
+    t.textMuted = Color::fromRGBA8(158, 150, 138);
+    t.textDisabled = Color::fromRGBA8(96, 90, 82);
+    t.panelRadius = 2.0f;
+    t.controlRadius = 2.0f;
+    t.smallRadius = 2.0f;
+    t.borderWidth = 1.0f;
+    t.elevationMedium = ShadowStyle{Color::black().withAlpha(0.62f), Vec2{0.0f, 4.0f}, 14.0f, 0.0f};
+    t.elevationHigh = ShadowStyle{Color::black().withAlpha(0.76f), Vec2{0.0f, 8.0f}, 26.0f, 0.0f};
+
+    s.panelBgSecondary = Color::fromRGBA8(14, 13, 12);
+    s.wellBg = Color::fromRGBA8(6, 6, 5);
+    s.wellBorder = Color::fromRGBA8(35, 32, 29);
+    s.wellText = t.text;
+    s.panelTitleText = Color::fromRGBA8(242, 235, 220);
+    s.ornamentPrimary = Color::fromRGBA8(226, 180, 82);
+    s.ornamentSecondary = Color::fromRGBA8(217, 67, 54);
+    s.accentDeep = Color::fromRGBA8(156, 116, 40);
+    s.treeSelectionAccent = t.accent;
+    s.liveColor = Color::fromRGBA8(84, 214, 152);
+    s.warningColor = Color::fromRGBA8(240, 194, 88);
+    s.dangerColor = Color::fromRGBA8(217, 67, 54);
+    s.axisX = Color::fromRGBA8(224, 82, 74);
+    s.axisY = Color::fromRGBA8(98, 206, 134);
+    s.axisZ = Color::fromRGBA8(94, 162, 236);
+
+    s.panelGradient = LinearGradient{
+        t.surface,
+        Color::fromRGBA8(42, 32, 18),
+        Vec2{0.18f, 1.0f},
+        true,
+        0.68f,
+        1.0f};
+    s.topBarGradient = vgrad(Color::fromRGBA8(22, 21, 18), Color::fromRGBA8(12, 11, 10));
+    s.headerGradient = vgrad(Color::fromRGBA8(24, 22, 19), Color::fromRGBA8(15, 14, 12));
+    s.buttonNormalGradient = vgrad(Color::fromRGBA8(33, 30, 26), Color::fromRGBA8(23, 21, 18));
+    s.buttonHoverGradient = vgrad(Color::fromRGBA8(45, 41, 35), Color::fromRGBA8(32, 29, 25));
+    s.buttonActiveGradient = vgrad(Color::fromRGBA8(14, 13, 11), Color::fromRGBA8(20, 18, 16));
+    s.primaryGradient = vgrad(t.accent, s.accentDeep);
+    s.primaryHoverGradient = vgrad(t.accentHovered, Color::fromRGBA8(184, 138, 52));
+    s.primaryActiveGradient = vgrad(s.accentDeep, Color::fromRGBA8(126, 92, 28));
+
+    s.panelBevel = BevelStyle{Color::fromRGBA8(232, 188, 92).withAlpha(0.30f),
+                              Color::black().withAlpha(0.60f),
+                              Color::transparent()};
+    s.controlBevel = BevelStyle{Color::fromRGBA8(244, 212, 134).withAlpha(0.22f),
+                                Color::black().withAlpha(0.38f),
+                                Color::transparent()};
+    s.wellBevel = BevelStyle{Color::black().withAlpha(0.90f),
+                             Color::fromRGBA8(232, 188, 92).withAlpha(0.20f),
+                             Color::transparent()};
+
+    s.panelShadow = ShadowStyle{Color::black().withAlpha(0.64f), Vec2{0.0f, 3.0f}, 10.0f, 0.0f};
+    s.topBarShadow = ShadowStyle{Color::black().withAlpha(0.66f), Vec2{0.0f, 2.0f}, 10.0f, 0.0f};
+    s.controlShadow = ShadowStyle{Color::black().withAlpha(0.48f), Vec2{0.0f, 1.0f}, 3.0f, 0.0f};
+    s.activeGlowShadow = ShadowStyle{t.accent.withAlpha(0.34f), Vec2{0.0f, 0.0f}, 8.0f, 0.0f};
+
+    s.checkboxShape = CheckboxShape::Diamond;
+    s.pressedOffsetY = 1.0f;
+    s.seamGap = 3.0f;
+    s.componentHeaderLeftAccent = true;
+    s.activeToolBottomLed = true;
+    s.bodyFontFile = "Inter-Medium.ttf";
+    s.bodyFontSize = 14;
+    s.headingFontFile = "SourceSerif4-SemiBold.ttf";
+    s.headingFontSize = 15;
+    s.monoFontFile = "JetBrainsMono-Medium.ttf";
+    s.monoFontSize = 13;
+    s.hasGrain = true;
+    return s;
+}
 } // namespace
 
 octogui::Theme cthulhuTheme() noexcept
@@ -546,7 +923,11 @@ const EditorThemeSpec &editorThemeSpec(EditorThemeId id) noexcept
                                                                      makeIronworks(),
                                                                      makeGrimoire(),
                                                                      makeAtelier(),
-                                                                     makeMonolith()};
+                                                                     makeMonolith(),
+                                                                     makeCopperplate(),
+                                                                     makeObsidian(),
+                                                                     makeBlueprint(),
+                                                                     makeKintsugi()};
     const auto index = static_cast<std::size_t>(id);
     return specs[index < EditorThemeCount ? index : 0];
 }
@@ -558,7 +939,11 @@ const std::array<EditorThemeId, EditorThemeCount> &allEditorThemes() noexcept
                                                                      EditorThemeId::Ironworks,
                                                                      EditorThemeId::Grimoire,
                                                                      EditorThemeId::Atelier,
-                                                                     EditorThemeId::Monolith};
+                                                                     EditorThemeId::Monolith,
+                                                                     EditorThemeId::Copperplate,
+                                                                     EditorThemeId::Obsidian,
+                                                                     EditorThemeId::Blueprint,
+                                                                     EditorThemeId::Kintsugi};
     return ids;
 }
 } // namespace Cthulhu::Editor

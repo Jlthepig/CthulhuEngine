@@ -38,6 +38,7 @@ struct EditorThemeSpec
     octogui::Color axisY{};
     octogui::Color axisZ{};
 
+    octogui::LinearGradient panelGradient{};
     octogui::LinearGradient topBarGradient{};
     octogui::LinearGradient headerGradient{};
     octogui::LinearGradient buttonNormalGradient{};
@@ -50,6 +51,7 @@ struct EditorThemeSpec
     octogui::BevelStyle panelBevel{};
     octogui::BevelStyle controlBevel{};
     octogui::BevelStyle wellBevel{};
+    octogui::CornerRivetsStyle panelRivets{};
 
     octogui::ShadowStyle panelShadow{};
     octogui::ShadowStyle topBarShadow{};

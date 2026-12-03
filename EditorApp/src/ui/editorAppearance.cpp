@@ -117,6 +117,14 @@ std::string_view editorThemeKey(EditorThemeId id) noexcept
             return "atelier";
         case EditorThemeId::Monolith:
             return "monolith";
+        case EditorThemeId::Copperplate:
+            return "copperplate";
+        case EditorThemeId::Obsidian:
+            return "obsidian";
+        case EditorThemeId::Blueprint:
+            return "blueprint";
+        case EditorThemeId::Kintsugi:
+            return "kintsugi";
         case EditorThemeId::Count:
             break;
     }

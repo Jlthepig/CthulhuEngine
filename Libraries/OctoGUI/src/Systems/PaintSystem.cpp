@@ -110,6 +110,54 @@ void paintVerticalScrollbar(const Tree &tree, DrawList &drawList,
   drawList.addRoundedRectFilled(geometry.thumb, thumbColor, thumbRadius);
 }
 
+void paintCornerRivets(DrawList &list, Rect rect,
+                       const CornerRivetsStyle &rivets) {
+  const f32 r = rivets.radius;
+  const f32 inset = rivets.inset;
+  if (r <= 0.0f || rect.w < inset * 2.0f + r * 4.0f ||
+      rect.h < inset * 2.0f + r * 4.0f) {
+    return;
+  }
+
+  const Vec2 centers[4] = {
+      {rect.x + inset, rect.y + inset},
+      {rect.maxX() - inset, rect.y + inset},
+      {rect.x + inset, rect.maxY() - inset},
+      {rect.maxX() - inset, rect.maxY() - inset},
+  };
+
+  for (int i = 0; i < 4; ++i) {
+    const Vec2 c = centers[i];
+    if (!rivets.shadowColor.isTransparent()) {
+      const f32 sr = r + 0.7f;
+      list.addRoundedRectFilled(
+          Rect{c.x - sr, c.y - sr + 0.75f, sr * 2.0f, sr * 2.0f},
+          rivets.shadowColor, sr);
+    }
+    if (!rivets.rimColor.isTransparent()) {
+      list.addRoundedRectFilled(
+          Rect{c.x - r, c.y - r, r * 2.0f, r * 2.0f},
+          rivets.rimColor, r);
+    }
+    const f32 br = r > 0.65f ? r - 0.65f : r;
+    list.addRoundedRectFilled(
+        Rect{c.x - br, c.y - br, br * 2.0f, br * 2.0f},
+        rivets.bodyColor, br);
+    if (!rivets.slotColor.isTransparent() && br >= 1.5f) {
+      const f32 d = br * 0.58f;
+      const f32 sx = (i == 0 || i == 3) ? d : -d;
+      list.addLine(Vec2{c.x - sx, c.y - d}, Vec2{c.x + sx, c.y + d},
+                   rivets.slotColor, 0.85f);
+    }
+    if (!rivets.highlightColor.isTransparent()) {
+      const f32 hr = 0.75f;
+      list.addRoundedRectFilled(
+          Rect{c.x - r * 0.34f - hr, c.y - r * 0.34f - hr, hr * 2.0f, hr * 2.0f},
+          rivets.highlightColor, hr);
+    }
+  }
+}
+
 } // namespace
 
 DrawList &PaintSystem::drawList() noexcept { return drawListData; }
@@ -406,6 +454,11 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
 
   if (layoutStyle && layoutStyle->scrollY) {
     paintVerticalScrollbar(tree, cache, node, interaction, rect);
+  }
+
+  if (visualStyle && visualStyle->cornerRivets.radius > 0.0f &&
+      !visualStyle->cornerRivets.bodyColor.isTransparent()) {
+    paintCornerRivets(cache, paintRect, visualStyle->cornerRivets);
   }
 
   tree.clearPaintDirty(node);

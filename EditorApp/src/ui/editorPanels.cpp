@@ -11,12 +11,13 @@ void stylePanelFrame(Context &ctx, NodeHandle panel, const EditorThemeSpec &spec
 {
     auto style = ctx.style(panel);
     style.all.background = spec.base.surface;
-    style.all.gradient = LinearGradient{};
+    style.all.gradient = spec.panelGradient;
     style.all.border = spec.base.border;
     style.borderWidth = spec.base.borderWidth;
     style.cornerRadius = spec.base.panelRadius;
     style.cornerStyle = spec.cornerStyle;
     style.bevel = spec.panelBevel;
+    style.cornerRivets = spec.panelRivets;
     style.shadow = spec.panelShadow;
     if (spec.hasGrain && textures.grain.isValid())
         style.surfaceTexture = SurfaceTextureStyle{textures.grain, Vec2{128.0f, 128.0f}, Color::white()};
