@@ -42,6 +42,7 @@ class Input
 
     static bool setEnabled(bool value) noexcept;
     static void suppressMouseButtonUntilRelease(int button) noexcept;
+    static void setKeyState(int key, bool down) noexcept;
 
     static float getMouseX();
     static float getMouseY();

@@ -65,6 +65,7 @@ class PhysicsWorld
 
     bool init(const PhysicsConfig &config);
     void step(float deltaTime);
+    void resetAccumulator() noexcept;
     void (*onFixedUpdate)(void *context, float fixedDt) = nullptr;
     void *onFixedUpdateContext = nullptr;
     float getInterpolationAlpha();

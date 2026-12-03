@@ -199,6 +199,11 @@ void PhysicsWorld::step(float deltaTime)
     }
 }
 
+void PhysicsWorld::resetAccumulator() noexcept
+{
+    physicsAccumulator = 0.0;
+}
+
 std::optional<uint32_t> PhysicsWorld::addStaticBox(glm::vec3 position, glm::quat rotation, glm::vec3 halfExtent)
 {
     if (!physicsSystem)

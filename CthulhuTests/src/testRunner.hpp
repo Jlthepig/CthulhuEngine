@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/testsGameplayInput.hpp"
+#include "runtime/testsPlayerMovement.hpp"
 #include "scribe/testsPlayerPlacement.hpp"
 #include "testCommon.hpp"
 #include "project/testsProjectInput.hpp"
@@ -87,6 +88,7 @@ inline int run(Engine& engine)
 	validateInputRouting(engine, r);
 	validateGameplayInput(engine, r);
 	validateMouseLook(engine, r);
+	validatePlayerMovement(engine, r);
 	validatePlayerPlacement(engine, r);
 	validateSceneSnapshot(engine, r);
 	validatePlayStop(engine, r);

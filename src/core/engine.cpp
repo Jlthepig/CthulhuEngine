@@ -466,6 +466,7 @@ bool Engine::restoreEditScene(const Scene::SceneSnapshot &snapshot)
 void Engine::activateScene(std::unique_ptr<Scene::Scene> newScene, bool newDocument)
 {
     releaseActiveScene();
+    physicsWorld.resetAccumulator();
 
     activeScene = std::move(newScene);
     if (newDocument)
@@ -619,16 +620,6 @@ void Engine::processFixedUpdate(float fixedDt)
 {
     gameplayInput.beginStep();
 
-    // TEMP 4.7: remove when 4.10 consumes gameplay input.
-    for (std::size_t i = 0; i < gameplayInput.actionCount(); ++i)
-    {
-        const auto &state = gameplayInput.actionState(i);
-        if (state.pressCount > 0)
-            Log::Print("INPUT " + gameplayInput.map().actions[i].name + " x" + std::to_string(state.pressCount),
-                       "Gameplay",
-                       LogType::LOG_INFO);
-    }
-
     if (!activeScene)
     {
         return;
@@ -653,6 +644,61 @@ void Engine::processFixedUpdate(float fixedDt)
                                             });
     });
 
+    const auto &moveForward = gameplayInput.control(Project::InputControl::MoveForward);
+    const auto &moveBackward = gameplayInput.control(Project::InputControl::MoveBackward);
+    const auto &moveLeft = gameplayInput.control(Project::InputControl::MoveLeft);
+    const auto &moveRight = gameplayInput.control(Project::InputControl::MoveRight);
+    const auto &jump = gameplayInput.control(Project::InputControl::Jump);
+
+    const float forwardAxis = (moveForward.down ? 1.0f : 0.0f) - (moveBackward.down ? 1.0f : 0.0f);
+    const float rightAxis = (moveRight.down ? 1.0f : 0.0f) - (moveLeft.down ? 1.0f : 0.0f);
+    const bool jumpPressed = jump.pressCount > 0;
+
+    activeScene->getWorld().each([forwardAxis, rightAxis, jumpPressed](
+                                     flecs::entity entity,
+                                     const Scene::CharacterControllerComponent &config,
+                                     Scene::CharacterControllerRuntimeComponent &runtime) {
+        if (!runtime.character || !entity.has<Scene::TagActive>() || !entity.has<Scene::TagPlayer>())
+        {
+            return;
+        }
+
+        glm::vec3 moveDirection{0.0f};
+        if (forwardAxis != 0.0f || rightAxis != 0.0f)
+        {
+            const Scene::WorldTransform world = Scene::getWorldTransform(entity);
+            glm::vec3 forward = world.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+            forward.y = 0.0f;
+
+            const float forwardLenSq = glm::dot(forward, forward);
+            if (std::isfinite(forwardLenSq) && forwardLenSq > 1.0e-8f)
+            {
+                forward /= std::sqrt(forwardLenSq);
+            }
+            else
+            {
+                forward = glm::vec3(0.0f, 0.0f, -1.0f);
+            }
+
+            const glm::vec3 right = glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+            moveDirection = forward * forwardAxis + right * rightAxis;
+
+            const float moveLenSq = glm::dot(moveDirection, moveDirection);
+            if (std::isfinite(moveLenSq) && moveLenSq > 1.0e-8f)
+            {
+                moveDirection /= std::sqrt(moveLenSq);
+            }
+            else
+            {
+                moveDirection = glm::vec3(0.0f);
+            }
+        }
+
+        const float speed = std::isfinite(config.moveSpeed) && config.moveSpeed > 0.0f ? config.moveSpeed : 0.0f;
+        runtime.pendingMove = moveDirection * speed;
+        runtime.pendingJump = jumpPressed;
+    });
+
     activeScene->getWorld().each([fixedDt, this](const Scene::CharacterControllerComponent &config,
                                                  Scene::CharacterControllerRuntimeComponent &runtime) {
         if (!runtime.character)
@@ -662,6 +708,8 @@ void Engine::processFixedUpdate(float fixedDt)
 
         JPH::RVec3 charPos = runtime.character->GetPosition();
         runtime.prevPos = glm::vec3(charPos.GetX(), charPos.GetY(), charPos.GetZ());
+
+        runtime.character->UpdateGroundVelocity();
 
         const bool isOnGround = runtime.character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
 
@@ -696,6 +744,15 @@ void Engine::processFixedUpdate(float fixedDt)
         charPos = runtime.character->GetPosition();
 
         runtime.currentPos = glm::vec3(charPos.GetX(), charPos.GetY(), charPos.GetZ());
+        if (runtime.character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround)
+        {
+            runtime.verticalVelocity = 0.0f;
+        }
+        else if (runtime.verticalVelocity > 0.0f && fixedDt > 0.0f)
+        {
+            const float achievedVerticalVelocity = (runtime.currentPos.y - runtime.prevPos.y) / fixedDt;
+            runtime.verticalVelocity = std::min(runtime.verticalVelocity, achievedVerticalVelocity);
+        }
         runtime.pendingJump = false;
     });
 }
@@ -981,7 +1038,7 @@ bool Engine::prepareFrame()
     return true;
 }
 
-void Engine::advanceSimulation(bool acceptInput)
+void Engine::advanceSimulation(bool acceptInput, std::optional<float> deltaTimeOverride)
 {
     if (state == EngineState::Uninitialized || !glfwWindow)
         return;
@@ -998,7 +1055,8 @@ void Engine::advanceSimulation(bool acceptInput)
 
     const RestoreInput restoreInput{Core::Input::setEnabled(acceptInput)};
 
-    const float simulationDt = simState == SimulationState::Stepping ? physicsWorld.fixedDeltaTime() : deltaTime;
+    const float frameDt = deltaTimeOverride.value_or(deltaTime);
+    const float simulationDt = simState == SimulationState::Stepping ? physicsWorld.fixedDeltaTime() : frameDt;
 
     if (acceptInput && worldMode == WorldMode::Play && simState == SimulationState::Running)
     {
@@ -1030,7 +1088,7 @@ void Engine::advanceSimulation(bool acceptInput)
 
     if (updateCallback)
     {
-        updateCallback(updateContext, deltaTime);
+        updateCallback(updateContext, frameDt);
     }
 
     applyPendingTransition();

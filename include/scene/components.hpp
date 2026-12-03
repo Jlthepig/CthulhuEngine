@@ -94,6 +94,7 @@ struct PhysicsRuntimeComponent
 
 struct CharacterControllerComponent
 {
+    float moveSpeed{5.0f};
     float gravity{-9.81f};
     float jumpVelocity{5.0f};
     float capsuleRadius{0.3f};

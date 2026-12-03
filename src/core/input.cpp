@@ -100,6 +100,14 @@ void Input::suppressMouseButtonUntilRelease(int button) noexcept
     mouseButtonEdges[button] = {};
 }
 
+void Input::setKeyState(int key, bool down) noexcept
+{
+    if (key < GLFW_KEY_SPACE || key > GLFW_KEY_LAST)
+        return;
+
+    currentKeys[key] = down;
+}
+
 void Input::update()
 {
     if (!windowHandle)

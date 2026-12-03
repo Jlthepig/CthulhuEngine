@@ -107,6 +107,13 @@ ComponentDescriptor describeCharacterController()
 {
     auto d = makeComponentDescriptor<CharacterControllerComponent>("CharacterController");
 
+    d.fields.push_back(
+        makeField<CharacterControllerComponent, &CharacterControllerComponent::moveSpeed>("moveSpeed",
+                                                                                          FieldType::Float,
+                                                                                          0.0f,
+                                                                                          unbounded,
+                                                                                          0.1f));
+
     d.fields.push_back(makeField<CharacterControllerComponent, &CharacterControllerComponent::gravity>("gravity",
                                                                                                        FieldType::Float,
                                                                                                        0.0f,

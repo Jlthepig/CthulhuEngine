@@ -87,7 +87,7 @@ class Engine
     bool shouldClose() const;
     void update();
     [[nodiscard]] bool prepareFrame();
-    void advanceSimulation(bool acceptInput = true);
+    void advanceSimulation(bool acceptInput = true, std::optional<float> deltaTimeOverride = std::nullopt);
     void refreshSceneTransforms();
     void render(std::span<const Rendering::OverlayVertex> overlayVertices = {},
                 const Rendering::ModelPreview &preview = {}); // 3d
