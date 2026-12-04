@@ -80,7 +80,7 @@ void ContentBrowserPanel::reloadCatalog(Context &ctx,
     rebuildTree(ctx, project);
 
     searchText.assign(ctx.text(searchInput));
-    appliedType = std::clamp(ctx.comboBoxSelectedIndex(typeFilter), 0, 3);
+    appliedType = std::clamp(ctx.comboBoxSelectedIndex(typeFilter), 0, static_cast<int>(filterTypes.size()));
     showFolder(ctx, destination, false);
     if (sameFolder)
         ctx.setScrollOffsetY(assetScroll, scroll);

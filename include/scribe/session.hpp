@@ -17,6 +17,7 @@
 #include "history.hpp"
 #include "scene.hpp"
 #include "transformValue.hpp"
+#include "weaponDefinition.hpp"
 
 namespace Cthulhu::Project
 {
@@ -183,6 +184,10 @@ class Session
     [[nodiscard]] std::vector<MissingAsset> findMissingAssets();
 
     Result setAudioImportSettings(Assets::AssetId id, const Assets::AudioImportSettings &settings);
+
+    AssetResult createWeaponDefinition(std::string_view resourcePath,
+                                       const Assets::WeaponDefinition &definition = {});
+    Result saveWeaponDefinition(Assets::AssetId id, const Assets::WeaponDefinition &definition);
 
   private:
     Result captureEntities(std::span<const Scene::EntityId> selection, std::vector<Scene::EntitySnapshot> &out);

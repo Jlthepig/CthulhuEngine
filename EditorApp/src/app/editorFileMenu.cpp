@@ -105,6 +105,11 @@ bool EditorShell::executeCommand(Context &ctx, Engine &engine, Scribe::Session &
         }
 
         case Action::Rename:
+            if (contentBrowserUI.ownsFocus(ctx))
+            {
+                contentBrowserUI.requestRename(ctx, engine.getAssetManager().getRegistry(), !engine.isPlaying());
+                break;
+            }
             if (!layoutSettings.hierarchy && hierarchyPanelUI.selectedEntity())
                 (void)changeLayout(ctx, Action::ToggleHierarchy);
             hierarchyPanelUI.requestRename(ctx);

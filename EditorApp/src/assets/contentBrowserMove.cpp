@@ -1,10 +1,14 @@
 #include "contentBrowserPanel.hpp"
 
 #include <cassert>
+#include <cctype>
 #include <filesystem>
 #include <limits>
+#include <utility>
 
 #include "assetRegistry.hpp"
+#include "assetEditorRegistry.hpp"
+#include "editorPanels.hpp"
 #include "engine.hpp"
 #include "project.hpp"
 #include "session.hpp"
@@ -37,6 +41,7 @@ bool ContentBrowserPanel::beginMove(Context &ctx, const ContentBrowserEntry &ent
     layout.preferredSize = Vec2{0.0f, 60.0f};
     layout.maxSize = Vec2{InfiniteLayoutSize, 60.0f};
     ctx.setVisible(moveRow, true);
+    ctx.setText(actionWarning, "Clears scene Undo/Redo.");
     ctx.setText(actionConfirm, "Move");
     ctx.setTooltip(actionConfirm, "Asset IDs are preserved. Path-only references in other scenes may need repair.");
     ctx.setVisible(actionBar, true);
@@ -184,5 +189,238 @@ std::optional<AssetDropFeedback> ContentBrowserPanel::folderDrop(Context &ctx,
     return AssetDropFeedback{true,
                              result.status == Scribe::Result::Status::Applied ? "Asset moved."
                                                                               : "Already in this folder."};
+}
+
+namespace
+{
+std::string trimSpaces(std::string_view text)
+{
+    std::size_t start = 0;
+    while (start < text.size() && std::isspace(static_cast<unsigned char>(text[start])))
+        ++start;
+    std::size_t end = text.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1])))
+        --end;
+    return std::string(text.substr(start, end - start));
+}
+
+bool validAssetStem(std::string_view stem, std::string &error)
+{
+    if (stem.empty())
+    {
+        error = "Enter an asset name.";
+        return false;
+    }
+    if (stem == "." || stem == ".." || stem.back() == '.')
+    {
+        error = "Invalid asset name.";
+        return false;
+    }
+    for (char c : stem)
+    {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
+            c == '>' || c == '|')
+        {
+            error = "Name cannot contain path or reserved filename characters.";
+            return false;
+        }
+    }
+    return true;
+}
+
+void selectAllText(Context &ctx, NodeHandle input)
+{
+    if (TextInputState *state = ctx.tree().textInputState(input))
+    {
+        state->selectionAnchor = 0;
+        state->cursor = static_cast<u32>(ctx.text(input).size());
+    }
+    ctx.setFocused(input);
+}
+} // namespace
+
+Scribe::Result ContentBrowserPanel::createDefaultAssetInCurrentFolder(Context &ctx,
+                                                                      const Project::Project &project,
+                                                                      const Assets::AssetRegistry &registry,
+                                                                      Scribe::Session &session,
+                                                                      Assets::AssetType type)
+{
+    const auto *desc = assetEditorRegistry().find(type);
+    if (!desc || !desc->canCreate())
+        return Scribe::Result::failed("This asset type cannot be created here.");
+
+    const auto folderIndex = index.findFolder(currentFolder);
+    if (!folderIndex || index.entries()[*folderIndex].missing)
+        return Scribe::Result::failed("The current folder is unavailable. Refresh and try again.");
+
+    const auto &folderPath = index.entries()[*folderIndex].path;
+    std::string destination;
+    for (std::size_t suffix = 1;; ++suffix)
+    {
+        const std::string candidateStem =
+            suffix == 1 ? std::string(desc->defaultBaseName)
+                        : std::string(desc->defaultBaseName) + std::to_string(suffix);
+        const std::string candidatePath = folderPath + candidateStem + std::string(desc->extension);
+        const auto resolved = project.resolveResourcePath(candidatePath);
+        std::error_code error;
+        const bool existsOnDisk = resolved && std::filesystem::exists(*resolved, error);
+        if (!registry.findByPath(candidatePath) && !existsOnDisk)
+        {
+            destination = candidatePath;
+            break;
+        }
+    }
+
+    const auto created = desc->createAsset(session, destination);
+    if (created.ok() && created.id.isValid())
+    {
+        ctx.setText(searchInput, "");
+        searchText.clear();
+        appliedType = 0;
+        ctx.setComboBoxSelectedIndex(typeFilter, 0);
+        selectedAsset = created.id;
+        selectedFolder.clear();
+        pendingTileRenameAsset = created.id;
+    }
+    return created.result;
+}
+
+void ContentBrowserPanel::activatePendingTileRename(Context &ctx,
+                                                    const Assets::AssetRegistry &registry,
+                                                    bool canEdit)
+{
+    if (!pendingTileRenameAsset.isValid() || ctx.isValid(renameInput) || pendingAsset.isValid())
+        return;
+    if (!canEdit)
+    {
+        pendingTileRenameAsset = {};
+        return;
+    }
+    // Wait until a pending catalog reload has built the new tile.
+    if (catalogPending)
+        return;
+
+    const auto *record = registry.findById(pendingTileRenameAsset);
+    if (!record || record->missing)
+    {
+        pendingTileRenameAsset = {};
+        return;
+    }
+    const auto entries = index.entries();
+    for (const Tile &tile : tiles)
+    {
+        if (tile.entry >= entries.size())
+            continue;
+        const auto &entry = entries[tile.entry];
+        if (!entry.folder && entry.assetId == pendingTileRenameAsset && entry.path == record->path)
+        {
+            pendingTileRenameAsset = {};
+            select(ctx, tile.entry);
+            (void)beginTileRename(ctx, tile, entry);
+            return;
+        }
+    }
+    // If the newly created asset isn't in the catalog yet, wait for next frame's AssetCreated reload.
+    for (const auto &entry : entries)
+    {
+        if (!entry.folder && entry.assetId == pendingTileRenameAsset)
+        {
+            pendingTileRenameAsset = {};
+            return;
+        }
+    }
+}
+
+bool ContentBrowserPanel::beginTileRename(Context &ctx, const Tile &tile, const ContentBrowserEntry &entry)
+{
+    if (entry.folder || entry.missing || !entry.assetId.isValid() || !ctx.isValid(tile.button))
+        return false;
+
+    closeTileRename(ctx);
+    const std::string_view fileName = entry.name();
+    const std::size_t dot = fileName.find_last_of('.');
+    const std::string stem(dot == std::string_view::npos ? fileName : fileName.substr(0, dot));
+    renameInput = ctx.createTextInput(tile.button, stem);
+    if (!ctx.isValid(renameInput))
+        return false;
+
+    renameAsset = entry.assetId;
+    renameSourcePath = entry.path;
+    renameLabel = tile.label;
+    renameLocation = tile.location;
+    if (ctx.isValid(renameLabel))
+        ctx.setVisible(renameLabel, false);
+    if (ctx.isValid(renameLocation))
+        ctx.setVisible(renameLocation, false);
+    styleInputField(ctx, renameInput, *themeSpec);
+    auto inputLayout = ctx.layoutStyle(renameInput);
+    inputLayout.minSize = Vec2{100.0f, 22.0f};
+    inputLayout.preferredSize = Vec2{100.0f, 22.0f};
+    inputLayout.maxSize = Vec2{100.0f, 22.0f};
+    inputLayout.padding = Padding{4.0f, 1.0f};
+    selectAllText(ctx, renameInput);
+    lastFolderClick.clear();
+    return true;
+}
+
+void ContentBrowserPanel::closeTileRename(Context &ctx)
+{
+    if (ctx.isValid(renameInput))
+    {
+        if (ctx.isFocused(renameInput))
+            ctx.clearFocus();
+        ctx.destroyNode(renameInput);
+    }
+    if (ctx.isValid(renameLabel))
+        ctx.setVisible(renameLabel, true);
+    if (ctx.isValid(renameLocation))
+        ctx.setVisible(renameLocation, true);
+    renameInput = {};
+    renameLabel = {};
+    renameLocation = {};
+    renameAsset = {};
+    renameSourcePath.clear();
+}
+
+Scribe::Result ContentBrowserPanel::commitTileRename(const Project::Project &project,
+                                                     const Assets::AssetRegistry &registry,
+                                                     Scribe::Session &session,
+                                                     std::string_view stemInput)
+{
+    const auto *record = registry.findById(renameAsset);
+    if (!record || record->path != renameSourcePath || record->missing)
+        return Scribe::Result::failed("Asset changed. Refresh and select it again.");
+
+    const std::string stem = trimSpaces(stemInput);
+    std::string error;
+    if (!validAssetStem(stem, error))
+        return Scribe::Result::failed(std::move(error));
+
+    const std::size_t slash = record->path.find_last_of('/');
+    if (slash == std::string::npos || slash + 1 >= record->path.size())
+        return Scribe::Result::failed("Invalid source asset path.");
+    const std::string_view fileName = std::string_view(record->path).substr(slash + 1);
+    const std::size_t dot = fileName.find_last_of('.');
+    const std::string_view extension = dot == std::string_view::npos ? std::string_view{} : fileName.substr(dot);
+    const std::string destination = record->path.substr(0, slash + 1) + stem + std::string(extension);
+    if (destination == record->path)
+        return Scribe::Result::noChange();
+
+    const auto file = project.resolveResourcePath(destination);
+    if (!file)
+        return Scribe::Result::failed("The destination is outside the project.");
+    if (registry.findByPath(destination))
+        return Scribe::Result::failed("An asset with this name already exists.");
+    std::error_code fsError;
+    if (std::filesystem::exists(*file, fsError) || fsError)
+        return Scribe::Result::failed(fsError ? "Could not check destination: " + fsError.message()
+                                              : "A file with this name already exists in this folder.");
+
+    const auto id = record->id;
+    auto result = session.moveAsset(id, destination);
+    if (result.status == Scribe::Result::Status::Applied)
+        selectedAsset = id;
+    return result;
 }
 } // namespace Cthulhu::Editor

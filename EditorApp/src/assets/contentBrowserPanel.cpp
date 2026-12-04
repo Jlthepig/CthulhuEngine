@@ -1,12 +1,12 @@
-#include "contentBrowserPanel.hpp"
-#include "editorMetrics.hpp"
-#include "editorPanels.hpp"
-#include "editorTheme.hpp"
-
 #include <algorithm>
 #include <cmath>
 
 #include "assetRegistry.hpp"
+#include "assetEditorRegistry.hpp"
+#include "contentBrowserPanel.hpp"
+#include "editorMetrics.hpp"
+#include "editorPanels.hpp"
+#include "editorTheme.hpp"
 #include "project.hpp"
 
 using namespace octogui;
@@ -105,17 +105,10 @@ Color assetTypeColor(const ContentBrowserEntry &entry, const EditorThemeSpec &sp
     if (entry.missing)
         return spec.dangerColor;
 
-    switch (entry.type)
-    {
-        case Assets::AssetType::Model:
-            return Color::fromRGBA8(232, 160, 72);
-        case Assets::AssetType::Scene:
-            return Color::fromRGBA8(160, 132, 238);
-        case Assets::AssetType::Audio:
-            return Color::fromRGBA8(222, 110, 180);
-        default:
-            return Color::fromRGBA8(120, 130, 128);
-    }
+    if (const auto *desc = assetEditorRegistry().find(entry.type))
+        return desc->accentColor;
+
+    return Color::fromRGBA8(120, 130, 128);
 }
 
 std::string_view entryIcon(const ContentBrowserEntry &entry)
@@ -124,10 +117,8 @@ std::string_view entryIcon(const ContentBrowserEntry &entry)
         return "warning";
     if (entry.folder)
         return "FileFolder";
-    if (entry.type == Assets::AssetType::Model)
-        return "box";
-    if (entry.type == Assets::AssetType::Scene)
-        return "file-code";
+    if (const auto *desc = assetEditorRegistry().find(entry.type); desc && !desc->icon.empty())
+        return desc->icon;
     return "file";
 }
 } // namespace
@@ -162,6 +153,25 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
     const NodeHandle titleSpacer = ctx.createContainer(toolbar);
     fixed(ctx, titleSpacer, SpaceS, ControlHeight);
 
+    createButton = ctx.createButton(toolbar, "Create");
+    fixed(ctx, createButton, 84.0f, ControlHeight);
+    {
+        auto createLayout = ctx.layoutStyle(createButton);
+        createLayout.mode = LayoutMode::Horizontal;
+        createLayout.horizontalAlignment = Alignment::Start;
+        createLayout.verticalAlignment = Alignment::Center;
+        createLayout.padding = Padding{SpaceM, 0.0f};
+
+        ctx.setTextAlign(createButton, TextAlign::End, TextAlign::Center);
+
+        createIcon = ctx.createIcon(createButton, "plus");
+        ctx.setIconSize(createIcon, IconSize);
+        ctx.setIconColor(createIcon, ctx.theme().textMuted);
+        fixed(ctx, createIcon, IconSize, IconSize);
+    }
+    ctx.setEnabled(createButton, false);
+    ctx.setTooltip(createButton, "Create a new asset in the current folder.");
+
     importButton = ctx.createButton(toolbar, "Import");
     fixed(ctx, importButton, 84.0f, ControlHeight);
     {
@@ -189,7 +199,14 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
     searchLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
     ctx.setEnabled(searchInput, false);
 
-    typeFilter = ctx.createComboBox(toolbar, {"All types", "Models", "Audio", "Scenes"}, 0);
+    std::vector<std::string> filterLabels{"All types"};
+    filterTypes.clear();
+    for (const auto &desc : assetEditorRegistry().all())
+    {
+        filterLabels.emplace_back(desc.pluralName);
+        filterTypes.push_back(desc.type);
+    }
+    typeFilter = ctx.createComboBox(toolbar, filterLabels, 0);
     fixed(ctx, typeFilter, 108.0f, ControlHeight);
     ctx.layoutStyle(typeFilter).padding = Padding{SpaceM, SpaceXs};
     ctx.setEnabled(typeFilter, false);
@@ -350,6 +367,8 @@ void ContentBrowserPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, 
     fixed(ctx, title, titleWidth, RowHeight);
     ctx.style(title).all.text = spec.panelTitleText;
 
+    styleButtonRole(ctx, createButton, ButtonRole::Neutral, spec);
+    ctx.setIconColor(createIcon, spec.base.text);
     styleButtonRole(ctx, importButton, ButtonRole::Neutral, spec);
     ctx.setIconColor(importIcon, spec.base.text);
 
@@ -412,6 +431,11 @@ void ContentBrowserPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, 
 
 void ContentBrowserPanel::clearTiles(Context &ctx)
 {
+    renameInput = {};
+    renameLabel = {};
+    renameLocation = {};
+    renameAsset = {};
+    renameSourcePath.clear();
     for (NodeHandle row : rows)
     {
         ctx.destroyNode(row);
@@ -427,7 +451,10 @@ void ContentBrowserPanel::bindProject(Context &ctx,
                                       const Assets::AssetRegistry &registry)
 {
     cancelAction(ctx);
+    closeTileRename(ctx);
+    pendingTileRenameAsset = {};
     deleteRequest = {};
+    assetOpenRequest = {};
     actionError.clear();
 
     bound = true;
@@ -572,6 +599,8 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
         return;
 
     // Keep a pressed tile intact until its release has been processed
+    if (ctx.isValid(renameInput))
+        return;
     for (const Tile &tile : tiles)
     {
         if (ctx.isActive(tile.button))
@@ -646,6 +675,7 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
         ctx.setTextAlign(label, TextAlign::Center, TextAlign::Center);
         ctx.style(label).all.text = entry.missing ? ctx.theme().textMuted : ctx.theme().text;
 
+        NodeHandle location{};
         if (filtered)
         {
             std::string_view relative = entry.parent();
@@ -653,7 +683,7 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
             if (relative.empty())
                 relative = ".";
 
-            const NodeHandle location = ctx.createLabel(button, caption(ctx, relative, TileWidth - 12.0f));
+            location = ctx.createLabel(button, caption(ctx, relative, TileWidth - 12.0f));
             fixed(ctx, location, TileWidth - 12.0f, 22.0f);
             ctx.layoutStyle(location).clip = true;
             ctx.setTextAlign(location, TextAlign::Center, TextAlign::Center);
@@ -665,7 +695,7 @@ void ContentBrowserPanel::rebuildTiles(Context &ctx)
         tooltip += " | " + entry.path;
         ctx.setTooltip(button, tooltip);
 
-        tiles.push_back(Tile{button, entryIndex});
+        tiles.push_back(Tile{button, label, location, entryIndex});
     }
 
     tilesDirty = false;

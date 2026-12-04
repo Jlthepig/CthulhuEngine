@@ -88,6 +88,8 @@ enum class ChangeType : uint8_t
     ComponentChanged,
 
     AssetImported,
+    AssetCreated,
+    AssetSaved,
     AssetMoved,
     AssetDeleted,
     AssetSettingsChanged,
@@ -102,6 +104,8 @@ enum class ChangeType : uint8_t
     switch (type)
     {
         case ChangeType::AssetImported:
+        case ChangeType::AssetCreated:
+        case ChangeType::AssetSaved:
         case ChangeType::AssetMoved:
         case ChangeType::AssetDeleted:
         case ChangeType::AssetSettingsChanged:

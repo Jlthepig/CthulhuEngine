@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -210,6 +209,40 @@ inline void validateWeaponDefinitions(Engine &engine, Results &r)
           missingGun.get<CS::WeaponComponent>().definitionPath == "res://validation_import/weapons/no_such.weapon" &&
               !missingGun.has<CS::WeaponRuntimeComponent>(),
           "WD7 missing weapon file keeps authoring path with no runtime");
+
+    // WD9: Scribe createWeaponDefinition / saveWeaponDefinition emit asset events and refuse Play.
+    {
+        constexpr std::string_view scribeWeaponPath = "res://validation_import/weapons/pistol.weapon";
+        (void)session.takeEvents();
+        Assets::WeaponDefinition pistol{};
+        pistol.fireRate = 5.0f;
+        pistol.damage = 18.0f;
+        pistol.magazineSize = 12;
+        const auto created = session.createWeaponDefinition(scribeWeaponPath, pistol);
+        const auto createEvents = session.takeEvents();
+        const bool sawCreate =
+            createEvents.size() == 1 && createEvents.front().type == Scribe::ChangeType::AssetCreated &&
+            createEvents.front().assetId == created.id;
+        pistol.damage = 22.0f;
+        const auto saved =
+            created.ok() ? session.saveWeaponDefinition(created.id, pistol) : Scribe::Result::failed("");
+        const auto saveEvents = session.takeEvents();
+        const bool sawSave = saveEvents.size() == 1 && saveEvents.front().type == Scribe::ChangeType::AssetSaved &&
+                             saveEvents.front().assetId == created.id;
+        bool refusedInPlay = false;
+        if (engine.play())
+        {
+            refusedInPlay =
+                !session.createWeaponDefinition("res://validation_import/weapons/blocked.weapon").ok() &&
+                !session.saveWeaponDefinition(created.id, pistol).ok();
+            (void)engine.stop();
+        }
+        check(r, created.ok() && sawCreate && saved.ok() && sawSave && refusedInPlay,
+              "WD9 Scribe weapon create/save emit asset events and refuse Play");
+        assets.collectUnusedAssets();
+        if (created.ok())
+            (void)assets.deleteFile(created.id);
+    }
 
     engine.setWorldMode(previousMode);
     check(r, engine.loadScene(SAVE_PATH), "WD8 restore validation scene");

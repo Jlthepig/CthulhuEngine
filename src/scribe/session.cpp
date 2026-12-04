@@ -896,4 +896,56 @@ Result Session::setAudioImportSettings(Assets::AssetId id, const Assets::AudioIm
     return Result::applied();
 }
 
+AssetResult Session::createWeaponDefinition(std::string_view resourcePath, const Assets::WeaponDefinition &definition)
+{
+    if (refuseEdit())
+    {
+        return {Result::failed("CANNOT EDIT DURING PLAY OR A TRANSFORM PREVIEW"), {}};
+    }
+
+    syncScene();
+    const auto id = engine.getAssetManager().createWeaponDefinition(resourcePath, definition);
+    if (!id)
+    {
+        return {Result::failed("CREATE WEAPON FAILED: " + std::string(resourcePath)), {}};
+    }
+
+    ChangeEvent event;
+    event.type = ChangeType::AssetCreated;
+    event.assetId = *id;
+    events.push_back(std::move(event));
+
+    return {Result::applied(), *id};
+}
+
+Result Session::saveWeaponDefinition(Assets::AssetId id, const Assets::WeaponDefinition &definition)
+{
+    if (refuseEdit())
+    {
+        return Result::failed("CANNOT EDIT DURING PLAY OR A TRANSFORM PREVIEW");
+    }
+
+    syncScene();
+    auto &assets = engine.getAssetManager();
+
+    const auto *record = assets.getRegistry().findById(id);
+    if (!record)
+    {
+        return Result::failed("UNKNOWN ASSET");
+    }
+
+    const std::string path = record->path;
+    if (!assets.saveWeaponDefinition(id, definition))
+    {
+        return Result::failed("SAVE WEAPON FAILED: " + path);
+    }
+
+    ChangeEvent event;
+    event.type = ChangeType::AssetSaved;
+    event.assetId = id;
+    events.push_back(std::move(event));
+
+    return Result::applied();
+}
+
 } // namespace Cthulhu::Scribe

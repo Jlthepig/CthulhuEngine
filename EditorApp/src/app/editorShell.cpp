@@ -646,8 +646,15 @@ void EditorShell::update(EditorUi &ui, Engine &engine, Scribe::Session &session,
         case Shortcuts::Action::Paste:
         case Shortcuts::Action::Duplicate:
         case Shortcuts::Action::Delete:
-        case Shortcuts::Action::Rename:
             if (ctx.isValid(ctx.focused()) && ctx.focused() != sceneNode && !hierarchyPanelUI.ownsFocus(ctx))
+            {
+                shortcut = Shortcuts::Action::None;
+            }
+            break;
+
+        case Shortcuts::Action::Rename:
+            if (ctx.isValid(ctx.focused()) && ctx.focused() != sceneNode && !hierarchyPanelUI.ownsFocus(ctx) &&
+                !contentBrowserUI.ownsFocus(ctx))
             {
                 shortcut = Shortcuts::Action::None;
             }

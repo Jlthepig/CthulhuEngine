@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "assetEditorRegistry.hpp"
 #include "engine.hpp"
 #include "input.hpp"
 #include "project.hpp"
@@ -51,20 +52,8 @@ std::string ContentBrowserPanel::caption(Context &ctx, std::string_view text, fl
 void ContentBrowserPanel::applyFilter(Context &ctx)
 {
     std::optional<Assets::AssetType> type;
-    switch (appliedType)
-    {
-        case 1:
-            type = Assets::AssetType::Model;
-            break;
-        case 2:
-            type = Assets::AssetType::Audio;
-            break;
-        case 3:
-            type = Assets::AssetType::Scene;
-            break;
-        default:
-            break;
-    }
+    if (appliedType > 0 && static_cast<std::size_t>(appliedType - 1) < filterTypes.size())
+        type = filterTypes[static_cast<std::size_t>(appliedType - 1)];
 
     (void)index.query(currentFolder, searchText, type, visible);
     tilesDirty = true;
@@ -264,7 +253,7 @@ void ContentBrowserPanel::reportError(Context &ctx, std::string_view message)
 
 Assets::AssetId ContentBrowserPanel::beginAssetDrag(Context &ctx, const Project::Project &project)
 {
-    if (!bound || boundProject != project.getProjectFilePath() || catalogPending || pendingAsset.isValid() ||
+    if (!bound || boundProject != project.getProjectFilePath() || catalogPending || actionPending() ||
         ctx.contextMenuOwnsInput())
         return {};
 
@@ -291,6 +280,13 @@ Assets::AssetId ContentBrowserPanel::takeSceneOpenRequest()
     return request;
 }
 
+Assets::AssetId ContentBrowserPanel::takeAssetOpenRequest()
+{
+    const auto request = assetOpenRequest;
+    assetOpenRequest = {};
+    return request;
+}
+
 Assets::AssetId ContentBrowserPanel::takeDeleteRequest()
 {
     const auto request = deleteRequest;
@@ -313,7 +309,7 @@ void ContentBrowserPanel::update(Context &ctx,
     const bool canEditAssets = project && !engine.isPlaying() && !session.transformEditActive();
 
     const bool changed = !bound || (project ? boundProject != project->getProjectFilePath() : !boundProject.empty());
-    const bool actionHandled = !changed && updateActions(ctx, project, registry, session, canEditAssets);
+    const bool actionHandled = !changed && updateActions(ctx, engine, project, registry, session, canEditAssets);
 
     if (changed)
     {
@@ -321,7 +317,7 @@ void ContentBrowserPanel::update(Context &ctx,
     }
     else if (catalogPending)
     {
-        bool busy = ctx.contextMenuOwnsInput() || ctx.isActive(folderTree);
+        bool busy = ctx.contextMenuOwnsInput() || ctx.isActive(folderTree) || ctx.isValid(renameInput);
         for (const Tile &tile : tiles)
             busy = busy || ctx.isActive(tile.button);
         for (const Crumb &crumb : crumbs)
@@ -337,6 +333,12 @@ void ContentBrowserPanel::update(Context &ctx,
     else if (!actionHandled && !ctx.contextMenuOwnsInput())
     {
         const auto destination = index.findFolder(currentFolder);
+        if (canEditAssets && destination && !index.entries()[*destination].missing && ctx.isClicked(createButton))
+        {
+            const Rect rect = ctx.visibleRect(createButton);
+            (void)openCreateMenu(ctx, createButton, Vec2{rect.x, rect.maxY()});
+            return;
+        }
         if (canEditAssets && destination && !index.entries()[*destination].missing && ctx.isClicked(importButton))
         {
             importAsset(ctx, engine, session);
@@ -402,9 +404,11 @@ void ContentBrowserPanel::update(Context &ctx,
         }
 
         bool tilePressed = false;
+        bool tileHovered = false;
         for (const Tile &tile : tiles)
         {
             tilePressed = tilePressed || ctx.isActive(tile.button);
+            tileHovered = tileHovered || ctx.isHovered(tile.button);
             if (!ctx.isClicked(tile.button))
                 continue;
 
@@ -413,15 +417,20 @@ void ContentBrowserPanel::update(Context &ctx,
                 break;
             const auto &entry = entries[tile.entry];
 
+            const bool editableAsset =
+                !entry.folder && !entry.missing && canEditAssets && assetEditorRegistry().canEdit(entry.type);
             const bool canOpen = entry.folder ||
-                                 (canEditAssets && entry.type == Assets::AssetType::Scene && !entry.missing);
+                                 (canEditAssets && entry.type == Assets::AssetType::Scene && !entry.missing) ||
+                                 editableAsset;
             if (canOpen && lastFolderClick == entry.path && folderClickAge <= 0.35f)
             {
                 lastFolderClick.clear();
                 if (entry.folder)
                     showFolder(ctx, entry.path);
-                else
+                else if (entry.type == Assets::AssetType::Scene)
                     sceneOpenRequest = entry.assetId;
+                else
+                    assetOpenRequest = entry.assetId;
             }
             else
             {
@@ -432,7 +441,17 @@ void ContentBrowserPanel::update(Context &ctx,
             break;
         }
 
-        const int nextType = std::clamp(ctx.comboBoxSelectedIndex(typeFilter), 0, 3);
+        if (!tilePressed && !tileHovered && ctx.input().mouse.pressed(MouseButton::Left) && 
+            ctx.visibleRect(assetScroll).contains(ctx.input().mouse.position) && (selectedAsset.isValid() || !selectedFolder.empty())) 
+        {
+            selectedAsset = {};
+            selectedFolder.clear();
+            lastFolderClick.clear();
+            styleSelection(ctx);
+        }
+
+        const int nextType =
+            std::clamp(ctx.comboBoxSelectedIndex(typeFilter), 0, static_cast<int>(filterTypes.size()));
         if (!tilePressed && index.findFolder(currentFolder) &&
             (searchText != ctx.text(searchInput) || appliedType != nextType))
         {
@@ -442,26 +461,30 @@ void ContentBrowserPanel::update(Context &ctx,
         }
     }
 
-    const bool ready = project && index.findFolder(currentFolder).has_value() && !pendingAsset.isValid();
+    const bool movePending = pendingAsset.isValid();
+    const bool renamingTile = ctx.isValid(renameInput);
+    const bool ready = project && index.findFolder(currentFolder).has_value() && !movePending;
     const auto destination = index.findFolder(currentFolder);
-
-    ctx.setEnabled(importButton,
-                   ready && canEditAssets && !catalogPending && destination && !index.entries()[*destination].missing);
-    ctx.setEnabled(folderTree, ready);
+    const bool canModifyFolder =
+        ready && !renamingTile && canEditAssets && !catalogPending && destination && !index.entries()[*destination].missing;
+    ctx.setEnabled(createButton, canModifyFolder);
+    ctx.setEnabled(importButton, canModifyFolder);
+    ctx.setEnabled(folderTree, ready && !renamingTile);
     ctx.setEnabled(assetScroll, ready);
-    ctx.setEnabled(breadcrumbs, ready);
-    ctx.setEnabled(searchInput, ready);
-    ctx.setEnabled(typeFilter, ready);
-    ctx.setEnabled(refreshButton, canEditAssets && !catalogPending && !pendingAsset.isValid());
-    ctx.setEnabled(backButton, ready && historyCursor > 0);
-    ctx.setEnabled(forwardButton, ready && historyCursor + 1 < history.size());
-    ctx.setEnabled(upButton, ready && currentFolder != "res://");
-    ctx.setVisible(title, ctx.tree().rect(toolbar).w >= 640.0f);
+    ctx.setEnabled(breadcrumbs, ready && !renamingTile);
+    ctx.setEnabled(searchInput, ready && !renamingTile);
+    ctx.setEnabled(typeFilter, ready && !renamingTile);
+    ctx.setEnabled(refreshButton, canEditAssets && !catalogPending && !actionPending());
+    ctx.setEnabled(backButton, ready && !renamingTile && historyCursor > 0);
+    ctx.setEnabled(forwardButton, ready && !renamingTile && historyCursor + 1 < history.size());
+    ctx.setEnabled(upButton, ready && !renamingTile && currentFolder != "res://");
+    ctx.setVisible(title, ctx.tree().rect(toolbar).w >= 740.0f);
 
     if (!ctx.contextMenuOwnsInput())
     {
         rebuildBreadcrumbs(ctx);
         rebuildTiles(ctx);
+        activatePendingTileRename(ctx, registry, canEditAssets);
     }
 }
 } // namespace Cthulhu::Editor
