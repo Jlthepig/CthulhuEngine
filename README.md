@@ -21,55 +21,23 @@ I'm currently 16 years old.
 
 ## Current Status
 
-Cthulhu is still in early development.
+Cthulhu is in active early development. with Phases 1–3 finally being complete, Phase 4 (FPS & game systems) is underway through checkpoint 4.12, and development is currently taking a scoped rendering pass (**Phase 4b — Kraken**, Cthulhu's Forward+ pipeline) before continuing with FPS systems. Contributions are not open yet.
 
-Phase 3 is complete: Cthulhu now has a working editor built with OctoGUI, my custom UI library. The next major phase focuses on FPS and game systems. Contributions are not open yet, and user documentation is still planned.
+**Engine**
+- OpenGL 4.3 PBR rendering (Cook-Torrance, normal mapping, HDR skybox/IBL, directional & point shadows, debug rendering)
+- FastGLTF model loading, Jolt Physics with an FPS character controller, Flecs ECS, and Miniaudio
+- Independent `project.cthulhu` projects (`res://` paths), stable entity/asset IDs, descriptor-driven scene serialization, and a generic `CthulhuRuntime`
+- **Scribe** command layer (undo/redo, merged edits, asset import/move/rename/delete with reference tracking) and isolated Edit/Play mode restoration
 
-Current features and systems include:
+**Editor (powered by OctoGUI)**
+- Multi-tab scenes with save/unsaved prompts, central shortcuts, menus, and saved panel layouts
+- Hierarchy (multi-selection, reparenting, grouped clipboard), descriptor-driven Inspector, and Viewport gizmos (Move/Rotate/Scale + snapping + outlines)
+- Content Browser (import, creation, in-tile rename, drag-and-drop placement, missing-asset repair) and a shared tabbed **Asset Editor** window
+- Project Settings window (startup main scene, custom project input actions & bindings) and Play / Play Current Scene / Pause controls
 
-- OpenGL 4.3 rendering with Cook-Torrance PBR and normal mapping
-- glTF model loading with FastGLTF, including PBR materials and embedded textures
-- Jolt Physics integration with an FPS character controller
-- Flecs ECS integration
-- Directional and point light shadow mapping
-- HDR skybox with irradiance and prefiltered environment maps, tonemapping, and gamma correction
-- Miniaudio integration
-- Debug rendering
-- Project system with `project.cthulhu`, `res://` paths, and projects independent of the engine itself
-- Generic `CthulhuRuntime` for running Cthulhu projects
-- Scene loading, serialization, and unsaved-change tracking
-- Stable entity and asset IDs, with a project-wide asset registry
-- Component descriptors that drive the inspector, undo, and copying for built-in and user components
-- Scribe, the editor command API: undo/redo, merged edits, and change events
-- Asset operations: import, move/rename with references following, Recycle Bin delete, and missing-asset reporting
-- Edit and Play modes, with Play/Stop restoring the edited scene exactly
-- Extension points for game systems, and a runtime API safe to use inside systems
-
-The editor now includes:
-
-- Scene tabs with open, save, save-as, and unsaved-change prompts
-- A Hierarchy with multi-selection, reparenting, renaming, and grouped cut/copy/paste/duplicate/delete
-- A component-driven Inspector with component add/remove and undoable field editing
-- Viewport selection, outlines, Move/Rotate/Scale gizmos, and snapping
-- A Content Browser with asset import, move/delete, and drag-and-drop placement
-- Missing-asset detection and reference repair
-- Play/Stop and Pause/Resume, game-camera rendering, and gameplay mouse capture
-- File/Edit/View menus, centralized keyboard shortcuts, and saved panel sizes and visibility
-
-I’ll continue testing and refining the editor by building a small level in my own time.
-
----
-
-## Project Philosophy
-
-Cthulhu is being developed as a long-term engine project with a focus on:
-
-- Learning by building
-- Visible progress through milestones
-- Clean foundations without premature overengineering
-- Practical FPS-specific design decisions
-- Building engine systems before building UI around them
-- Keeping the engine focused specifically on FPS development
+**FPS Foundations (Phase 4 so far)**
+- Fixed-tick gameplay input delivery, `Create → FPS → Player` placement, gameplay camera & mouse look, and fixed-tick WASD/Jump movement
+- Shared `.weapon` definition assets with a dedicated Weapon Asset Editor and live derived stats
 
 ---
 
@@ -129,42 +97,28 @@ Cthulhu/
 ├── include/             # Engine headers
 ├── EditorApp/           # Cthulhu editor application
 ├── RuntimeApp/          # Generic Cthulhu project runtime
+├── CthulhuTests/        # Automated engine & Scribe test suite
 ├── EngineResources/     # Engine-owned shaders and internal resources
-├── Libraries/           # Third-party dependencies
+├── Libraries/           # Third-party dependencies (including OctoGUI)
 └── build/               # Build output
-```
-
-For example:
-
-```text
-CthulhuSandbox/
-├── project.cthulhu
-├── .cthulhu/
-└── assets/
-    ├── audio/
-    ├── models/
-    └── scenes/
 ```
 
 ---
 
 ## Development Roadmap
 
-Cthulhu is currently being developed in 4 major architectural phases.
-
 ```text
-Phase 1 — Project Foundation                    COMPLETE
-Phase 2 — Scene, Asset & Editor Architecture    COMPLETE
-Phase 3 — Editor powered by OctoGUI             COMPLETE
-Phase 4 — FPS / Game Systems Expansion          NEXT
+Phase 1  — Project Foundation                    COMPLETE
+Phase 2  — Scene, Asset & Editor Architecture    COMPLETE
+Phase 3  — Editor powered by OctoGUI             COMPLETE
+Phase 4  — FPS / Game Systems Expansion          IN PROGRESS (paused at 4.12)
+Phase 4b — Kraken Rendering Pipeline (Forward+)  IN PROGRESS
 ```
 
-Phase 1 established the project format, resource paths, runtime, project creation, and engine lifecycle.
-
-Phase 2 made scenes, assets, entities, components, and engine APIs robust enough for the editor, and added Play/Stop and a runtime gameplay API.
-
-Phase 3 brought those foundations into an editor, including scene editing, asset workflows, viewport tools, Play controls, and more.
-
+- **Phases 1–3** established the project/runtime lifecycle, ECS/asset/Scribe architecture, and the OctoGUI editor.
+- **Phase 4** builds the native FPS workflow (project input, player movement/camera, weapon definitions, combat, targets, rules, and late scripting).
+- **Phase 4b (Kraken)** upgrades the renderer to a modular Tiled Forward+ pipeline with `SceneEnvironment`, 4 light types (including LTC area lights), CSM, `.material` assets, Bloom, SSAO, SSR, viewmodel pass, decals, and particles.
+  
 ---
 
 ## Acknowledgements
@@ -181,8 +135,4 @@ Note: their Elypso Engine is currently being reworked.
 
 ## AI Usage
 
-I want to be honest and transparent that AI has been used in this project to assist me.
-
-I will admit that sometimes I am reliant on it. Some people don't like AI and some people don't care. I hope you still find Cthulhu interesting regardless!
-
-AI has not been used as an agent to write/edit files only reading files . Any code generated by AI has been read by me and typed by hand if I don't understand it, I don't use it Period.
+I want to be honest and transparent that AI is used as a development assistant on this project — for architecture discussion, debugging, and code generation. Most code is reviewed and typed by hand so I understand how everything works, but I do  occasionally let AI edit files directly for tedious or boilerplate tasks (such as test updates). I'm not gonna lie and pretend otherwise Cheers!
