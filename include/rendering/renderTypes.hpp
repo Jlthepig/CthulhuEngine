@@ -1,0 +1,120 @@
+#pragma once
+
+#include <filesystem>
+#include <span>
+#include <vector>
+
+#include <glm.hpp>
+
+#include "entityId.hpp"
+#include "frustum.hpp"
+#include "light.hpp"
+#include "overlayVertex.hpp"
+
+namespace Cthulhu::Rendering
+{
+struct Model;
+
+struct PersistentLine
+{
+    glm::vec3 start;
+    glm::vec3 end;
+    glm::vec3 color;
+    float lifetime;
+};
+
+struct Renderable
+{
+    Model *model = nullptr;
+    glm::mat4 modelMatrix = glm::mat4(1.0f);
+    glm::mat4 normalMatrix = glm::mat4(1.0f);
+    glm::vec3 boundsMin = glm::vec3(-1.0f);
+    glm::vec3 boundsMax = glm::vec3(1.0f);
+    Scene::EntityId entityId{};
+};
+
+struct DebugVertex
+{
+    glm::vec3 pos{};
+    glm::vec3 color{};
+};
+
+struct ModelPreview
+{
+    Model *model = nullptr;
+    glm::vec3 position{0.0f};
+};
+
+struct RenderConfig
+{
+    // Camera
+    float nearPlane = 0.1f;
+    float farPlane = 100.0f;
+
+    // Shadows
+    int shadowMapResolution = 1024;
+    float dirLightOrthoSize = 20.0f; // The -20 to 20 range in shadow map
+
+    // World
+    float gridSpacing = 1.0f;
+    glm::vec4 clearColor = glm::vec4(0.2f, 0.3f, 0.3f, 1.0f);
+
+    // Engine resources root
+    std::filesystem::path engineResourceRoot;
+
+    // IBL
+    int irradianceMapSize = 32;
+    int brdfLUTSize = 512;
+
+    glm::vec3 fogColor = glm::vec3(0.15f, 0.18f, 0.22f); // Moody blue/grey
+    float fogDensity = 0.02f;
+    float fogHeightFalloff = 0.1f;
+};
+
+struct RenderView
+{
+    glm::mat4 view{1.0f};
+    glm::mat4 projection{1.0f};
+    glm::mat4 viewProjection{1.0f};
+    glm::mat4 inverseViewProjection{1.0f};
+    glm::vec3 cameraPosition{0.0f};
+
+    float fovDegrees = 60.0f;
+    float nearPlane = 0.1f;
+    float farPlane = 100.0f;
+
+    Scene::Frustum frustum{};
+
+    unsigned int width = 0;
+    unsigned int height = 0;
+    int destX = 0;
+    int destY = 0;
+    float deltaTime = 0.0f;
+
+    glm::vec4 clearColor{0.2f, 0.3f, 0.3f, 1.0f};
+    glm::vec4 screenClearColor{0.0f, 0.0f, 0.0f, 1.0f};
+
+    bool gridVisible = false;
+    float gridSpacing = 1.0f;
+
+    glm::vec3 fogColor{0.15f, 0.18f, 0.22f};
+    float fogDensity = 0.02f;
+    float fogHeightFalloff = 0.1f;
+
+    void updateDerived();
+};
+
+struct RenderScene
+{
+    std::span<const Renderable> renderables{};
+    DirectionalLight sunLight{};
+    std::span<const PointLight> pointLights{};
+    std::span<const Scene::EntityId> outlineTargets{};
+    std::span<const OverlayVertex> overlayVertices{};
+    ModelPreview preview{};
+    std::vector<DebugVertex> *debugLines = nullptr;
+    std::vector<PersistentLine> *persistentLines = nullptr;
+};
+
+Scene::AABB transformAABB(const Scene::AABB &localBounds, const glm::mat4 &modelMatrix);
+} // namespace Cthulhu::Rendering

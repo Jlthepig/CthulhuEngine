@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rendering/testsKrakenPipeline.hpp"
 #include "runtime/testsGameplayInput.hpp"
 #include "runtime/testsPlayerMovement.hpp"
 #include "scribe/testsPlayerPlacement.hpp"
@@ -39,6 +40,7 @@ inline int run(Engine& engine)
 	validateAssetTypes(engine, r);
 	validateAssetRegistry(engine, r);
 	validateModelBounds(engine, r);
+	validateKrakenPipeline(engine, r);
 	auto& scene = *engine.getActiveScene();
 	validatePhysics(engine, scene, r);
 	validateCharacter(scene, r);

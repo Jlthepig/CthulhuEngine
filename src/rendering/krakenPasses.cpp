@@ -1,0 +1,588 @@
+#include "krakenPasses.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <limits>
+#include <type_traits>
+
+#include <ext/matrix_transform.hpp>
+
+#include "log_utils.hpp"
+#include "model.hpp"
+#include "renderContext.hpp"
+
+using KalaHeaders::KalaLog::Log;
+using KalaHeaders::KalaLog::LogType;
+
+namespace Cthulhu::Rendering
+{
+static_assert(std::is_standard_layout_v<OverlayVertex>);
+
+
+// <<<< ShadowPass >>>>
+
+
+bool ShadowPass::init(RenderContext &)
+{
+    return true;
+}
+
+void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    auto &shadowMap = ctx.shadowMap();
+    shadowMap.beginPass();
+    for (const auto &renderable : scene.renderables)
+    {
+        if (!renderable.model)
+        {
+            continue;
+        }
+        glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
+        shadowMap.getDepthShader().setMat4("model", renderable.modelMatrix);
+        renderable.model->draw();
+    }
+    glFrontFace(GL_CCW);
+    shadowMap.endPass();
+
+    auto &pointShadowMap = ctx.pointShadowMap();
+    const std::size_t shadowCasters = std::min(ctx.activePointShadowCount(), scene.pointLights.size());
+    for (std::size_t i = 0; i < shadowCasters; ++i)
+    {
+        const glm::vec3 lightPos = scene.pointLights[i].position;
+        const glm::mat4 captureViews[6] = {
+            glm::lookAt(lightPos, lightPos + glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
+            glm::lookAt(lightPos, lightPos + glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
+            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)),
+            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f)),
+            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
+            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
+        };
+
+        pointShadowMap.beginPass(i, lightPos, view.nearPlane, view.farPlane);
+        for (int face = 0; face < 6; ++face)
+        {
+            pointShadowMap.bindFace(face, captureViews[face]);
+            for (const auto &renderable : scene.renderables)
+            {
+                if (!renderable.model)
+                {
+                    continue;
+                }
+                glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
+                pointShadowMap.getDepthShader().setMat4("model", renderable.modelMatrix);
+                renderable.model->draw();
+            }
+        }
+        glFrontFace(GL_CCW);
+        pointShadowMap.endPass();
+    }
+}
+
+void ShadowPass::shutdown()
+{
+}
+
+// <<<< ForwardGeometryPass >>>>
+
+bool ForwardGeometryPass::init(RenderContext &ctx)
+{
+    if (!basicShader_.load(ctx.engineResourcePath("shaders/basic.vertex"),
+                           ctx.engineResourcePath("shaders/basic.fragment")))
+    {
+        return false;
+    }
+
+    basicShader_.use();
+    basicShader_.setInt("uTexture", 0);
+    basicShader_.setInt("uShadowMap", 1);
+    basicShader_.setInt("uPointShadowMaps", 2);
+    basicShader_.setInt("uMetallicRoughnessTexture", 6);
+    basicShader_.setInt("uNormalMap", 7);
+    basicShader_.setInt("uBRDFLUT", 8);
+    basicShader_.setInt("uIrradianceMap", 9);
+    basicShader_.setInt("uPrefilterMap", 10);
+    return true;
+}
+
+void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    ctx.sceneFramebuffer().bind();
+
+    glClearColor(view.clearColor.r, view.clearColor.g, view.clearColor.b, view.clearColor.a);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    basicShader_.use();
+    ctx.uploadSceneUniforms(scene, view);
+    basicShader_.setMat4("lightSpaceMatrix", ctx.shadowMap().getLightSpaceMatrix());
+    ctx.bindPbrGlobalTextures();
+
+    for (const auto &renderable : scene.renderables)
+    {
+        if (!renderable.model)
+        {
+            continue;
+        }
+
+        const Scene::AABB worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
+        if (!view.frustum.testAABB(worldBounds.min, worldBounds.max))
+        {
+            continue;
+        }
+
+        basicShader_.setMat4("model", renderable.modelMatrix);
+        basicShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
+        const bool mirrored = glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f;
+
+        glFrontFace(mirrored ? GL_CW : GL_CCW);
+        basicShader_.setFloat("uModelHandedness", mirrored ? -1.0f : 1.0f);
+
+        for (auto &modelMesh : renderable.model->meshes)
+        {
+            if (modelMesh.materialIndex >= 0 &&
+                modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+            {
+                ctx.bindMaterial(basicShader_,
+                                 renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
+                                 renderable.model->textures);
+            }
+            else
+            {
+                ctx.bindDefaultMaterial(basicShader_);
+            }
+            modelMesh.draw();
+        }
+    }
+
+    glFrontFace(GL_CCW);
+}
+
+void ForwardGeometryPass::shutdown()
+{
+    basicShader_.destroy();
+}
+
+// <<<< SkyboxPass >>>>
+
+bool SkyboxPass::init(RenderContext &)
+{
+    return true;
+}
+
+void SkyboxPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &view)
+{
+    ctx.skybox().draw(view.view, view.projection);
+}
+
+void SkyboxPass::shutdown()
+{
+}
+
+// <<<< EditorScenePass >>>>
+
+bool EditorScenePass::init(RenderContext &ctx)
+{
+    gridShader_.load(ctx.engineResourcePath("shaders/grid.vertex"), ctx.engineResourcePath("shaders/grid.fragment"));
+    previewShader_.load(ctx.engineResourcePath("shaders/outline.vertex"),
+                        ctx.engineResourcePath("shaders/outline.fragment"));
+    grid_.setupGrid();
+    return true;
+}
+
+void EditorScenePass::execute(RenderContext &, const RenderScene &scene, const RenderView &view)
+{
+    if (view.gridVisible && gridShader_.getId() != 0)
+    {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_CULL_FACE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+        gridShader_.use();
+        gridShader_.setMat4("inverseViewProjection", view.inverseViewProjection);
+        gridShader_.setFloat("baseSpacing", std::max(view.gridSpacing, 0.0001f));
+        gridShader_.setFloat("farDistance", view.farPlane);
+        grid_.draw();
+
+        glDisable(GL_BLEND);
+        glEnable(GL_CULL_FACE);
+        glDepthMask(GL_TRUE);
+    }
+
+    if (scene.preview.model && previewShader_.getId() != 0)
+    {
+        // Blend each pixel once, even where the preview's surfaces overlap.
+        glEnable(GL_STENCIL_TEST);
+        glStencilMask(0xFF);
+        glClearStencil(0);
+        glClear(GL_STENCIL_BUFFER_BIT);
+        glStencilFunc(GL_EQUAL, 0, 0xFF);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
+
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendColor(0.0f, 0.0f, 0.0f, 0.38f);
+        glBlendFuncSeparate(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA, GL_ZERO, GL_ONE);
+
+        previewShader_.use();
+        previewShader_.setVec3("outlineColor", glm::vec3(0.25f, 0.72f, 1.0f));
+        previewShader_.setVec3("clipOffset", glm::vec3(0.0f));
+        previewShader_.setMat4("mvp", glm::translate(view.viewProjection, scene.preview.position));
+        for (auto &mesh : scene.preview.model->meshes)
+        {
+            mesh.draw();
+        }
+
+        glBlendColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_STENCIL_TEST);
+    }
+}
+
+void EditorScenePass::shutdown()
+{
+    grid_.destroy();
+    gridShader_.destroy();
+    previewShader_.destroy();
+}
+
+// <<<< DebugLinePass >>>>
+
+bool DebugLinePass::init(RenderContext &ctx)
+{
+    lineShader_.load(ctx.engineResourcePath("shaders/debugLine.vertex"),
+                     ctx.engineResourcePath("shaders/debugLine.fragment"));
+    glGenVertexArrays(1, &lineVAO_);
+    glGenBuffers(1, &lineVBO_);
+    glBindVertexArray(lineVAO_);
+    glBindBuffer(GL_ARRAY_BUFFER, lineVBO_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(DebugVertex) * 1000), nullptr, GL_DYNAMIC_DRAW);
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(DebugVertex)), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1,
+                          3,
+                          GL_FLOAT,
+                          GL_FALSE,
+                          static_cast<GLsizei>(sizeof(DebugVertex)),
+                          reinterpret_cast<const void *>(sizeof(glm::vec3)));
+
+    glBindVertexArray(0);
+    return true;
+}
+
+void DebugLinePass::execute(RenderContext &, const RenderScene &scene, const RenderView &view)
+{
+    if (!scene.debugLines || !scene.persistentLines)
+    {
+        return;
+    }
+
+    auto &debugLines = *scene.debugLines;
+    auto &persistentLines = *scene.persistentLines;
+
+    for (std::size_t i = 0; i < persistentLines.size();)
+    {
+        persistentLines[i].lifetime -= view.deltaTime;
+        if (persistentLines[i].lifetime <= 0.0f)
+        {
+            persistentLines[i] = persistentLines.back();
+            persistentLines.pop_back();
+        }
+        else
+        {
+            debugLines.push_back({persistentLines[i].start, persistentLines[i].color});
+            debugLines.push_back({persistentLines[i].end, persistentLines[i].color});
+            ++i;
+        }
+    }
+
+    if (!debugLines.empty())
+    {
+        if (lineShader_.getId() != 0 && lineVAO_ != 0)
+        {
+            glDisable(GL_DEPTH_TEST);
+            lineShader_.use();
+            lineShader_.setMat4("projection", view.projection);
+            lineShader_.setMat4("view", view.view);
+
+            glBindVertexArray(lineVAO_);
+            glBindBuffer(GL_ARRAY_BUFFER, lineVBO_);
+            const auto bytes = static_cast<GLsizeiptr>(debugLines.size() * sizeof(DebugVertex));
+            glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_DYNAMIC_DRAW);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, debugLines.data());
+
+            glLineWidth(3.0f);
+            glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(debugLines.size()));
+            glLineWidth(1.0f);
+
+            glBindVertexArray(0);
+            glEnable(GL_DEPTH_TEST);
+        }
+        debugLines.clear();
+    }
+}
+
+void DebugLinePass::shutdown()
+{
+    lineShader_.destroy();
+    if (lineVAO_ != 0)
+    {
+        glDeleteVertexArrays(1, &lineVAO_);
+        lineVAO_ = 0;
+    }
+    if (lineVBO_ != 0)
+    {
+        glDeleteBuffers(1, &lineVBO_);
+        lineVBO_ = 0;
+    }
+}
+
+// <<<< EditorOverlayPass >>>>
+
+bool EditorOverlayPass::init(RenderContext &ctx)
+{
+    outlineShader_.load(ctx.engineResourcePath("shaders/outline.vertex"),
+                        ctx.engineResourcePath("shaders/outline.fragment"));
+
+    if (overlayShader_.load(ctx.engineResourcePath("shaders/overlay.vertex"),
+                            ctx.engineResourcePath("shaders/overlay.fragment")))
+    {
+        glGenVertexArrays(1, &overlayVAO_);
+        glGenBuffers(1, &overlayVBO_);
+        glBindVertexArray(overlayVAO_);
+        glBindBuffer(GL_ARRAY_BUFFER, overlayVBO_);
+
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0,
+                              3,
+                              GL_FLOAT,
+                              GL_FALSE,
+                              static_cast<GLsizei>(sizeof(OverlayVertex)),
+                              reinterpret_cast<const void *>(offsetof(OverlayVertex, position)));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1,
+                              4,
+                              GL_FLOAT,
+                              GL_FALSE,
+                              static_cast<GLsizei>(sizeof(OverlayVertex)),
+                              reinterpret_cast<const void *>(offsetof(OverlayVertex, color)));
+
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+
+    return true;
+}
+
+void EditorOverlayPass::execute(RenderContext &, const RenderScene &scene, const RenderView &view)
+{
+    drawOutlines(scene, view);
+    drawOverlayTriangles(scene.overlayVertices, view);
+}
+
+void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView &view)
+{
+    if (scene.outlineTargets.empty() || outlineShader_.getId() == 0 || view.width == 0 || view.height == 0)
+    {
+        return;
+    }
+
+    glEnable(GL_STENCIL_TEST);
+    glStencilMask(0xFF);
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_BLEND);
+
+    outlineShader_.use();
+    outlineShader_.setVec3("outlineColor", glm::vec3(1.0f, 0.45f, 0.0f));
+
+    const auto drawSelected = [&]() {
+        for (const auto &renderable : scene.renderables)
+        {
+            if (!renderable.model)
+            {
+                continue;
+            }
+            if (std::find(scene.outlineTargets.begin(), scene.outlineTargets.end(), renderable.entityId) ==
+                scene.outlineTargets.end())
+            {
+                continue;
+            }
+
+            glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
+            outlineShader_.setMat4("mvp", view.viewProjection * renderable.modelMatrix);
+
+            for (auto &mesh : renderable.model->meshes)
+            {
+                mesh.draw();
+            }
+        }
+        glFrontFace(GL_CCW);
+    };
+
+    glStencilFunc(GL_ALWAYS, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+
+    glDisable(GL_DEPTH_TEST);
+    outlineShader_.setVec3("clipOffset", glm::vec3(0.0f));
+    drawSelected();
+    glEnable(GL_DEPTH_TEST);
+
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glStencilMask(0x00);
+    glStencilFunc(GL_NOTEQUAL, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+
+    constexpr glm::vec2 offsets[] = {{-1.0f, -1.0f},
+                                     {0.0f, -1.0f},
+                                     {1.0f, -1.0f},
+                                     {-1.0f, 0.0f},
+                                     {1.0f, 0.0f},
+                                     {-1.0f, 1.0f},
+                                     {0.0f, 1.0f},
+                                     {1.0f, 1.0f}};
+
+    constexpr float thicknessPixels = 2.0f;
+    const glm::vec2 pixelOffset{2.0f * thicknessPixels / static_cast<float>(view.width),
+                                2.0f * thicknessPixels / static_cast<float>(view.height)};
+
+    for (const auto &offset : offsets)
+    {
+        outlineShader_.setVec3("clipOffset", glm::vec3(offset * pixelOffset, 0.0f));
+        drawSelected();
+    }
+
+    glStencilMask(0xFF);
+    glDisable(GL_STENCIL_TEST);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+}
+
+void EditorOverlayPass::drawOverlayTriangles(std::span<const OverlayVertex> vertices, const RenderView &view)
+{
+    if (vertices.empty() || overlayVAO_ == 0 || overlayShader_.getId() == 0)
+    {
+        return;
+    }
+
+    const std::size_t maximum =
+        std::min(static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()),
+                 static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / sizeof(OverlayVertex));
+    if (vertices.size() % 3 != 0 || vertices.size() > maximum)
+    {
+        Log::Print("Invalid overlay triangle batch", "EditorOverlayPass", LogType::LOG_ERROR);
+        return;
+    }
+
+    glDepthMask(GL_TRUE);
+    glClearDepth(1.0);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_STENCIL_TEST);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    overlayShader_.use();
+    overlayShader_.setMat4("viewProjection", view.viewProjection);
+    glBindVertexArray(overlayVAO_);
+    glBindBuffer(GL_ARRAY_BUFFER, overlayVBO_);
+
+    const auto bytes = static_cast<GLsizeiptr>(vertices.size_bytes());
+    glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, vertices.data());
+
+    const auto transparentTriangle = [&](std::size_t first) {
+        return vertices[first].color.a < 1.0f || vertices[first + 1].color.a < 1.0f ||
+               vertices[first + 2].color.a < 1.0f;
+    };
+
+    const auto drawBatch = [&](bool transparent) {
+        std::size_t first = 0;
+        while (first < vertices.size())
+        {
+            while (first < vertices.size() && transparentTriangle(first) != transparent)
+            {
+                first += 3;
+            }
+
+            std::size_t end = first;
+            while (end < vertices.size() && transparentTriangle(end) == transparent)
+            {
+                end += 3;
+            }
+
+            if (end > first)
+            {
+                glDrawArrays(GL_TRIANGLES, static_cast<GLint>(first), static_cast<GLsizei>(end - first));
+            }
+            first = end;
+        }
+    };
+
+    glDisable(GL_BLEND);
+    drawBatch(false);
+
+    glEnable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    drawBatch(true);
+
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void EditorOverlayPass::shutdown()
+{
+    outlineShader_.destroy();
+    overlayShader_.destroy();
+    if (overlayVAO_ != 0)
+    {
+        glDeleteVertexArrays(1, &overlayVAO_);
+        overlayVAO_ = 0;
+    }
+    if (overlayVBO_ != 0)
+    {
+        glDeleteBuffers(1, &overlayVBO_);
+        overlayVBO_ = 0;
+    }
+}
+
+// <<<< PresentPass >>>>
+
+bool PresentPass::init(RenderContext &)
+{
+    return true;
+}
+
+void PresentPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &view)
+{
+    ctx.sceneFramebuffer().unbind();
+
+    glViewport(0, 0, static_cast<GLsizei>(view.width), static_cast<GLsizei>(view.height));
+    glClearColor(view.screenClearColor.r, view.screenClearColor.g, view.screenClearColor.b, view.screenClearColor.a);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    ctx.sceneFramebuffer().blitToScreen(view.destX, view.destY, view.width, view.height);
+}
+
+void PresentPass::shutdown()
+{
+}
+} // namespace Cthulhu::Rendering

@@ -1,0 +1,116 @@
+#pragma once
+
+#include <glad.h>
+
+#include "grid.hpp"
+#include "renderPass.hpp"
+#include "shader.hpp"
+
+namespace Cthulhu::Rendering
+{
+class ShadowPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "ShadowPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+};
+
+class ForwardGeometryPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "ForwardGeometryPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    Shader basicShader_{};
+};
+
+class SkyboxPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "SkyboxPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+};
+
+class EditorScenePass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "EditorScenePass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    GridLines grid_{};
+    Shader gridShader_{};
+    Shader previewShader_{};
+};
+
+class DebugLinePass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "DebugLinePass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    Shader lineShader_{};
+    GLuint lineVAO_ = 0;
+    GLuint lineVBO_ = 0;
+};
+
+class EditorOverlayPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "EditorOverlayPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    Shader outlineShader_{};
+    Shader overlayShader_{};
+    GLuint overlayVAO_ = 0;
+    GLuint overlayVBO_ = 0;
+
+    void drawOutlines(const RenderScene &scene, const RenderView &view);
+    void drawOverlayTriangles(std::span<const OverlayVertex> vertices, const RenderView &view);
+};
+
+class PresentPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "PresentPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+};
+} // namespace Cthulhu::Rendering

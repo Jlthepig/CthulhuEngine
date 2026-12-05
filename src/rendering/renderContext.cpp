@@ -1,0 +1,374 @@
+#include "renderContext.hpp"
+
+#include <algorithm>
+#include <limits>
+
+#include "log_utils.hpp"
+#include "pathEncoding.hpp"
+
+using KalaHeaders::KalaLog::Log;
+using KalaHeaders::KalaLog::LogType;
+
+namespace Cthulhu::Rendering
+{
+std::string RenderContext::engineResourcePath(const std::filesystem::path &relative) const
+{
+    return Utils::pathToUtf8((config_.engineResourceRoot / relative).lexically_normal());
+}
+
+bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
+{
+    if (window == nullptr)
+    {
+        return false;
+    }
+
+    config_ = config;
+
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    if (width <= 0 || height <= 0 ||
+        !sceneFramebuffer_.create(static_cast<unsigned int>(width), static_cast<unsigned int>(height)))
+    {
+        Log::Print("FAILED TO CREATE SCENE FRAMEBUFFER", "RenderContext", LogType::LOG_ERROR);
+        return false;
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+
+    skybox_.load(config_.engineResourceRoot, config_.engineResourceRoot / "images/Test2.hdr");
+    skybox_.generateIrradianceMap();
+    skybox_.generatePrefilterMap();
+
+    glGenTextures(1, &defaultDataTexture_);
+    glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+    const unsigned char whitePixel[4] = {255, 255, 255, 255};
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, whitePixel);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glGenTextures(1, &defaultNormalTexture_);
+    glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+    const unsigned char flatNormalPixel[4] = {128, 128, 255, 255};
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, flatNormalPixel);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    shadowMap_.init(static_cast<unsigned int>(config_.shadowMapResolution),
+                    static_cast<unsigned int>(config_.shadowMapResolution),
+                    config_.engineResourceRoot);
+    pointShadowMap_.init(static_cast<unsigned int>(config_.shadowMapResolution),
+                         static_cast<unsigned int>(config_.shadowMapResolution),
+                         config_.engineResourceRoot);
+
+    generateBrdfLUT();
+
+    glGenBuffers(1, &sceneUBO_);
+    glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
+    glBufferData(GL_UNIFORM_BUFFER, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), nullptr, GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 0, sceneUBO_);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+
+    GLint64 maxStorageBlockSize = 0;
+    glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &maxStorageBlockSize);
+    if (maxStorageBlockSize > 0)
+    {
+        maxPointLightCount_ = static_cast<std::size_t>(maxStorageBlockSize) / sizeof(PointLightGPU);
+    }
+
+    glGenBuffers(1, &pointLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, pointLightsSSBO_);
+    if (maxPointLightCount_ > 0)
+    {
+        pointLightBufferCapacity_ = 1;
+        glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(sizeof(PointLightGPU)), nullptr, GL_DYNAMIC_DRAW);
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, pointLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+    initialized_ = true;
+    return true;
+}
+
+void RenderContext::generateBrdfLUT()
+{
+    Shader brdfShader;
+    brdfShader.load(engineResourcePath("shaders/brdf.vertex"), engineResourcePath("shaders/brdf.fragment"));
+
+    glGenTextures(1, &brdfLUTTexture_);
+    glBindTexture(GL_TEXTURE_2D, brdfLUTTexture_);
+    glTexImage2D(GL_TEXTURE_2D,
+                 0,
+                 GL_RG16F,
+                 config_.brdfLUTSize,
+                 config_.brdfLUTSize,
+                 0,
+                 GL_RG,
+                 GL_FLOAT,
+                 nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    unsigned int brdfFBO = 0;
+    glGenFramebuffers(1, &brdfFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, brdfFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, brdfLUTTexture_, 0);
+
+    glViewport(0, 0, config_.brdfLUTSize, config_.brdfLUTSize);
+    brdfShader.use();
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    const float quadVertices[] = {
+        -1.0f, 1.0f,  0.0f, 1.0f,
+        -1.0f, -1.0f, 0.0f, 0.0f,
+        1.0f,  1.0f,  1.0f, 1.0f,
+        1.0f,  -1.0f, 1.0f, 0.0f,
+    };
+
+    unsigned int quadVAO = 0;
+    unsigned int quadVBO = 0;
+    glGenVertexArrays(1, &quadVAO);
+    glGenBuffers(1, &quadVBO);
+    glBindVertexArray(quadVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(quadVertices)), quadVertices, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(4 * sizeof(float)), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1,
+                          2,
+                          GL_FLOAT,
+                          GL_FALSE,
+                          static_cast<GLsizei>(4 * sizeof(float)),
+                          reinterpret_cast<const void *>(2 * sizeof(float)));
+
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &brdfFBO);
+    glDeleteVertexArrays(1, &quadVAO);
+    glDeleteBuffers(1, &quadVBO);
+    brdfShader.destroy();
+}
+
+bool RenderContext::beginFrame(unsigned int width, unsigned int height, const RenderScene &scene)
+{
+    if (!initialized_ || width == 0 || height == 0)
+    {
+        return false;
+    }
+
+    if (!sceneFramebuffer_.resize(width, height))
+    {
+        Log::Print("FAILED TO RESIZE SCENE FRAMEBUFFER", "RenderContext", LogType::LOG_ERROR);
+        return false;
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+
+    activePointLightCount_ = uploadPointLights(scene.pointLights);
+
+    activePointShadowCount_ = pointShadowMap_.ensureCapacity(activePointLightCount_);
+    if (activePointShadowCount_ < activePointLightCount_ && !pointShadowLimitWarningLogged_)
+    {
+        Log::Print("POINT SHADOW ARRAY CAPACITY EXCEEDED; REMAINING POINT LIGHTS WILL BE UNSHADOWED",
+                   "RenderContext",
+                   LogType::LOG_WARNING);
+        pointShadowLimitWarningLogged_ = true;
+    }
+
+    return true;
+}
+
+std::size_t RenderContext::uploadPointLights(std::span<const PointLight> pointLights)
+{
+    const std::size_t activeCount =
+        std::min(pointLights.size(),
+                 std::min(maxPointLightCount_, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+    if (pointLights.size() > activeCount && !pointLightLimitWarningLogged_)
+    {
+        Log::Print("POINT LIGHT COUNT EXCEEDED GPU STORAGE CAPACITY; EXTRA LIGHTS ARE IGNORED",
+                   "RenderContext",
+                   LogType::LOG_WARNING);
+        pointLightLimitWarningLogged_ = true;
+    }
+
+    pointLightStorage_.resize(activeCount);
+    for (std::size_t i = 0; i < activeCount; ++i)
+    {
+        const PointLight &light = pointLights[i];
+        pointLightStorage_[i].position = glm::vec4(light.position, 0.0f);
+        pointLightStorage_[i].colorIntensity = glm::vec4(light.color, light.intensity);
+        pointLightStorage_[i].attenuation = glm::vec4(light.constant, light.linear, light.quadratic, 0.0f);
+    }
+
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, pointLightsSSBO_);
+    if (activeCount > pointLightBufferCapacity_)
+    {
+        const std::size_t doubledCapacity = pointLightBufferCapacity_ == 0 ? 1 : pointLightBufferCapacity_ * 2;
+        pointLightBufferCapacity_ = std::min(maxPointLightCount_, std::max(activeCount, doubledCapacity));
+        const GLsizeiptr bufferSize = static_cast<GLsizeiptr>(pointLightBufferCapacity_ * sizeof(PointLightGPU));
+        glBufferData(GL_SHADER_STORAGE_BUFFER, bufferSize, nullptr, GL_DYNAMIC_DRAW);
+    }
+    if (activeCount > 0)
+    {
+        const GLsizeiptr dataSize = static_cast<GLsizeiptr>(activeCount * sizeof(PointLightGPU));
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, dataSize, pointLightStorage_.data());
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, pointLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+    return activeCount;
+}
+
+void RenderContext::setDirectionalLightDir(const glm::vec3 &direction)
+{
+    shadowMap_.setLightDir(direction);
+}
+
+void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderView &view)
+{
+    SceneUniforms uboData{};
+    uboData.view = view.view;
+    uboData.projection = view.projection;
+    uboData.viewPos = view.cameraPosition;
+
+    uboData.lightDir = scene.sunLight.direction;
+    uboData.lightColor = scene.sunLight.color;
+    uboData.lightIntensity = scene.sunLight.intensity;
+
+    uboData.fogColor = view.fogColor;
+    uboData.fogDensity = view.fogDensity;
+    uboData.fogHeightFalloff = view.fogHeightFalloff;
+
+    uboData.pointLightCount = static_cast<int32_t>(activePointLightCount_);
+    uboData.pointShadowCount = static_cast<int32_t>(activePointShadowCount_);
+    uboData.pointShadowfarPlane = view.farPlane;
+
+    glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), &uboData);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+}
+
+void RenderContext::bindPbrGlobalTextures()
+{
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, shadowMap_.getDepthMap());
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, pointShadowMap_.getDepthCubeMapArray());
+
+    glActiveTexture(GL_TEXTURE8);
+    glBindTexture(GL_TEXTURE_2D, brdfLUTTexture_);
+    glActiveTexture(GL_TEXTURE9);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, skybox_.getIrradianceMap());
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, skybox_.getPrefilterMap());
+
+    glActiveTexture(GL_TEXTURE0);
+}
+
+void RenderContext::bindDefaultMaterial(Shader &shader)
+{
+    shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
+    shader.setFloat("uMetallicFactor", 0.0f);
+    shader.setFloat("uRoughnessFactor", 1.0f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+    glActiveTexture(GL_TEXTURE6);
+    glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+    glActiveTexture(GL_TEXTURE7);
+    glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+}
+
+void RenderContext::bindMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures)
+{
+    shader.setVec4("uBaseColorFactor", material.baseColorFactor);
+    shader.setFloat("uMetallicFactor", material.metallicFactor);
+    shader.setFloat("uRoughnessFactor", material.roughnessFactor);
+
+    glActiveTexture(GL_TEXTURE0);
+    if (material.baseColorTextureIndex >= 0 && material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
+    {
+        glBindTexture(GL_TEXTURE_2D, modelTextures[static_cast<std::size_t>(material.baseColorTextureIndex)].getID());
+    }
+    else
+    {
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+    }
+
+    glActiveTexture(GL_TEXTURE6);
+    if (material.metallicRoughnessTextureIndex >= 0 &&
+        material.metallicRoughnessTextureIndex < static_cast<int>(modelTextures.size()))
+    {
+        glBindTexture(GL_TEXTURE_2D,
+                      modelTextures[static_cast<std::size_t>(material.metallicRoughnessTextureIndex)].getID());
+    }
+    else
+    {
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+    }
+
+    glActiveTexture(GL_TEXTURE7);
+    if (material.normalTextureIndex >= 0 && material.normalTextureIndex < static_cast<int>(modelTextures.size()))
+    {
+        glBindTexture(GL_TEXTURE_2D, modelTextures[static_cast<std::size_t>(material.normalTextureIndex)].getID());
+    }
+    else
+    {
+        glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+    }
+}
+
+void RenderContext::shutdown()
+{
+    skybox_.destroy();
+    sceneFramebuffer_.destroy();
+    shadowMap_.destroy();
+    pointShadowMap_.destroy();
+
+    if (sceneUBO_ != 0)
+    {
+        glDeleteBuffers(1, &sceneUBO_);
+        sceneUBO_ = 0;
+    }
+    if (defaultDataTexture_ != 0)
+    {
+        glDeleteTextures(1, &defaultDataTexture_);
+        defaultDataTexture_ = 0;
+    }
+    if (defaultNormalTexture_ != 0)
+    {
+        glDeleteTextures(1, &defaultNormalTexture_);
+        defaultNormalTexture_ = 0;
+    }
+    if (brdfLUTTexture_ != 0)
+    {
+        glDeleteTextures(1, &brdfLUTTexture_);
+        brdfLUTTexture_ = 0;
+    }
+    if (pointLightsSSBO_ != 0)
+    {
+        glDeleteBuffers(1, &pointLightsSSBO_);
+        pointLightsSSBO_ = 0;
+    }
+
+    pointLightStorage_.clear();
+    pointLightBufferCapacity_ = 0;
+    maxPointLightCount_ = 0;
+    activePointLightCount_ = 0;
+    activePointShadowCount_ = 0;
+    pointLightLimitWarningLogged_ = false;
+    pointShadowLimitWarningLogged_ = false;
+    initialized_ = false;
+}
+} // namespace Cthulhu::Rendering
