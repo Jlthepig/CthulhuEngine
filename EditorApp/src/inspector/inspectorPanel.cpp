@@ -1,6 +1,7 @@
 #include "inspectorPanel.hpp"
 #include "editorMetrics.hpp"
 #include "editorPanels.hpp"
+#include "assetEditorRegistry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include "engine.hpp"
 #include "scene.hpp"
 #include "session.hpp"
+#include "assetRegistry.hpp"
 
 using namespace octogui;
 
@@ -481,10 +483,11 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 continue;
             }
 
-            const auto bind = [&](NodeHandle control, std::size_t axis, std::vector<Scene::FieldValue> options = {}) {
+            const auto bind = [&](NodeHandle control, std::size_t axis, std::vector<Scene::FieldValue> options = {}, NodeHandle editButton = {},
+                                                 NodeHandle editIcon = {}) {
                 const double shown = isNumericField(field.type) ? ctx.numericValue(control) : 0.0;
-                bindings.push_back(
-                    {control, component.name, field.name, field.type, field.hint, axis, shown, std::move(options)});
+                bindings.push_back({control, editButton, editIcon, component.name,
+                                        field.name, field.type, field.hint, axis, shown, std::move(options)});
             };
 
             // Boolean controls
@@ -642,7 +645,44 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             const bool isMissing = selectedIndex >= 0 && static_cast<std::size_t>(selectedIndex) < labels.size() &&
                                    labelIndicatesMissing(labels[static_cast<std::size_t>(selectedIndex)]);
             styleInputField(ctx, control, spec, isMissing);
-            bind(control, 0, std::move(options));
+            NodeHandle editButton{};
+            NodeHandle editIcon{};
+            if (field.type == Scene::FieldType::AssetRef && assetEditorRegistry().canEdit(field.assetType))
+            {
+                const NodeHandle actionRow = ctx.createContainer(sectionBody);
+                auto actionLayout = ctx.layoutStyle(actionRow);
+                actionLayout.mode = LayoutMode::Horizontal;
+                actionLayout.verticalAlignment = Alignment::Center;
+                actionLayout.minSize = Vec2{0.0f, ControlHeight};
+                actionLayout.preferredSize = Vec2{0.0f, ControlHeight};
+                actionLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
+
+                const NodeHandle spacer = ctx.createContainer(actionRow);
+                auto spacerLayout = ctx.layoutStyle(spacer);
+                spacerLayout.minSize = Vec2{0.0f, 0.0f};
+                spacerLayout.preferredSize = Vec2{0.0f, 0.0f};
+                spacerLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
+
+                editButton = ctx.createButton(actionRow, "Edit");
+                auto editLayout = ctx.layoutStyle(editButton);
+                editLayout.mode = LayoutMode::Horizontal;
+                editLayout.horizontalAlignment = Alignment::End;
+                editLayout.verticalAlignment = Alignment::Center;
+                editLayout.padding = Padding{SpaceM,0.0f};
+                editLayout.minSize = Vec2{68.0f, ControlHeight};
+                editLayout.preferredSize = Vec2{68.0f, ControlHeight};
+                editLayout.maxSize = Vec2{68.0f, ControlHeight};
+                ctx.setTextAlign(editButton, TextAlign::Start, TextAlign::Center);
+                styleButtonRole(ctx, editButton, ButtonRole::Neutral, spec);
+
+                editIcon = ctx.createIcon(editButton, "sliders");
+                ctx.setIconSize(editIcon, IconSize);
+                auto iconLayout = ctx.layoutStyle(editIcon);
+                iconLayout.minSize = Vec2{IconSize, IconSize};
+                iconLayout.preferredSize = Vec2{IconSize, IconSize};
+                iconLayout.maxSize = Vec2{IconSize, IconSize};
+            }
+            bind(control, 0, std::move(options), editButton, editIcon);
         }
     }
 

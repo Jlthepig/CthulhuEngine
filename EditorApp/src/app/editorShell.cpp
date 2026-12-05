@@ -831,7 +831,13 @@ void EditorShell::update(EditorUi &ui, Engine &engine, Scribe::Session &session,
 
     if (assetsChanged)
         assetEditorWindow.syncWithRegistry(engine.getAssetManager().getRegistry());
-    if (const auto openAssetId = contentBrowserUI.takeAssetOpenRequest(); openAssetId.isValid() && !playing)
+    Assets::AssetId openAssetId = contentBrowserUI.takeAssetOpenRequest();
+    if (const auto inspectorOpenId = inspectorUI.takeAssetOpenRequest();
+        inspectorOpenId.isValid() && !openAssetId.isValid())
+    {
+        openAssetId = inspectorOpenId;
+    }
+    if (openAssetId.isValid() && !playing)
     {
         std::string error;
         if (!assetEditorWindow.openAsset(*engine.getWindow(),

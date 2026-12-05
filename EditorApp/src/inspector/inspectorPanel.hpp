@@ -10,6 +10,7 @@
 #include "OctoGui/Context.h"
 #include "OctoGui/Event.h"
 #include "assetDrag.hpp"
+#include "assetId.hpp"
 #include "componentRegistry.hpp"
 #include "editorPanels.hpp"
 
@@ -67,6 +68,8 @@ class InspectorPanel
                                 bool commit,
                                 octogui::DrawList &feedback);
 
+    [[nodiscard]] Assets::AssetId takeAssetOpenRequest();
+
   private:
     static double toInspectorUnits(double value, Scene::FieldHint hint);
     static double fromInspectorUnits(double value, Scene::FieldHint hint);
@@ -85,6 +88,8 @@ class InspectorPanel
     struct Binding
     {
         octogui::NodeHandle control{};
+        octogui::NodeHandle editButton{};
+        octogui::NodeHandle editIcon{};
         std::string component;
         std::string field;
         Scene::FieldType type = Scene::FieldType::Float;
@@ -127,6 +132,8 @@ class InspectorPanel
     octogui::NodeHandle entityNameLabel{};
     float labelWidth = 96.0f;
     bool initialized = false;
+
+    Assets::AssetId assetOpenRequest{};
 
     void resetContent(octogui::Context &ctx);
     void rebuild(octogui::Context &ctx, Engine &engine, Scene::Scene *scene);

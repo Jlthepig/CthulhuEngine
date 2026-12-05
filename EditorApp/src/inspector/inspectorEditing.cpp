@@ -4,6 +4,8 @@
 #include <cmath>
 #include <string>
 
+#include "assetEditorRegistry.hpp"
+#include "assetRegistry.hpp"
 #include "engine.hpp"
 #include "log_utils.hpp"
 #include "scene.hpp"
@@ -27,6 +29,13 @@ void setVectorAxis(glm::vec3 &value, std::size_t axis, float component)
         value.z = component;
 }
 } // namespace
+
+Assets::AssetId InspectorPanel::takeAssetOpenRequest()
+{
+    const auto id = assetOpenRequest;
+    assetOpenRequest = {};
+    return id;
+}
 
 void InspectorPanel::processEvents(Context &ctx,
                                    Engine &engine,
@@ -109,6 +118,27 @@ void InspectorPanel::processEvents(Context &ctx,
             {
                 continue;
             }
+        }
+
+        // Handle clicks on the Edit button next to asset refs
+        const auto editBinding = std::find_if(bindings.begin(), bindings.end(), [&](const Binding &candidate) {
+            return ctx.isValid(candidate.editButton) && candidate.editButton == event.target;
+        });
+        if (editBinding != bindings.end() && event.type == octogui::UIEventType::Clicked)
+        {
+            if (!engine.isPlaying() && selectedEntity)
+            {
+                Scene::Scene *scene = engine.getActiveScene();
+                const auto entity = scene ? scene->findEntity(*selectedEntity) : std::nullopt;
+                const auto current =                    entity ? engine.getComponentRegistry().getField(*entity, editBinding->component, editBinding->field)                           : std::nullopt;
+                if (current && std::holds_alternative<std::string>(*current))
+                {
+                    const auto *record =                        engine.getAssetManager().getRegistry().findByPath(std::get<std::string>(*current));
+                    if (record && !record->missing && assetEditorRegistry().canEdit(record->type))
+                        assetOpenRequest = record->id;
+                }
+            }
+            continue;
         }
 
         const auto binding = std::find_if(bindings.begin(), bindings.end(), [&](const Binding &candidate) {
@@ -362,18 +392,35 @@ void InspectorPanel::refreshValues(Context &ctx, Engine &engine)
     }
 
     const Scene::ComponentRegistry &registry = engine.getComponentRegistry();
+    const Assets::AssetRegistry &assetRegistry = engine.getAssetManager().getRegistry();
     for (const Binding &binding : bindings)
     {
         if (binding.component == "Transform" && isNumericField(binding.type))
         {
             continue;
         }
-        if (!playing && (ctx.isFocused(binding.control) || ctx.isActive(binding.control)))
+        const auto current = registry.getField(*entity, binding.component, binding.field);
+        if (!current)
         {
             continue;
         }
-        const auto current = registry.getField(*entity, binding.component, binding.field);
-        if (!current)
+        if (ctx.isValid(binding.editButton) && std::holds_alternative<std::string>(*current))
+        {
+            const std::string &path = std::get<std::string>(*current);
+            const auto *record = path.empty() ? nullptr : assetRegistry.findByPath(path);
+            const bool canEdit = !playing && record && !record->missing && assetEditorRegistry().canEdit(record->type);
+            ctx.setEnabled(binding.editButton, canEdit);
+            ctx.setIconColor(binding.editIcon, canEdit ? themeSpec->base.text : themeSpec->base.textDisabled);
+            if (canEdit)
+                ctx.setTooltip(binding.editButton, "Edit " + record->path);
+            else if (playing)
+                ctx.setTooltip(binding.editButton, "Stop Play mode to edit asset");
+            else if (!path.empty())
+                ctx.setTooltip(binding.editButton, "Asset file is missing");
+            else
+                ctx.setTooltip(binding.editButton, "Assign an asset to edit");
+        }
+        if (!playing && (ctx.isFocused(binding.control) || ctx.isActive(binding.control)))
         {
             continue;
         }
