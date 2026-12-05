@@ -64,6 +64,7 @@ class ContentBrowserPanel
     void requestRename(octogui::Context &ctx, const Assets::AssetRegistry &registry, bool canEdit);
     Assets::AssetId takeSceneOpenRequest();
     Assets::AssetId takeAssetOpenRequest();
+    void revealAsset(octogui::Context &ctx, Assets::AssetId id);
     Assets::AssetId takeDeleteRequest();
 
     [[nodiscard]] octogui::NodeHandle layoutSplit() const noexcept

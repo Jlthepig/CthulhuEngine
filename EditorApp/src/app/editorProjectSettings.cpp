@@ -20,6 +20,7 @@ namespace Cthulhu::Editor
 void EditorShell::shutdown(Context &ctx)
 {
     projectSettingsWindow.close();
+    assetEditorWindow.close();
     saveLayout(ctx, true);
 }
 

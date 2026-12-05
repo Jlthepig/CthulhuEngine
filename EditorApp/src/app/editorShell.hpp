@@ -13,6 +13,7 @@
 #include "OctoGui/Event.h"
 
 #include "assetDrag.hpp"
+#include "assetEditorWindow.hpp"
 #include "camera.hpp"
 #include "contentBrowserPanel.hpp"
 #include "editorDialog.hpp"
@@ -285,6 +286,7 @@ class EditorShell
     EditorDialog exitDialog;
     bool playDialogOpen = false;
     ProjectSettingsWindow projectSettingsWindow;
+    AssetEditorWindow assetEditorWindow;
     bool resumePlayOnCancel = false;
 };
 } // namespace Cthulhu::Editor

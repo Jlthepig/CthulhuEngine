@@ -381,6 +381,7 @@ void EditorShell::applyTheme(EditorUi &ui, Engine &engine)
     contentBrowserUI.applyTheme(ctx, spec, textures);
     exitDialog.applyTheme(ctx, spec);
     projectSettingsWindow.applyTheme(activeTheme);
+    assetEditorWindow.applyTheme(activeTheme);
 
     auto statusStyle = ctx.style(statusBar);
     statusStyle.all.background = spec.panelBgSecondary;
@@ -436,8 +437,9 @@ bool EditorShell::frame(EditorUi &ui, Engine &engine, Scribe::Session &session, 
     const bool quitRequested = engine.shouldClose();
     if (quitRequested)
         glfwSetWindowShouldClose(window->getWindow(), GLFW_FALSE);
-    const bool closeRequested = quitRequested && !projectSettingsWindow.deferQuit();
-    const bool waitingForInput = projectSettingsWindow.waitingForQuit();
+    const bool closeRequested =
+        quitRequested && !projectSettingsWindow.deferQuit() && !assetEditorWindow.deferQuit();
+    const bool waitingForInput = projectSettingsWindow.waitingForQuit() || assetEditorWindow.waitingForQuit();
 
     auto &ctx = ui.context();
     GLFWwindow *nativeWindow = window->getWindow();
@@ -602,6 +604,7 @@ bool EditorShell::frame(EditorUi &ui, Engine &engine, Scribe::Session &session, 
 
     ui.endFrame(assetFeedback.span());
     projectSettingsWindow.frame(engine, session);
+    assetEditorWindow.frame(engine, session);
     engine.present();
     return true;
 }
@@ -825,6 +828,30 @@ void EditorShell::update(EditorUi &ui, Engine &engine, Scribe::Session &session,
     updateAssetDrag(ctx, engine, session);
 
     contentBrowserUI.update(ctx, engine, session, assetsChanged, assetDrag.ownsInput);
+
+    if (assetsChanged)
+        assetEditorWindow.syncWithRegistry(engine.getAssetManager().getRegistry());
+    if (const auto openAssetId = contentBrowserUI.takeAssetOpenRequest(); openAssetId.isValid() && !playing)
+    {
+        std::string error;
+        if (!assetEditorWindow.openAsset(*engine.getWindow(),
+                                         engine.getEngineResourceRoot(),
+                                         engine,
+                                         openAssetId,
+                                         activeTheme,
+                                         error))
+        {
+            contentBrowserUI.reportError(ctx, error);
+        }
+    }
+    if (const auto browseId = assetEditorWindow.takeBrowseRequest(); browseId.isValid())
+    {
+        if (!layoutSettings.browser)
+            (void)changeLayout(ctx, Shortcuts::Action::ToggleContentBrowser);
+        contentBrowserUI.revealAsset(ctx, browseId);
+        if (auto *mainWindow = engine.getWindow())
+            mainWindow->focus();
+    }
 
     if (beginAssetDelete(ctx, engine, session))
         return;

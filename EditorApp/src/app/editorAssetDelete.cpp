@@ -26,6 +26,12 @@ bool EditorShell::beginAssetDelete(Context &ctx, Engine &engine, Scribe::Session
         return true;
     }
 
+    if (assetEditorWindow.hasUnsavedAsset(request))
+    {
+        contentBrowserUI.reportError(ctx, "Save or discard changes in the Asset Editor before deleting this asset.");
+        return true;
+    }
+
     deletingAsset = request;
     deletingPath = record->path;
     deletingMissing = record->missing;

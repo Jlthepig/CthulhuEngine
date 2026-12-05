@@ -287,6 +287,27 @@ Assets::AssetId ContentBrowserPanel::takeAssetOpenRequest()
     return request;
 }
 
+void ContentBrowserPanel::revealAsset(Context &ctx, Assets::AssetId id)
+{
+    if (!bound || !id.isValid())
+        return;
+
+    const auto entries = index.entries();
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        const auto &entry = entries[i];
+        if (entry.folder || entry.assetId != id)
+            continue;
+        ctx.setText(searchInput, "");
+        searchText.clear();
+        appliedType = 0;
+        ctx.setComboBoxSelectedIndex(typeFilter, 0);
+        showFolder(ctx, entry.parent());
+        select(ctx, i);
+        return;
+    }
+}
+
 Assets::AssetId ContentBrowserPanel::takeDeleteRequest()
 {
     const auto request = deleteRequest;
