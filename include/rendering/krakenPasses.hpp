@@ -47,6 +47,22 @@ class SkyboxPass final : public RenderPass
     void shutdown() override;
 };
 
+class PostProcessPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "PostProcessPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    Shader postProcessShader_{};
+    GLuint fullscreenVAO_ = 0;
+};
+
 class EditorScenePass final : public RenderPass
 {
   public:

@@ -177,6 +177,60 @@ void SkyboxPass::shutdown()
 {
 }
 
+// <<<< PostProcessPass >>>>
+
+bool PostProcessPass::init(RenderContext &ctx)
+{
+    if (!postProcessShader_.load(ctx.engineResourcePath("shaders/postprocess.vertex"),
+                                 ctx.engineResourcePath("shaders/postprocess.fragment")))
+    {
+        return false;
+    }
+
+    postProcessShader_.use();
+    postProcessShader_.setInt("uHdrScene", 0);
+    glGenVertexArrays(1, &fullscreenVAO_);
+    return fullscreenVAO_ != 0;
+}
+
+void PostProcessPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &)
+{
+    ctx.outputFramebuffer().bind();
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDisable(GL_STENCIL_TEST);
+
+    postProcessShader_.use();
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getColorTexture());
+
+    glBindVertexArray(fullscreenVAO_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    // Carry scene depth/stencil into output target for editor grid, preview, and outlines.
+    ctx.sceneFramebuffer().blitDepthStencilTo(ctx.outputFramebuffer());
+    ctx.outputFramebuffer().bind();
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+}
+
+void PostProcessPass::shutdown()
+{
+    postProcessShader_.destroy();
+    if (fullscreenVAO_ != 0)
+    {
+        glDeleteVertexArrays(1, &fullscreenVAO_);
+        fullscreenVAO_ = 0;
+    }
+}
+
 // <<<< EditorScenePass >>>>
 
 bool EditorScenePass::init(RenderContext &ctx)
@@ -573,13 +627,13 @@ bool PresentPass::init(RenderContext &)
 
 void PresentPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &view)
 {
-    ctx.sceneFramebuffer().unbind();
+    ctx.outputFramebuffer().unbind();
 
     glViewport(0, 0, static_cast<GLsizei>(view.width), static_cast<GLsizei>(view.height));
     glClearColor(view.screenClearColor.r, view.screenClearColor.g, view.screenClearColor.b, view.screenClearColor.a);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    ctx.sceneFramebuffer().blitToScreen(view.destX, view.destY, view.width, view.height);
+    ctx.outputFramebuffer().blitToScreen(view.destX, view.destY, view.width, view.height);
 }
 
 void PresentPass::shutdown()

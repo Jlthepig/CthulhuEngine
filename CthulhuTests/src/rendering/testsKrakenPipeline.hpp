@@ -1,6 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -11,6 +15,7 @@
 
 #include "../testCommon.hpp"
 #include "krakenPipeline.hpp"
+#include "pathEncoding.hpp"
 #include "renderContext.hpp"
 
 namespace Cthulhu::Validation
@@ -157,13 +162,14 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r, inverseOk && frustumInFront && !frustumBehind && aabbOk, "KP5 RenderView derived matrices, frustum, and transformAABB");
     }
 
-    // KP6: Live Renderer uses KrakenPipeline with the 7 expected passes in order.
+    // KP6: Live Renderer uses KrakenPipeline with the 8 expected passes in order.
     {
         const auto &livePipeline = engine.getRenderer().getPipeline();
         const std::vector<std::string_view> expectedPasses = {
             "ShadowPass",
             "ForwardGeometryPass",
             "SkyboxPass",
+            "PostProcessPass",
             "EditorScenePass",
             "DebugLinePass",
             "EditorOverlayPass",
@@ -176,6 +182,126 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             orderMatches = (pass != nullptr && pass->name() == expectedPasses[i] && pass->isEnabled());
         }
         check(r, orderMatches, "KP6 live Renderer KrakenPipeline passes match expected order");
+    }
+
+    // KP7: HDR GL_RGBA16F framebuffer + sampleable GL_DEPTH24_STENCIL8 texture + resize preservation.
+    {
+        Rendering::Framebuffer hdr;
+        const bool badZero = !hdr.create(0, 32);
+        const bool created = hdr.create(64, 32);
+        GLint colorFmt = 0;
+        GLint depthFmt = 0;
+        GLint depthW = 0;
+        GLint depthH = 0;
+        if (created)
+        {
+            glBindTexture(GL_TEXTURE_2D, hdr.getColorTexture());
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &colorFmt);
+            glBindTexture(GL_TEXTURE_2D, hdr.getDepthTexture());
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &depthFmt);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &depthW);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &depthH);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        const bool resized = created && hdr.resize(128, 64);
+        GLint resizedColorFmt = 0;
+        GLint resizedDepthW = 0;
+        GLint resizedDepthH = 0;
+        if (resized)
+        {
+            glBindTexture(GL_TEXTURE_2D, hdr.getColorTexture());
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &resizedColorFmt);
+            glBindTexture(GL_TEXTURE_2D, hdr.getDepthTexture());
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &resizedDepthW);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &resizedDepthH);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        const bool hdrValid = badZero && created && hdr.getColorFormat() == GL_RGBA16F &&
+                              hdr.getColorTexture() != 0 && hdr.getDepthTexture() != 0 &&
+                              colorFmt == GL_RGBA16F && depthFmt == GL_DEPTH24_STENCIL8 &&
+                              depthW == 64 && depthH == 32 && resized && resizedColorFmt == GL_RGBA16F &&
+                              resizedDepthW == 128 && resizedDepthH == 64;
+        hdr.destroy();
+        Rendering::Framebuffer ldr;
+        const bool ldrCreated = ldr.create(32, 32, GL_RGBA8, false);
+        const bool ldrValid = ldrCreated && ldr.getColorFormat() == GL_RGBA8 && ldr.getDepthTexture() == 0;
+        ldr.destroy();
+        check(r,
+              hdrValid && ldrValid && hdr.getColorTexture() == 0 && hdr.getDepthTexture() == 0 && hdr.getWidth() == 0,
+              "KP7 HDR RGBA16F + sampleable DEPTH24_STENCIL8 framebuffer & resize");
+    }
+
+    // KP8: Shader::loadCompute compiles, dispatches on GPU, and writes SSBO data.
+    {
+        const auto *project = engine.getProject();
+        const auto compPath = project ? project->resolveResourcePath("res://.cthulhu/validation_compute.comp")
+                                      : std::nullopt;
+        bool computeOk = false;
+        if (compPath)
+        {
+            {
+                std::ofstream out(*compPath, std::ios::trunc);
+                out << "#version 430 core\n"
+                    << "layout(local_size_x = 16, local_size_y = 1, local_size_z = 1) in;\n"
+                    << "layout(std430, binding = 0) buffer OutBuf { uint values[]; };\n"
+                    << "void main() {\n"
+                    << "    uint idx = gl_GlobalInvocationID.x;\n"
+                    << "    values[idx] = idx * 3u + 7u;\n"
+                    << "}\n";
+            }
+            Rendering::Shader missingShader;
+            const bool rejectedMissing = !missingShader.loadCompute(Utils::pathToUtf8(compPath->parent_path() / "missing.comp"));
+            Rendering::Shader computeShader;
+            const bool loaded = computeShader.loadCompute(Utils::pathToUtf8(*compPath));
+            const bool rejectedReload = loaded && !computeShader.loadCompute(Utils::pathToUtf8(*compPath));
+            GLuint ssbo = 0;
+            std::array<std::uint32_t, 16> readback{};
+            if (loaded)
+            {
+                glGenBuffers(1, &ssbo);
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo);
+                glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(sizeof(readback)), readback.data(), GL_DYNAMIC_READ);
+                glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, ssbo);
+                computeShader.use();
+                computeShader.dispatch(1, 1, 1);
+                glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+                glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(readback)), readback.data());
+                glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+                glUseProgram(0);
+                glDeleteBuffers(1, &ssbo);
+            }
+            computeShader.destroy();
+            const bool destroyedClean = computeShader.getId() == 0;
+            bool valuesMatch = loaded;
+            for (std::uint32_t i = 0; valuesMatch && i < readback.size(); ++i)
+            {
+                valuesMatch = (readback[i] == i * 3u + 7u);
+            }
+            computeOk = rejectedMissing && loaded && rejectedReload && valuesMatch && destroyedClean;
+            std::error_code ec;
+            std::filesystem::remove(*compPath, ec);
+        }
+        check(r, computeOk, "KP8 Shader::loadCompute GPU dispatch & SSBO readback");
+    }
+
+    // KP9: HDR target preserves radiance > 1.0 without [0, 1] clamping.
+    {
+        Rendering::Framebuffer hdr;
+        bool unclamped = false;
+        if (hdr.create(4, 4, GL_RGBA16F, false))
+        {
+            hdr.bind();
+            glClearColor(4.5f, 2.25f, 0.5f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            float pixel[4]{};
+            glReadPixels(0, 0, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+            hdr.unbind();
+            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            unclamped = std::abs(pixel[0] - 4.5f) < 0.05f && std::abs(pixel[1] - 2.25f) < 0.05f;
+        }
+        hdr.destroy();
+        check(r, unclamped, "KP9 HDR RGBA16F preserves values above 1.0");
     }
 }
 } // namespace Cthulhu::Validation

@@ -1,0 +1,17 @@
+#version 430 core
+
+in vec2 TexCoord;
+out vec4 FragColor;
+
+uniform sampler2D uHdrScene;
+
+void main()
+{
+    vec3 color = max(texture(uHdrScene, TexCoord).rgb, vec3(0.0));
+
+    color = color / (color + vec3(1.0));
+
+    color = pow(color, vec3(1.0 / 2.2));
+
+    FragColor = vec4(color, 1.0);
+}

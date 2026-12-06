@@ -15,7 +15,9 @@ class Shader
 {
   public:
     bool load(const std::string &vertexPath, const std::string &fragmentPath);
+    bool loadCompute(const std::string &computePath);
     void use();
+    void dispatch(GLuint groupsX, GLuint groupsY = 1, GLuint groupsZ = 1) const;
     void setInt(const std::string &name, int value);
     void setMat4(const std::string &name, const glm::mat4 &matrix);
     void setVec3(const std::string &name, const glm::vec3 &value);

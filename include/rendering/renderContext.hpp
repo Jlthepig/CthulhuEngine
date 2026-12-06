@@ -49,6 +49,11 @@ class RenderContext
         return sceneFramebuffer_;
     }
 
+    [[nodiscard]] Framebuffer &outputFramebuffer() noexcept
+    {
+        return outputFramebuffer_;
+    }
+
     [[nodiscard]] ShadowMap &shadowMap() noexcept
     {
         return shadowMap_;
@@ -88,6 +93,7 @@ class RenderContext
     RenderConfig config_{};
 
     Framebuffer sceneFramebuffer_{};
+    Framebuffer outputFramebuffer_{};
     ShadowMap shadowMap_{};
     PointLightShadowMap pointShadowMap_{};
     Skybox skybox_{};

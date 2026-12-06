@@ -118,6 +118,75 @@ bool Shader::load(const std::string &vertexPath, const std::string &fragmentPath
     return true;
 }
 
+bool Shader::loadCompute(const std::string &computePath)
+{
+    if (isLoaded)
+    {
+        Log::Print("SHADER IS ALREADY LOADED, DESTROY BEFORE RELOADING: " + computePath,
+                   "Shader",
+                   LogType::LOG_WARNING);
+        return false;
+    }
+
+    uniformCache.clear();
+    const std::string computeSource = Utils::FileReader::readFile(computePath);
+    if (computeSource.empty())
+    {
+        Log::Print("COMPUTE SHADER SOURCE FILE IS EMPTY OR MISSING: " + computePath, "Shader", LogType::LOG_ERROR);
+        return false;
+    }
+
+    const char *rawCompute = computeSource.c_str();
+    const GLuint computeShader = glCreateShader(GL_COMPUTE_SHADER);
+    glShaderSource(computeShader, 1, &rawCompute, nullptr);
+    glCompileShader(computeShader);
+
+    GLint success = 0;
+    GLchar infoLog[512]{};
+    glGetShaderiv(computeShader, GL_COMPILE_STATUS, &success);
+    if (!success)
+    {
+        Log::Print("COMPUTE SHADER COMPILE FAILED: " + computePath, "Shader", LogType::LOG_ERROR);
+        glGetShaderInfoLog(computeShader, 512, nullptr, infoLog);
+        printf("%s\n", infoLog);
+        glDeleteShader(computeShader);
+        return false;
+    }
+    Log::Print("COMPUTE SHADER COMPILE SUCCESS: " + computePath, "Shader", LogType::LOG_SUCCESS);
+
+    shaderProgram = glCreateProgram();
+    glAttachShader(shaderProgram, computeShader);
+    glLinkProgram(shaderProgram);
+
+    glGetProgramiv(shaderProgram, GL_LINK_STATUS, &success);
+    if (!success)
+    {
+        Log::Print("COMPUTE SHADER LINKING FAILED: " + computePath, "ShaderProgram", LogType::LOG_ERROR);
+        glGetProgramInfoLog(shaderProgram, 512, nullptr, infoLog);
+        printf("%s\n", infoLog);
+        glDeleteShader(computeShader);
+        glDeleteProgram(shaderProgram);
+        shaderProgram = 0;
+        return false;
+    }
+
+    Log::Print("COMPUTE SHADER LINKING SUCCESS ID: " + std::to_string(shaderProgram) + " (" + computePath + ")",
+               "ShaderProgram",
+               LogType::LOG_SUCCESS);
+
+    glDeleteShader(computeShader);
+    isLoaded = true;
+    return true;
+}
+
+void Shader::dispatch(GLuint groupsX, GLuint groupsY, GLuint groupsZ) const
+{
+    if (!isLoaded || shaderProgram == 0)
+        return;
+
+    glDispatchCompute(groupsX, groupsY, groupsZ);
+}
+
 void Shader::use()
 {
     glUseProgram(shaderProgram);
@@ -164,6 +233,7 @@ void Shader::destroy()
     if (!isLoaded)
         return;
     glDeleteProgram(shaderProgram);
+    shaderProgram = 0;
     isLoaded = false;
     uniformCache.clear();
 }

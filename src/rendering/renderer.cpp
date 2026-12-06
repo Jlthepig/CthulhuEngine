@@ -38,6 +38,7 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
     pipeline.addPass(std::make_unique<ShadowPass>());
     pipeline.addPass(std::make_unique<ForwardGeometryPass>());
     pipeline.addPass(std::make_unique<SkyboxPass>());
+    pipeline.addPass(std::make_unique<PostProcessPass>());
     pipeline.addPass(std::make_unique<EditorScenePass>());
     pipeline.addPass(std::make_unique<DebugLinePass>());
     pipeline.addPass(std::make_unique<EditorOverlayPass>());

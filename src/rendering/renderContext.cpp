@@ -35,6 +35,14 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
         return false;
     }
 
+    if (!outputFramebuffer_.create(static_cast<unsigned int>(width), static_cast<unsigned int>(height), 
+        GL_RGBA8, true))
+    {
+        Log::Print("FAILED TO CREATE LDR OUTPUT FRAMEBUFFER", "RenderContext", LogType::LOG_ERROR);
+        sceneFramebuffer_.destroy();
+        return false;
+    }
+
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
@@ -164,9 +172,9 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
         return false;
     }
 
-    if (!sceneFramebuffer_.resize(width, height))
+    if (!sceneFramebuffer_.resize(width, height) || !outputFramebuffer_.resize(width, height))
     {
-        Log::Print("FAILED TO RESIZE SCENE FRAMEBUFFER", "RenderContext", LogType::LOG_ERROR);
+        Log::Print("FAILED TO RESIZE FRAMEBUFFERS", "RenderContext", LogType::LOG_ERROR);
         return false;
     }
 
@@ -333,6 +341,7 @@ void RenderContext::shutdown()
 {
     skybox_.destroy();
     sceneFramebuffer_.destroy();
+    outputFramebuffer_.destroy();
     shadowMap_.destroy();
     pointShadowMap_.destroy();
 
