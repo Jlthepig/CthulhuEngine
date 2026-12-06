@@ -10,6 +10,7 @@
 #include "frustum.hpp"
 #include "light.hpp"
 #include "overlayVertex.hpp"
+#include "projectRendering.hpp"
 
 namespace Cthulhu::Rendering
 {
@@ -69,6 +70,8 @@ struct RenderConfig
     glm::vec3 fogColor = glm::vec3(0.15f, 0.18f, 0.22f); // Moody blue/grey
     float fogDensity = 0.02f;
     float fogHeightFalloff = 0.1f;
+
+    Project::ProjectRenderingSettings rendering{};
 };
 
 struct RenderView

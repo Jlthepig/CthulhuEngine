@@ -50,6 +50,11 @@ class Renderer
         screenClearColor = color;
     }
 
+    void setRenderingSettings(const Project::ProjectRenderingSettings &settings)
+    {
+        context.setRenderingSettings(settings);
+    }
+
     [[nodiscard]] const RenderConfig &getConfig() const noexcept
     {
         return context.getConfig();

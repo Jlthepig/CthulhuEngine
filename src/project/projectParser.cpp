@@ -264,6 +264,131 @@ static std::string_view parseInputRecord(ProjectInputMap &input,
     return "Unknown input setting.";
 }
 
+static bool parseColor3(std::string_view value, std::array<float, 3> &out)
+{
+    std::array<float, 3> parsed{};
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        const std::size_t comma = value.find(',');
+        const std::string_view part = (i < 2) ? value.substr(0, comma) : value;
+        if ((i < 2 && comma == std::string_view::npos) || (i == 2 && comma != std::string_view::npos))
+            return false;
+        if (!parseFloat(part, parsed[i]))
+            return false;
+        if (i < 2)
+            value.remove_prefix(comma + 1);
+    }
+    out = parsed;
+    return true;
+}
+
+static std::string_view parseRenderingRecord(ProjectRenderingSettings &rendering,
+                                             std::bitset<8> &seenFields,
+                                             bool &seenVersion,
+                                             std::string_view key,
+                                             std::string_view value)
+{
+    if (key == "version")
+    {
+        uint32_t version{};
+        if (seenVersion)
+            return "Duplicate rendering version.";
+        if (!parseUInt32(value, version) || version != renderingFormatVersion)
+            return "Unsupported rendering version. Expected version 1.";
+        seenVersion = true;
+        return {};
+    }
+    if (!seenVersion)
+        return "Expected rendering.version before rendering records.";
+    const auto mark = [&](std::size_t bit) -> bool {
+        if (seenFields.test(bit))
+            return false;
+        seenFields.set(bit);
+        return true;
+    };
+    if (key == "pipeline")
+    {
+        if (!mark(0))
+            return "Duplicate rendering.pipeline.";
+        const auto parsed = parseRenderPipeline(value);
+        if (!parsed)
+            return "Invalid rendering pipeline.";
+        rendering.pipeline = *parsed;
+        return {};
+    }
+    if (key == "aa")
+    {
+        if (!mark(1))
+            return "Duplicate rendering.aa.";
+        const auto parsed = parseAntiAliasingMode(value);
+        if (!parsed)
+            return "Invalid anti-aliasing mode.";
+        rendering.aaMode = *parsed;
+        return {};
+    }
+    if (key == "shadow.directional_resolution")
+    {
+        if (!mark(2))
+            return "Duplicate rendering.shadow.directional_resolution.";
+        uint32_t res{};
+        if (!parseUInt32(value, res) || !isValidShadowResolution(res))
+            return "Invalid directional shadow resolution.";
+        rendering.directionalShadowResolution = res;
+        return {};
+    }
+    if (key == "shadow.cascades")
+    {
+        if (!mark(3))
+            return "Duplicate rendering.shadow.cascades.";
+        uint32_t cascades{};
+        if (!parseUInt32(value, cascades) || cascades < 1 || cascades > 4)
+            return "Invalid directional shadow cascade count.";
+        rendering.directionalShadowCascades = cascades;
+        return {};
+    }
+    if (key == "shadow.local_resolution")
+    {
+        if (!mark(4))
+            return "Duplicate rendering.shadow.local_resolution.";
+        uint32_t res{};
+        if (!parseUInt32(value, res) || !isValidShadowResolution(res))
+            return "Invalid local shadow resolution.";
+        rendering.localShadowResolution = res;
+        return {};
+    }
+    if (key == "ssao")
+    {
+        if (!mark(5))
+            return "Duplicate rendering.ssao.";
+        const auto parsed = parseEffectQuality(value);
+        if (!parsed)
+            return "Invalid SSAO quality.";
+        rendering.ssaoQuality = *parsed;
+        return {};
+    }
+    if (key == "ssr")
+    {
+        if (!mark(6))
+            return "Duplicate rendering.ssr.";
+        const auto parsed = parseEffectQuality(value);
+        if (!parsed)
+            return "Invalid SSR quality.";
+        rendering.ssrQuality = *parsed;
+        return {};
+    }
+    if (key == "clear_color")
+    {
+        if (!mark(7))
+            return "Duplicate rendering.clear_color.";
+        std::array<float, 3> color{};
+        if (!parseColor3(value, color))
+            return "Expected three comma-separated numbers for rendering.clear_color.";
+        rendering.clearColor = color;
+        return {};
+    }
+    return "Unknown rendering setting.";
+}
+
 enum class ProjectKey
 {
     Name,
@@ -337,6 +462,8 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
     ProjectConfig config{.input = {}};
     bool seenInputVersion = false;
     std::bitset<inputControlCount> seenSlots;
+    bool seenRenderingVersion = false;
+    std::bitset<8> seenRenderingFields;
 
     bool foundName = false;
     bool foundWindowWidth = false;
@@ -389,6 +516,21 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
         if (key.starts_with("input."))
         {
             const auto error = parseInputRecord(config.input, seenSlots, seenInputVersion, key.substr(6), value);
+            if (!error.empty())
+            {
+                Log::Print("INVALID '" + std::string(key) + "' ON LINE " + std::to_string(lineNumber) + ": " +
+                               std::string(error),
+                           "ProjectParser",
+                           LogType::LOG_ERROR);
+                return std::nullopt;
+            }
+            continue;
+        }
+
+        if (key.starts_with("rendering."))
+        {
+            const auto error =
+                parseRenderingRecord(config.rendering, seenRenderingFields, seenRenderingVersion, key.substr(10), value);
             if (!error.empty())
             {
                 Log::Print("INVALID '" + std::string(key) + "' ON LINE " + std::to_string(lineNumber) + ": " +
@@ -546,6 +688,12 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
             Log::Print(error, "ProjectParser", LogType::LOG_ERROR);
             return std::nullopt;
         }
+    }
+
+    if (const auto renderError = validateProjectRendering(config.rendering); !renderError.empty())
+    {
+        Log::Print(renderError, "ProjectParser", LogType::LOG_ERROR);
+        return std::nullopt;
     }
 
     return config;

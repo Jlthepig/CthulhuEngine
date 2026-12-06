@@ -6,6 +6,7 @@
 #include "scribe/testsPlayerPlacement.hpp"
 #include "testCommon.hpp"
 #include "project/testsProjectInput.hpp"
+#include "project/testsProjectRendering.hpp"
 #include "scene/testsComponents.hpp"
 #include "scene/testsDescriptors.hpp"
 #include "assets/testsAssets.hpp"
@@ -36,6 +37,7 @@ inline int run(Engine& engine)
 	}
 	validateProjectInput(engine.getProject()->getRootPath() / ".cthulhu", r);
 	validateMouseLookSettings(engine.getProject()->getRootPath() / ".cthulhu", r);
+	validateProjectRendering(engine, engine.getProject()->getRootPath() / ".cthulhu", r);
 	validateAssetManager(engine, r);
 	validateAssetTypes(engine, r);
 	validateAssetRegistry(engine, r);

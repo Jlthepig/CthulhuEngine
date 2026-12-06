@@ -117,7 +117,7 @@ void ProjectSettingsWindow::close()
 
 bool ProjectSettingsWindow::deferQuit()
 {
-    if (!window || !inputEditor.dirty(ui->context()))
+    if (!window || (!inputEditor.dirty(ui->context()) && !renderingEditor.dirty()))
         return false;
 
     quitDeferred = true;
@@ -153,7 +153,7 @@ void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
     const auto content = ctx.createContainer(body);
     ctx.layoutStyle(content).mode = LayoutMode::Stack;
 
-    constexpr std::array titles{"General", "Startup", "Window", "Input"};
+    constexpr std::array titles{"General", "Startup", "Window", "Input", "Rendering"};
     for (std::size_t i = 0; i < tabs.size(); ++i)
     {
         tabs[i] = ctx.createButton(sidebar, titles[i]);
@@ -228,6 +228,7 @@ void ProjectSettingsWindow::build(const Project::ProjectConfig &config)
     }
 
     inputEditor.build(ctx, pages[inputPage], root, config.input);
+    renderingEditor.build(ctx, pages[renderingPage], config.rendering); 
 
     const auto footer = ctx.createContainer(contentRoot);
     ctx.layoutStyle(footer).mode = LayoutMode::Horizontal;
@@ -303,6 +304,7 @@ void ProjectSettingsWindow::applyWindowTheme()
     styleButtonRole(ctx, closeButton, ButtonRole::Ghost, spec);
 
     inputEditor.applyTheme(ctx, spec);
+    renderingEditor.applyTheme(ctx, spec);
     inputDialog.applyTheme(ctx, spec);
     selectPage(selectedPage, false);
 }
@@ -339,7 +341,7 @@ void ProjectSettingsWindow::selectPage(std::size_t index, bool focusTab)
         }
         style.accentEdge = edge;
     }
-    ctx.setVisible(detailsNotice, index != inputPage);
+    ctx.setVisible(detailsNotice, index != inputPage && index != renderingPage);
     if (focusTab)
         ctx.setFocused(tabs[index]);
 }
@@ -380,6 +382,7 @@ void ProjectSettingsWindow::frame(Engine &engine, Scribe::Session &session)
     const bool listening = inputEditor.capturing();
     auto &ctx = ui->context();
     inputEditor.setEditable(ctx, canEdit);
+    renderingEditor.setEditable(ctx, canEdit);
     (void)ui->beginFrame(engine.getDeltaTime(), !focused || listening);
     if (listening)
         inputEditor.finishCapture(ctx, focused && canEdit && !closePending);
@@ -388,12 +391,12 @@ void ProjectSettingsWindow::frame(Engine &engine, Scribe::Session &session)
     if (closePending)
     {
         closePending = false;
-        if (inputEditor.dirty(ctx))
+        if (inputEditor.dirty(ctx) || renderingEditor.dirty())
         {
             closePrompt = true;
             inputDialog.show(ctx,
-                             "Apply input changes before closing?",
-                             "Your input changes have not been applied.",
+                             "Apply settings changes before closing?",
+                             "Your project settings changes have not been applied.",
                              "Apply & Close",
                              "Discard & Close",
                              "Keep Editing",
@@ -406,7 +409,7 @@ void ProjectSettingsWindow::frame(Engine &engine, Scribe::Session &session)
     else if (inputDialog.isOpen(ctx))
     {
         if (closePrompt)
-            inputDialog.setPrimaryEnabled(ctx, canEdit && inputEditor.renameValid());
+            inputDialog.setPrimaryEnabled(ctx, canEdit && (!inputEditor.dirty(ctx) || inputEditor.renameValid()));
 
         const auto choice = inputDialog.pollChoice(ctx);
         if (choice == DialogChoice::Cancel)
@@ -418,7 +421,11 @@ void ProjectSettingsWindow::frame(Engine &engine, Scribe::Session &session)
         }
         else if (closePrompt && choice == DialogChoice::Primary)
         {
-            const auto error = inputEditor.apply(ctx, session);
+            std::string error;
+            if (inputEditor.dirty(ctx))
+                error = inputEditor.apply(ctx, session);
+            if (error.empty() && renderingEditor.dirty())
+                error = renderingEditor.apply(ctx, session);
             finishClose = error.empty();
             if (!finishClose)
                 inputDialog.setError(ctx, error);
@@ -446,6 +453,7 @@ void ProjectSettingsWindow::frame(Engine &engine, Scribe::Session &session)
     }
 
     ctx.setText(tabs[inputPage], inputEditor.dirty(ctx) ? "Input *" : "Input");
+    ctx.setText(tabs[renderingPage], renderingEditor.dirty() ? "Rendering *" : "Rendering");
     const auto background = ctx.theme().background;
     glClearColor(background.r, background.g, background.b, background.a);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -463,15 +471,21 @@ void ProjectSettingsWindow::updateControls(Context &ctx,
 {
     const auto *project = engine.getProject();
     const bool onInput = ctx.isVisible(pages[inputPage]);
+    const bool onRendering = ctx.isVisible(pages[renderingPage]);
     for (const auto control : {projectName, windowWidth, windowHeight, chooseMainScene})
         ctx.setEnabled(control, canEdit);
     ctx.setEnabled(clearMainScene, canEdit && project->hasMainScene());
-    ctx.setEnabled(applyButton, canEdit && (!onInput || (inputEditor.dirty(ctx) && inputEditor.renameValid())));
+    ctx.setEnabled(applyButton,
+                   canEdit && ((!onInput && !onRendering) ||
+                               (onInput && inputEditor.dirty(ctx) && inputEditor.renameValid()) ||
+                               (onRendering && renderingEditor.dirty())));
 
     focusOrder.assign(tabs.begin(), tabs.end());
     focusOrder.insert(focusOrder.end(), {projectName, chooseMainScene, clearMainScene, windowWidth, windowHeight});
     if (onInput)
         inputEditor.appendControls(focusOrder);
+    else if (onRendering)
+        renderingEditor.appendControls(focusOrder);
     focusOrder.insert(focusOrder.end(), {applyButton, closeButton});
     std::erase_if(focusOrder,
                   [&](NodeHandle node) { return !ctx.isEnabled(node) || !ctx.tree().isVisibleBranch(node); });
@@ -547,6 +561,8 @@ void ProjectSettingsWindow::updateControls(Context &ctx,
 
     if (onInput)
         inputEditor.update(ctx, native, inputDialog, activated, entered, canEdit);
+    else if (onRendering)
+        renderingEditor.update(ctx, activated, canEdit);
     if (inputDialog.isOpen(ctx) || inputEditor.capturing())
         return;
 
@@ -557,6 +573,12 @@ void ProjectSettingsWindow::updateControls(Context &ctx,
             const auto error = inputEditor.apply(ctx, session);
             if (!error.empty())
                 inputEditor.showNotice(ctx, error);
+        }
+        else if (onRendering)
+        {
+            const auto error = renderingEditor.apply(ctx, session);
+            if (!error.empty())
+                renderingEditor.showNotice(ctx, error, true);
         }
         else
             applyDetails(session);

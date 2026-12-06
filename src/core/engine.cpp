@@ -229,6 +229,12 @@ bool Engine::init(const std::filesystem::path &projectFilePath, bool maximised)
     Cthulhu::Rendering::RenderConfig renderConfig;
 
     renderConfig.engineResourceRoot = engineResourceRoot;
+    renderConfig.rendering = projectConfig.rendering;
+    renderConfig.clearColor = glm::vec4(projectConfig.rendering.clearColor[0],
+                                        projectConfig.rendering.clearColor[1],
+                                        projectConfig.rendering.clearColor[2],
+                                        1.0f);
+    renderConfig.shadowMapResolution = static_cast<int>(projectConfig.rendering.directionalShadowResolution);
 
     if (!physicsWorld.init(physicsConfig))
     {

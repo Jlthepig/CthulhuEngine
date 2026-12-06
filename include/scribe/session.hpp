@@ -15,6 +15,7 @@
 #include "command.hpp"
 #include "componentRegistry.hpp"
 #include "history.hpp"
+#include "projectRendering.hpp"
 #include "scene.hpp"
 #include "transformValue.hpp"
 #include "weaponDefinition.hpp"
@@ -165,6 +166,7 @@ class Session
     Result setMainScene(std::string_view resourcePath);
     Result setProjectDetails(std::string_view name, uint32_t width, uint32_t height);
     Result setProjectInput(const Project::ProjectInputMap &input);
+    Result setProjectRendering(const Project::ProjectRenderingSettings &settings);
 
     // << assets applied immediately never undoable >>
     Result refreshAssets();

@@ -7,6 +7,7 @@
 
 #include "editorUi.hpp"
 #include "projectInputEditor.hpp"
+#include "projectRenderingEditor.hpp"
 
 namespace Cthulhu
 {
@@ -70,9 +71,11 @@ class ProjectSettingsWindow
     Core::Window *window = nullptr;
     std::optional<EditorUi> ui;
     static constexpr std::size_t inputPage = 3;
-    std::array<octogui::NodeHandle, 4> tabs{}, pages{};
+    static constexpr std::size_t renderingPage = 4;
+    std::array<octogui::NodeHandle, 5> tabs{}, pages{};
     std::vector<octogui::NodeHandle> focusOrder;
     ProjectInputEditor inputEditor;
+    ProjectRenderingEditor renderingEditor;
     EditorDialog inputDialog;
     bool closePending = false;
     bool closePrompt = false;
@@ -80,7 +83,7 @@ class ProjectSettingsWindow
     octogui::NodeHandle closeButton{}, mainSceneValue{}, chooseMainScene{}, clearMainScene{}, mainSceneNotice{};
     octogui::NodeHandle projectName{}, windowWidth{}, windowHeight{}, applyButton{}, detailsNotice{};
     octogui::NodeHandle sidebar{};
-    std::array<octogui::NodeHandle, 4> pageHeadings{}, pageSeparators{};
+    std::array<octogui::NodeHandle, 5> pageHeadings{}, pageSeparators{};
     std::vector<octogui::NodeHandle> rowLabels;
     std::size_t selectedPage = 0;
 };

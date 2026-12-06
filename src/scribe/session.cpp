@@ -480,6 +480,23 @@ Result Session::setProjectInput(const Project::ProjectInputMap &input)
     return error.empty() ? Result::applied() : Result::failed(std::move(error));
 }
 
+Result Session::setProjectRendering(const Project::ProjectRenderingSettings &settings)
+{
+    if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() || engine.hasTransformOwner() ||
+        refuseEdit())
+        return Result::failed("Project Settings require Edit mode.");
+
+    if (!engine.project)
+        return Result::failed("No open project.");
+
+    auto error = engine.project->setRenderingSettings(settings);
+    if (!error.empty())
+        return Result::failed(std::move(error));
+
+    engine.getRenderer().setRenderingSettings(engine.project->getConfig().rendering);
+    return Result::applied();
+}
+
 Result Session::setMainScene(std::string_view resourcePath)
 {
     if (engine.getWorldMode() != WorldMode::Edit || engine.transitionBlocked() || engine.hasTransformOwner() ||

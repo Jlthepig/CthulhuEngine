@@ -82,6 +82,17 @@ bool ProjectWriter::write(const std::filesystem::path &path, const ProjectConfig
     file << "input.look.sensitivity = " << config.input.look.sensitivity << '\n';
     file << "input.look.invert_y = " << (config.input.look.invertY ? "true" : "false") << '\n';
 
+    file << "\nrendering.version = " << renderingFormatVersion << '\n';
+    file << "rendering.pipeline = " << renderPipelineToToken(config.rendering.pipeline) << '\n';
+    file << "rendering.aa = " << antiAliasingToToken(config.rendering.aaMode) << '\n';
+    file << "rendering.shadow.directional_resolution = " << config.rendering.directionalShadowResolution << '\n';
+    file << "rendering.shadow.cascades = " << config.rendering.directionalShadowCascades << '\n';
+    file << "rendering.shadow.local_resolution = " << config.rendering.localShadowResolution << '\n';
+    file << "rendering.ssao = " << effectQualityToToken(config.rendering.ssaoQuality) << '\n';
+    file << "rendering.ssr = " << effectQualityToToken(config.rendering.ssrQuality) << '\n';
+    file << "rendering.clear_color = " << config.rendering.clearColor[0] << ", " << config.rendering.clearColor[1]
+         << ", " << config.rendering.clearColor[2] << '\n';
+
     file.close();
     std::error_code error;
     if (file)

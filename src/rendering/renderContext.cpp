@@ -244,6 +244,13 @@ void RenderContext::setDirectionalLightDir(const glm::vec3 &direction)
     shadowMap_.setLightDir(direction);
 }
 
+void RenderContext::setRenderingSettings(const Project::ProjectRenderingSettings &settings)
+{
+    config_.rendering = settings;
+    config_.clearColor = glm::vec4(settings.clearColor[0], settings.clearColor[1], settings.clearColor[2], 1.0f);
+    config_.shadowMapResolution = static_cast<int>(settings.directionalShadowResolution);
+}
+
 void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderView &view)
 {
     SceneUniforms uboData{};

@@ -152,6 +152,22 @@ std::string Project::setInputMap(ProjectInputMap input)
     return {};
 }
 
+std::string Project::setRenderingSettings(ProjectRenderingSettings settings)
+{
+    if (auto error = validateProjectRendering(settings); !error.empty())
+        return error;
+
+    if (config.rendering == settings)
+        return {};
+
+    auto updated = config;
+    updated.rendering = settings;
+    if (!saveConfig(std::move(updated)))
+        return "Could not save project rendering settings. See the log.";
+
+    return {};
+}
+
 bool Project::saveConfig(ProjectConfig updated)
 {
     if (!ProjectWriter::write(projectFilePath, updated))
@@ -243,6 +259,12 @@ std::optional<Project> Project::createProject(const std::filesystem::path &reque
     if (const auto inputError = normalizeProjectInput(updated.input, false); !inputError.empty())
     {
         Log::Print(inputError, "Project", LogType::LOG_ERROR);
+        return std::nullopt;
+    }
+
+    if (const auto renderError = validateProjectRendering(updated.rendering); !renderError.empty())
+    {
+        Log::Print(renderError, "Project", LogType::LOG_ERROR);
         return std::nullopt;
     }
 

@@ -6,6 +6,7 @@
 
 #include "assetId.hpp"
 #include "projectInput.hpp"
+#include "projectRendering.hpp"
 
 namespace Cthulhu::Project
 {
@@ -19,5 +20,7 @@ struct ProjectConfig
     std::optional<std::string> mainScene{};
     std::optional<Assets::AssetId> mainSceneId{};
     ProjectInputMap input = defaultProjectInput();
-};
-} // namespace Cthulhu::Project
+    ProjectRenderingSettings rendering{};
+}; // namespace Cthulhu::Project
+
+}
