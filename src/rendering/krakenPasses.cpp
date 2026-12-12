@@ -82,6 +82,86 @@ void ShadowPass::shutdown()
 {
 }
 
+// <<<< DepthPrepass >>>>
+
+bool DepthPrepass::init(RenderContext &ctx)
+{
+    if (!prepassShader_.load(ctx.engineResourcePath("shaders/depth_prepass.vertex"),
+                             ctx.engineResourcePath("shaders/depth_prepass.fragment")))
+    {
+        return false;
+    }
+
+    prepassShader_.use();
+    prepassShader_.setInt("uMetallicRoughnessTexture", 6);
+    prepassShader_.setInt("uNormalMap", 7);
+    return true;
+}
+
+void DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    ctx.bindPrepassFramebuffer();
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClearDepth(1.0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    prepassShader_.use();
+    ctx.uploadSceneUniforms(scene, view);
+
+    for (const auto &renderable : scene.renderables)
+    {
+        if (!renderable.model)
+        {
+            continue;
+        }
+
+        const Scene::AABB worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
+        if (!view.frustum.testAABB(worldBounds.min, worldBounds.max))
+        {
+            continue;
+        }
+
+        prepassShader_.setMat4("model", renderable.modelMatrix);
+        prepassShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
+        const bool mirrored = glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f;
+
+        glFrontFace(mirrored ? GL_CW : GL_CCW);
+        prepassShader_.setFloat("uModelHandedness", mirrored ? -1.0f : 1.0f);
+
+        for (auto &modelMesh : renderable.model->meshes)
+        {
+            if (modelMesh.materialIndex >= 0 &&
+                modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+            {
+                ctx.bindPrepassMaterial(prepassShader_,
+                                        renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
+                                        renderable.model->textures);
+            }
+            else
+            {
+                ctx.bindDefaultPrepassMaterial(prepassShader_);
+            }
+            modelMesh.draw();
+        }
+    }
+
+    glFrontFace(GL_CCW);
+    glActiveTexture(GL_TEXTURE0);
+    ctx.setDepthPrepassCompleted(true);
+}
+
+void DepthPrepass::shutdown()
+{
+    prepassShader_.destroy();
+}
+
 // <<<< ForwardGeometryPass >>>>
 
 bool ForwardGeometryPass::init(RenderContext &ctx)
@@ -108,8 +188,22 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
 {
     ctx.sceneFramebuffer().bind();
 
+    const bool usePrepass = ctx.depthPrepassCompleted();
     glClearColor(view.clearColor.r, view.clearColor.g, view.clearColor.b, view.clearColor.a);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (usePrepass)
+    {
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_EQUAL);
+        glDepthMask(GL_FALSE);
+    }
+    else
+    {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
 
     basicShader_.use();
     ctx.uploadSceneUniforms(scene, view);
@@ -154,6 +248,8 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
     }
 
     glFrontFace(GL_CCW);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
 }
 
 void ForwardGeometryPass::shutdown()

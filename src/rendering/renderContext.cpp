@@ -43,6 +43,14 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
         return false;
     }
 
+    if (!ensurePrepassTarget(static_cast<unsigned int>(width), static_cast<unsigned int>(height)))
+    {
+        Log::Print("FAILED TO CREATE DEPTH PREPASS TARGET", "RenderContext", LogType::LOG_ERROR);
+        outputFramebuffer_.destroy();
+        sceneFramebuffer_.destroy();
+        return false;
+    }
+
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
@@ -172,11 +180,14 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
         return false;
     }
 
-    if (!sceneFramebuffer_.resize(width, height) || !outputFramebuffer_.resize(width, height))
+     if (!sceneFramebuffer_.resize(width, height) || !outputFramebuffer_.resize(width, height) ||
+        !ensurePrepassTarget(width, height))
     {
         Log::Print("FAILED TO RESIZE FRAMEBUFFERS", "RenderContext", LogType::LOG_ERROR);
         return false;
     }
+
+    depthPrepassCompleted_ = false;
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -344,9 +355,136 @@ void RenderContext::bindMaterial(Shader &shader, const Material &material, const
     }
 }
 
+bool RenderContext::ensurePrepassTarget(unsigned int width, unsigned int height)
+{
+    const GLuint sharedDepth = sceneFramebuffer_.getDepthTexture();
+    if (sharedDepth == 0 || width == 0 || height == 0)
+    {
+        return false;
+    }
+
+    if (prepassFbo_ != 0 && viewNormalTexture_ != 0 && prepassWidth_ == width && prepassHeight_ == height &&
+        prepassDepthAttachment_ == sharedDepth)
+    {
+        return true;
+    }
+
+    GLuint newFbo = 0;
+    GLuint newNormalTex = 0;
+    glGenFramebuffers(1, &newFbo);
+    glGenTextures(1, &newNormalTex);
+    if (newFbo == 0 || newNormalTex == 0)
+    {
+        glDeleteFramebuffers(1, &newFbo);
+        glDeleteTextures(1, &newNormalTex);
+        return false;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, newFbo);
+
+    glBindTexture(GL_TEXTURE_2D, newNormalTex);
+    glTexImage2D(GL_TEXTURE_2D,
+                 0,
+                 GL_RGBA16F,
+                 static_cast<GLsizei>(width),
+                 static_cast<GLsizei>(height),
+                 0,
+                 GL_RGBA,
+                 GL_FLOAT,
+                 nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, newNormalTex, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, sharedDepth, 0);
+
+    const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    if (!complete)
+    {
+        glDeleteFramebuffers(1, &newFbo);
+        glDeleteTextures(1, &newNormalTex);
+        return false;
+    }
+
+    destroyPrepassTarget();
+    prepassFbo_ = newFbo;
+    viewNormalTexture_ = newNormalTex;
+    prepassDepthAttachment_ = sharedDepth;
+    prepassWidth_ = width;
+    prepassHeight_ = height;
+    return true;
+}
+
+void RenderContext::destroyPrepassTarget()
+{
+    if (prepassFbo_ != 0)
+    {
+        glDeleteFramebuffers(1, &prepassFbo_);
+        prepassFbo_ = 0;
+    }
+    if (viewNormalTexture_ != 0)
+    {
+        glDeleteTextures(1, &viewNormalTexture_);
+        viewNormalTexture_ = 0;
+    }
+    prepassDepthAttachment_ = 0;
+    prepassWidth_ = 0;
+    prepassHeight_ = 0;
+    depthPrepassCompleted_ = false;
+}
+
+void RenderContext::bindPrepassFramebuffer()
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, prepassFbo_);
+    glViewport(0, 0, static_cast<GLsizei>(prepassWidth_), static_cast<GLsizei>(prepassHeight_));
+}
+
+void RenderContext::bindDefaultPrepassMaterial(Shader &shader)
+{
+    shader.setFloat("uRoughnessFactor", 1.0f);
+    glActiveTexture(GL_TEXTURE6);
+    glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+    glActiveTexture(GL_TEXTURE7);
+    glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+}
+
+void RenderContext::bindPrepassMaterial(Shader &shader,
+                                        const Material &material,
+                                        const std::vector<Texture> &modelTextures)
+{
+    shader.setFloat("uRoughnessFactor", material.roughnessFactor);
+
+    glActiveTexture(GL_TEXTURE6);
+    if (material.metallicRoughnessTextureIndex >= 0 &&
+        material.metallicRoughnessTextureIndex < static_cast<int>(modelTextures.size()))
+    {
+        glBindTexture(GL_TEXTURE_2D,
+                      modelTextures[static_cast<std::size_t>(material.metallicRoughnessTextureIndex)].getID());
+    }
+    else
+    {
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+    }
+
+    glActiveTexture(GL_TEXTURE7);
+    if (material.normalTextureIndex >= 0 && material.normalTextureIndex < static_cast<int>(modelTextures.size()))
+    {
+        glBindTexture(GL_TEXTURE_2D, modelTextures[static_cast<std::size_t>(material.normalTextureIndex)].getID());
+    }
+    else
+    {
+        glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+    }
+}
+
 void RenderContext::shutdown()
 {
     skybox_.destroy();
+    destroyPrepassTarget();
     sceneFramebuffer_.destroy();
     outputFramebuffer_.destroy();
     shadowMap_.destroy();

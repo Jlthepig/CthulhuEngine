@@ -20,6 +20,21 @@ class ShadowPass final : public RenderPass
     void shutdown() override;
 };
 
+class DepthPrepass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "DepthPrepass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    Shader prepassShader_{};
+};
+
 class ForwardGeometryPass final : public RenderPass
 {
   public:

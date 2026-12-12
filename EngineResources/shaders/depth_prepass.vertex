@@ -1,0 +1,60 @@
+#version 430 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+layout (location = 2) in vec2 aTexCoord;
+layout (location = 3) in vec4 aTangent;
+
+invariant gl_Position;
+
+out vec2 TexCoord;
+out mat3 ViewTBN;
+
+layout(std140, binding = 0) uniform SceneData {
+    mat4 view;
+    mat4 projection;
+    vec3 viewPos;
+
+    vec3 lightDir;
+    float lightIntensity;
+    float fogDensity;
+    float fogHeightFalloff;
+    int pointLightCount;
+
+    vec3 lightColor;
+    vec3 fogColor;
+    int pointShadowCount;
+    float pointShadowFarPlane;
+    int pad1;
+    int pad2;
+};
+
+uniform mat4 model;
+uniform mat4 uNormalMatrix;
+uniform float uModelHandedness;
+
+void main()
+{
+    gl_Position = projection * view * model * vec4(aPos, 1.0);
+    TexCoord = aTexCoord;
+
+    vec3 N = mat3(uNormalMatrix) * aNormal;
+    N = dot(N, N) > 0.00000001 ? normalize(N) : vec3(0.0, 1.0, 0.0);
+
+    vec3 T = mat3(model) * aTangent.xyz;
+    T -= dot(T, N) * N;
+
+    if (dot(T, T) < 0.00000001) {
+        vec3 up = abs(N.y) < 0.999
+            ? vec3(0.0, 1.0, 0.0)
+            : vec3(1.0, 0.0, 0.0);
+        T = normalize(cross(up, N));
+    } else {
+        T = normalize(T);
+    }
+
+    float tangentHandedness = aTangent.w < 0.0 ? -1.0 : 1.0;
+    vec3 B = cross(N, T) * tangentHandedness * uModelHandedness;
+
+    mat3 viewRot = mat3(view);
+    ViewTBN = mat3(normalize(viewRot * T), normalize(viewRot * B), normalize(viewRot * N));
+}

@@ -70,6 +70,11 @@ class Renderer
         return pipeline;
     }
 
+    [[nodiscard]] const RenderContext &getContext() const noexcept
+    {
+        return context;
+    }
+
   private:
     GLFWwindow *window = nullptr;
     Cthulhu::Scene::Scene *scene = nullptr;

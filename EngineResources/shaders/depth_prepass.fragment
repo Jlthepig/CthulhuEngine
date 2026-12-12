@@ -1,0 +1,18 @@
+#version 430 core
+layout (location = 0) out vec4 OutViewNormalRoughness;
+
+in vec2 TexCoord;
+in mat3 ViewTBN;
+
+uniform sampler2D uMetallicRoughnessTexture;
+uniform sampler2D uNormalMap;
+uniform float uRoughnessFactor;
+
+void main()
+{
+    vec3 normalMap = texture(uNormalMap, TexCoord).rgb * 2.0 - 1.0;
+    vec3 viewNormal = normalize(ViewTBN * normalMap);
+    float roughness = max(texture(uMetallicRoughnessTexture, TexCoord).g * uRoughnessFactor, 0.04);
+
+    OutViewNormalRoughness = vec4(viewNormal, roughness);
+}

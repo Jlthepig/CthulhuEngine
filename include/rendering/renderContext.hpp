@@ -44,8 +44,37 @@ class RenderContext
     void bindPbrGlobalTextures();
     void bindMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures);
     void bindDefaultMaterial(Shader &shader);
+    void bindPrepassMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures);
+    void bindDefaultPrepassMaterial(Shader &shader);
+
+    void bindPrepassFramebuffer();
+
+    [[nodiscard]] GLuint getPrepassFbo() const noexcept
+    {
+        return prepassFbo_;
+    }
+
+    [[nodiscard]] GLuint getViewNormalTexture() const noexcept
+    {
+        return viewNormalTexture_;
+    }
+
+    void setDepthPrepassCompleted(bool completed) noexcept
+    {
+        depthPrepassCompleted_ = completed;
+    }
+
+    [[nodiscard]] bool depthPrepassCompleted() const noexcept
+    {
+        return depthPrepassCompleted_;
+    }
 
     [[nodiscard]] Framebuffer &sceneFramebuffer() noexcept
+    {
+        return sceneFramebuffer_;
+    }
+
+    [[nodiscard]] const Framebuffer &sceneFramebuffer() const noexcept
     {
         return sceneFramebuffer_;
     }
@@ -99,6 +128,13 @@ class RenderContext
     PointLightShadowMap pointShadowMap_{};
     Skybox skybox_{};
 
+    GLuint prepassFbo_ = 0;
+    GLuint viewNormalTexture_ = 0;
+    GLuint prepassDepthAttachment_ = 0;
+    unsigned int prepassWidth_ = 0;
+    unsigned int prepassHeight_ = 0;
+    bool depthPrepassCompleted_ = false;
+
     GLuint sceneUBO_ = 0;
     GLuint pointLightsSSBO_ = 0;
     GLuint defaultDataTexture_ = 0;
@@ -115,6 +151,8 @@ class RenderContext
     bool pointShadowLimitWarningLogged_ = false;
     bool initialized_ = false;
 
+    bool ensurePrepassTarget(unsigned int width, unsigned int height);
+    void destroyPrepassTarget();
     void generateBrdfLUT();
     std::size_t uploadPointLights(std::span<const PointLight> pointLights);
 };

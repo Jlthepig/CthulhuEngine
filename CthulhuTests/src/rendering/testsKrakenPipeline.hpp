@@ -162,11 +162,12 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r, inverseOk && frustumInFront && !frustumBehind && aabbOk, "KP5 RenderView derived matrices, frustum, and transformAABB");
     }
 
-    // KP6: Live Renderer uses KrakenPipeline with the 8 expected passes in order.
+    // KP6: Live Renderer uses KrakenPipeline with the 9 expected passes in order.
     {
         const auto &livePipeline = engine.getRenderer().getPipeline();
         const std::vector<std::string_view> expectedPasses = {
             "ShadowPass",
+            "DepthPrepass",
             "ForwardGeometryPass",
             "SkyboxPass",
             "PostProcessPass",
@@ -302,6 +303,65 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         }
         hdr.destroy();
         check(r, unclamped, "KP9 HDR RGBA16F preserves values above 1.0");
+    }
+
+    // KP10: DepthPrepass populates GL_RGBA16F view-space normals + depth and supports fallback when disabled.
+    {
+        const auto &liveCtx = engine.getRenderer().getContext();
+        GLint normalFmt = 0;
+        if (liveCtx.getViewNormalTexture() != 0)
+        {
+            glBindTexture(GL_TEXTURE_2D, liveCtx.getViewNormalTexture());
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &normalFmt);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        engine.refreshSceneTransforms();
+        engine.render();
+        const bool prepassRan =
+            liveCtx.depthPrepassCompleted() && liveCtx.getPrepassFbo() != 0 && normalFmt == GL_RGBA16F;
+        bool validNormalFound = false;
+        const unsigned int w = liveCtx.sceneFramebuffer().getWidth();
+        const unsigned int h = liveCtx.sceneFramebuffer().getHeight();
+        if (prepassRan && w > 0 && h > 0)
+        {
+            std::vector<float> normalPixels(static_cast<std::size_t>(w) * h * 4, 0.0f);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, liveCtx.getPrepassFbo());
+            glReadPixels(0,
+                         0,
+                         static_cast<GLsizei>(w),
+                         static_cast<GLsizei>(h),
+                         GL_RGBA,
+                         GL_FLOAT,
+                         normalPixels.data());
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            for (std::size_t i = 0; i + 3 < normalPixels.size(); i += 4)
+            {
+                const float nx = normalPixels[i + 0];
+                const float ny = normalPixels[i + 1];
+                const float nz = normalPixels[i + 2];
+                const float rough = normalPixels[i + 3];
+                const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+                if (len > 0.9f && len < 1.1f && rough >= 0.039f && rough <= 1.01f)
+                {
+                    validNormalFound = true;
+                    break;
+                }
+            }
+        }
+        auto *prepass = engine.getRenderer().getPipeline().findPass("DepthPrepass");
+        bool fallbackOk = false;
+        if (prepass)
+        {
+            prepass->setEnabled(false);
+            engine.render();
+            fallbackOk = !liveCtx.depthPrepassCompleted();
+            prepass->setEnabled(true);
+            engine.render();
+            fallbackOk = fallbackOk && liveCtx.depthPrepassCompleted();
+        }
+        check(r,
+              prepassRan && validNormalFound && fallbackOk,
+              "KP10 DepthPrepass writes GL_RGBA16F view-space normals/roughness & supports fallback");
     }
 }
 } // namespace Cthulhu::Validation
