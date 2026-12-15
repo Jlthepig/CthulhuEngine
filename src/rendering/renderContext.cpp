@@ -308,6 +308,8 @@ void RenderContext::bindDefaultMaterial(Shader &shader)
     shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
     shader.setFloat("uMetallicFactor", 0.0f);
     shader.setFloat("uRoughnessFactor", 1.0f);
+    shader.setInt("uAlphaMode", static_cast<int>(AlphaMode::Opaque));
+    shader.setFloat("uAlphaCutoff", 0.5f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
     glActiveTexture(GL_TEXTURE6);
@@ -321,6 +323,8 @@ void RenderContext::bindMaterial(Shader &shader, const Material &material, const
     shader.setVec4("uBaseColorFactor", material.baseColorFactor);
     shader.setFloat("uMetallicFactor", material.metallicFactor);
     shader.setFloat("uRoughnessFactor", material.roughnessFactor);
+    shader.setInt("uAlphaMode", static_cast<int>(material.alphaMode));
+    shader.setFloat("uAlphaCutoff", material.alphaCutoff);
 
     glActiveTexture(GL_TEXTURE0);
     if (material.baseColorTextureIndex >= 0 && material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
@@ -446,6 +450,9 @@ void RenderContext::bindPrepassFramebuffer()
 void RenderContext::bindDefaultPrepassMaterial(Shader &shader)
 {
     shader.setFloat("uRoughnessFactor", 1.0f);
+    shader.setInt("uAlphaMode", static_cast<int>(AlphaMode::Opaque));
+    shader.setFloat("uAlphaCutoff", 0.5f);
+    shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
     glActiveTexture(GL_TEXTURE6);
     glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
     glActiveTexture(GL_TEXTURE7);
@@ -457,6 +464,24 @@ void RenderContext::bindPrepassMaterial(Shader &shader,
                                         const std::vector<Texture> &modelTextures)
 {
     shader.setFloat("uRoughnessFactor", material.roughnessFactor);
+    shader.setInt("uAlphaMode", static_cast<int>(material.alphaMode));
+    shader.setFloat("uAlphaCutoff", material.alphaCutoff);
+    shader.setVec4("uBaseColorFactor", material.baseColorFactor);
+
+    if (material.alphaMode == AlphaMode::Mask)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        if (material.baseColorTextureIndex >= 0 &&
+            material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
+        {
+            glBindTexture(GL_TEXTURE_2D,
+                          modelTextures[static_cast<std::size_t>(material.baseColorTextureIndex)].getID());
+        }
+        else
+        {
+            glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        }
+    }
 
     glActiveTexture(GL_TEXTURE6);
     if (material.metallicRoughnessTextureIndex >= 0 &&

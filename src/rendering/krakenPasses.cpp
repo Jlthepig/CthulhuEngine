@@ -29,17 +29,30 @@ bool ShadowPass::init(RenderContext &)
 
 void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
+    const auto drawShadowCaster = [](const Renderable &renderable, Shader &depthShader) {
+        if (!renderable.model)
+        {
+            return;
+        }
+        glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
+        depthShader.setMat4("model", renderable.modelMatrix);
+        const auto &materials = renderable.model->materials;
+        for (auto &mesh : renderable.model->meshes)
+        {
+            if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()) &&
+                materials[static_cast<std::size_t>(mesh.materialIndex)].alphaMode == AlphaMode::Blend)
+            {
+                continue;
+            }
+            mesh.draw();
+        }
+    };
+
     auto &shadowMap = ctx.shadowMap();
     shadowMap.beginPass();
     for (const auto &renderable : scene.renderables)
     {
-        if (!renderable.model)
-        {
-            continue;
-        }
-        glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
-        shadowMap.getDepthShader().setMat4("model", renderable.modelMatrix);
-        renderable.model->draw();
+        drawShadowCaster(renderable, shadowMap.getDepthShader());
     }
     glFrontFace(GL_CCW);
     shadowMap.endPass();
@@ -64,13 +77,7 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
             pointShadowMap.bindFace(face, captureViews[face]);
             for (const auto &renderable : scene.renderables)
             {
-                if (!renderable.model)
-                {
-                    continue;
-                }
-                glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
-                pointShadowMap.getDepthShader().setMat4("model", renderable.modelMatrix);
-                renderable.model->draw();
+                drawShadowCaster(renderable, pointShadowMap.getDepthShader());
             }
         }
         glFrontFace(GL_CCW);
@@ -93,6 +100,7 @@ bool DepthPrepass::init(RenderContext &ctx)
     }
 
     prepassShader_.use();
+    prepassShader_.setInt("uTexture", 0);
     prepassShader_.setInt("uMetallicRoughnessTexture", 6);
     prepassShader_.setInt("uNormalMap", 7);
     return true;
@@ -115,28 +123,27 @@ void DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const R
     prepassShader_.use();
     ctx.uploadSceneUniforms(scene, view);
 
-    for (const auto &renderable : scene.renderables)
+    if (scene.queues)
     {
-        if (!renderable.model)
+        for (const auto &item : scene.queues->opaque)
         {
-            continue;
-        }
+            if (item.renderableIndex >= scene.renderables.size())
+                continue;
+            const auto &renderable = scene.renderables[item.renderableIndex];
+            if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
+                continue;
 
-        const Scene::AABB worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
-        if (!view.frustum.testAABB(worldBounds.min, worldBounds.max))
-        {
-            continue;
-        }
+            if (item.doubleSided)
+                glDisable(GL_CULL_FACE);
+            else
+                glEnable(GL_CULL_FACE);
 
-        prepassShader_.setMat4("model", renderable.modelMatrix);
-        prepassShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
-        const bool mirrored = glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f;
+            glFrontFace(item.mirrored ? GL_CW : GL_CCW);
+            prepassShader_.setMat4("model", renderable.modelMatrix);
+            prepassShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
+            prepassShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
 
-        glFrontFace(mirrored ? GL_CW : GL_CCW);
-        prepassShader_.setFloat("uModelHandedness", mirrored ? -1.0f : 1.0f);
-
-        for (auto &modelMesh : renderable.model->meshes)
-        {
+            auto &modelMesh = renderable.model->meshes[item.meshIndex];
             if (modelMesh.materialIndex >= 0 &&
                 modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
             {
@@ -152,6 +159,7 @@ void DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const R
         }
     }
 
+    glEnable(GL_CULL_FACE);
     glFrontFace(GL_CCW);
     glActiveTexture(GL_TEXTURE0);
     ctx.setDepthPrepassCompleted(true);
@@ -210,28 +218,29 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
     basicShader_.setMat4("lightSpaceMatrix", ctx.shadowMap().getLightSpaceMatrix());
     ctx.bindPbrGlobalTextures();
 
-    for (const auto &renderable : scene.renderables)
+    glDisable(GL_BLEND);
+
+    if (scene.queues)
     {
-        if (!renderable.model)
+        for (const auto &item : scene.queues->opaque)
         {
-            continue;
-        }
+            if (item.renderableIndex >= scene.renderables.size())
+                continue;
+            const auto &renderable = scene.renderables[item.renderableIndex];
+            if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
+                continue;
 
-        const Scene::AABB worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
-        if (!view.frustum.testAABB(worldBounds.min, worldBounds.max))
-        {
-            continue;
-        }
+            if (item.doubleSided)
+                glDisable(GL_CULL_FACE);
+            else
+                glEnable(GL_CULL_FACE);
 
-        basicShader_.setMat4("model", renderable.modelMatrix);
-        basicShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
-        const bool mirrored = glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f;
+            glFrontFace(item.mirrored ? GL_CW : GL_CCW);
+            basicShader_.setMat4("model", renderable.modelMatrix);
+            basicShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
+            basicShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
 
-        glFrontFace(mirrored ? GL_CW : GL_CCW);
-        basicShader_.setFloat("uModelHandedness", mirrored ? -1.0f : 1.0f);
-
-        for (auto &modelMesh : renderable.model->meshes)
-        {
+            auto &modelMesh = renderable.model->meshes[item.meshIndex];
             if (modelMesh.materialIndex >= 0 &&
                 modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
             {
@@ -247,6 +256,7 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
         }
     }
 
+    glEnable(GL_CULL_FACE);
     glFrontFace(GL_CCW);
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
@@ -271,6 +281,94 @@ void SkyboxPass::execute(RenderContext &ctx, const RenderScene &, const RenderVi
 
 void SkyboxPass::shutdown()
 {
+}
+
+// <<<< ForwardTransparentPass >>>>
+
+bool ForwardTransparentPass::init(RenderContext &ctx)
+{
+    if (!transparentShader_.load(ctx.engineResourcePath("shaders/basic.vertex"),
+                                 ctx.engineResourcePath("shaders/basic.fragment")))
+    {
+        return false;
+    }
+
+    transparentShader_.use();
+    transparentShader_.setInt("uTexture", 0);
+    transparentShader_.setInt("uShadowMap", 1);
+    transparentShader_.setInt("uPointShadowMaps", 2);
+    transparentShader_.setInt("uMetallicRoughnessTexture", 6);
+    transparentShader_.setInt("uNormalMap", 7);
+    transparentShader_.setInt("uBRDFLUT", 8);
+    transparentShader_.setInt("uIrradianceMap", 9);
+    transparentShader_.setInt("uPrefilterMap", 10);
+    return true;
+}
+
+void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    if (!scene.queues || scene.queues->transparent.empty())
+    {
+        return;
+    }
+
+    ctx.sceneFramebuffer().bind();
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    transparentShader_.use();
+    ctx.uploadSceneUniforms(scene, view);
+    transparentShader_.setMat4("lightSpaceMatrix", ctx.shadowMap().getLightSpaceMatrix());
+    ctx.bindPbrGlobalTextures();
+
+    for (const auto &item : scene.queues->transparent)
+    {
+        if (item.renderableIndex >= scene.renderables.size())
+            continue;
+        const auto &renderable = scene.renderables[item.renderableIndex];
+        if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
+            continue;
+
+        if (item.doubleSided)
+            glDisable(GL_CULL_FACE);
+        else
+            glEnable(GL_CULL_FACE);
+
+        glFrontFace(item.mirrored ? GL_CW : GL_CCW);
+        transparentShader_.setMat4("model", renderable.modelMatrix);
+        transparentShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
+        transparentShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
+
+        auto &modelMesh = renderable.model->meshes[item.meshIndex];
+        if (modelMesh.materialIndex >= 0 &&
+            modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+        {
+            ctx.bindMaterial(transparentShader_,
+                             renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
+                             renderable.model->textures);
+        }
+        else
+        {
+            ctx.bindDefaultMaterial(transparentShader_);
+        }
+        modelMesh.draw();
+    }
+
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glFrontFace(GL_CCW);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+}
+
+void ForwardTransparentPass::shutdown()
+{
+    transparentShader_.destroy();
 }
 
 // <<<< PostProcessPass >>>>

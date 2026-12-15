@@ -15,6 +15,7 @@
 
 #include "../testCommon.hpp"
 #include "krakenPipeline.hpp"
+#include "model.hpp"
 #include "pathEncoding.hpp"
 #include "renderContext.hpp"
 
@@ -170,6 +171,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             "DepthPrepass",
             "ForwardGeometryPass",
             "SkyboxPass",
+            "ForwardTransparentPass",
             "PostProcessPass",
             "EditorScenePass",
             "DebugLinePass",
@@ -362,6 +364,65 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               prepassRan && validNormalFound && fallbackOk,
               "KP10 DepthPrepass writes GL_RGBA16F view-space normals/roughness & supports fallback");
+    }
+
+    // KP11: buildRenderQueues frustum-culls, sorts Opaque front-to-back, and sorts Transparent back-to-front.
+    {
+        Rendering::RenderView view{};
+        view.cameraPosition = glm::vec3(0.0f, 0.0f, 0.0f);
+        view.view = glm::lookAt(view.cameraPosition,
+                                glm::vec3(0.0f, 0.0f, -1.0f),
+                                glm::vec3(0.0f, 1.0f, 0.0f));
+        view.projection = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 100.0f);
+        view.updateDerived();
+        auto makeDummyModel = [](Rendering::AlphaMode mode, bool doubleSided) {
+            Rendering::Model m;
+            Rendering::Material mat{};
+            mat.alphaMode = mode;
+            mat.doubleSided = doubleSided;
+            m.materials.push_back(mat);
+            Rendering::Mesh mesh;
+            mesh.materialIndex = 0;
+            m.meshes.push_back(std::move(mesh));
+            return m;
+        };
+        Rendering::Model mOpaqueNear = makeDummyModel(Rendering::AlphaMode::Opaque, false);
+        Rendering::Model mOpaqueFar = makeDummyModel(Rendering::AlphaMode::Opaque, false);
+        Rendering::Model mMaskedMid = makeDummyModel(Rendering::AlphaMode::Mask, true);
+        Rendering::Model mBlendNear = makeDummyModel(Rendering::AlphaMode::Blend, false);
+        Rendering::Model mBlendFar = makeDummyModel(Rendering::AlphaMode::Blend, true);
+        Rendering::Model mBehindCam = makeDummyModel(Rendering::AlphaMode::Opaque, false);
+        auto makeRenderable = [](Rendering::Model &model, float z, float scaleX = 1.0f) {
+            Rendering::Renderable r{};
+            r.model = &model;
+            r.modelMatrix = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, z)),
+                                       glm::vec3(scaleX, 1.0f, 1.0f));
+            r.boundsMin = glm::vec3(-0.5f);
+            r.boundsMax = glm::vec3(0.5f);
+            return r;
+        };
+        // Intentionally unsorted input order:
+        // 0: opaque far (-12), 1: blend near (-4), 2: behind (+8), 3: masked mid (-6), 4: blend far (-10), 5: opaque near (-3, mirrored)
+        const std::vector<Rendering::Renderable> renderables = {
+            makeRenderable(mOpaqueFar, -12.0f),
+            makeRenderable(mBlendNear, -4.0f),
+            makeRenderable(mBehindCam, 8.0f),
+            makeRenderable(mMaskedMid, -6.0f),
+            makeRenderable(mBlendFar, -10.0f),
+            makeRenderable(mOpaqueNear, -3.0f, -1.0f),
+        };
+        Rendering::RenderQueues queues;
+        Rendering::buildRenderQueues(renderables, view, queues);
+        const bool opaqueOk = queues.opaque.size() == 3 && queues.opaque[0].renderableIndex == 5 &&
+                              queues.opaque[0].mirrored && !queues.opaque[0].alphaMasked &&
+                              queues.opaque[1].renderableIndex == 3 && queues.opaque[1].alphaMasked &&
+                              queues.opaque[1].doubleSided && queues.opaque[2].renderableIndex == 0;
+        const bool transparentOk = queues.transparent.size() == 2 && queues.transparent[0].renderableIndex == 4 &&
+                                   queues.transparent[0].doubleSided && queues.transparent[1].renderableIndex == 1 &&
+                                   !queues.transparent[1].doubleSided;
+        check(r,
+              opaqueOk && transparentOk,
+              "KP11 buildRenderQueues culls and sorts opaque front-to-back & transparent back-to-front");
     }
 }
 } // namespace Cthulhu::Validation

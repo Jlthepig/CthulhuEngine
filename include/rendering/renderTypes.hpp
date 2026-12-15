@@ -106,10 +106,31 @@ struct RenderView
 
     void updateDerived();
 };
+struct RenderDrawItem
+{
+    std::size_t renderableIndex = 0;
+    std::size_t meshIndex = 0;
+    float distanceSq = 0.0f;
+    bool mirrored = false;
+    bool alphaMasked = false;
+    bool doubleSided = false;
+};
 
+struct RenderQueues
+{
+    std::vector<RenderDrawItem> opaque{};
+    std::vector<RenderDrawItem> transparent{};
+
+    void clear() noexcept
+    {
+        opaque.clear();
+        transparent.clear();
+    }
+};
 struct RenderScene
 {
     std::span<const Renderable> renderables{};
+    const RenderQueues *queues = nullptr;
     DirectionalLight sunLight{};
     std::span<const PointLight> pointLights{};
     std::span<const Scene::EntityId> outlineTargets{};
@@ -120,4 +141,5 @@ struct RenderScene
 };
 
 Scene::AABB transformAABB(const Scene::AABB &localBounds, const glm::mat4 &modelMatrix);
+void buildRenderQueues(std::span<const Renderable> renderables, const RenderView &view, RenderQueues &queus);
 } // namespace Cthulhu::Rendering

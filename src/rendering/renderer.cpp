@@ -39,6 +39,7 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
     pipeline.addPass(std::make_unique<DepthPrepass>());
     pipeline.addPass(std::make_unique<ForwardGeometryPass>());
     pipeline.addPass(std::make_unique<SkyboxPass>());
+    pipeline.addPass(std::make_unique<ForwardTransparentPass>());
     pipeline.addPass(std::make_unique<PostProcessPass>());
     pipeline.addPass(std::make_unique<EditorScenePass>());
     pipeline.addPass(std::make_unique<DebugLinePass>());
@@ -107,9 +108,11 @@ void Renderer::render(unsigned int width,
     frameView.projection = projection;
     frameView.view = view;
     frameView.updateDerived();
+    buildRenderQueues(renderables, frameView, frameQueues_);
 
     RenderScene frameScene{};
     frameScene.renderables = renderables;
+    frameScene.queues = &frameQueues_;
     frameScene.sunLight = sunLight;
     frameScene.pointLights = pointLights;
     frameScene.outlineTargets = outlineTargets;
@@ -133,6 +136,7 @@ void Renderer::shutdown()
     outlineTargets.clear();
     debugLines.clear();
     persistentLines.clear();
+    frameQueues_.clear();
     window = nullptr;
     camera = nullptr;
     scene = nullptr;

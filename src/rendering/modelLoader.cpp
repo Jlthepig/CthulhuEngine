@@ -745,6 +745,21 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
         material.metallicFactor = source.pbrData.metallicFactor;
         material.roughnessFactor = source.pbrData.roughnessFactor;
 
+        switch (source.alphaMode)
+        {
+            case fastgltf::AlphaMode::Opaque:
+                material.alphaMode = AlphaMode::Opaque;
+                break;
+            case fastgltf::AlphaMode::Mask:
+                material.alphaMode = AlphaMode::Mask;
+                break;
+            case fastgltf::AlphaMode::Blend:
+                material.alphaMode = AlphaMode::Blend;
+                break;
+        }
+        material.alphaCutoff = static_cast<float>(source.alphaCutoff);
+        material.doubleSided = source.doubleSided;
+
         if (source.pbrData.baseColorTexture.has_value())
         {
             material.baseColorTextureIndex = loadTexture(source.pbrData.baseColorTexture->textureIndex, true);

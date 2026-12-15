@@ -85,6 +85,7 @@ class Renderer
 
     RenderContext context{};
     KrakenPipeline pipeline{};
+    RenderQueues frameQueues_{};
 
     std::vector<Scene::EntityId> outlineTargets;
     DirectionalLight sunLight;

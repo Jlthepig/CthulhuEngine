@@ -1,5 +1,7 @@
 #include "krakenPipeline.hpp"
+#include "model.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <string>
 
@@ -41,6 +43,84 @@ Scene::AABB transformAABB(const Scene::AABB &localBounds, const glm::mat4 &model
     }
 
     return Scene::AABB{worldMin, worldMax};
+}
+
+void buildRenderQueues(std::span<const Renderable> renderables, const RenderView &view, RenderQueues &queues)
+{
+    queues.clear();
+
+    for (std::size_t rIdx = 0; rIdx < renderables.size(); ++rIdx)
+    {
+        const auto &renderable = renderables[rIdx];
+        if (!renderable.model || renderable.model->meshes.empty())
+        {
+            continue;
+        }
+
+        const Scene::AABB worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
+        if (!view.frustum.testAABB(worldBounds.min, worldBounds.max))
+        {
+            continue;
+        }
+
+        const glm::vec3 center = (worldBounds.min + worldBounds.max) * 0.5f;
+        const glm::vec3 delta = center - view.cameraPosition;
+        const float distSq = glm::dot(delta, delta);
+        const bool mirrored = glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f;
+
+        const auto &materials = renderable.model->materials;
+        for (std::size_t mIdx = 0; mIdx < renderable.model->meshes.size(); ++mIdx)
+        {
+            const auto &mesh = renderable.model->meshes[mIdx];
+            AlphaMode alphaMode = AlphaMode::Opaque;
+            bool doubleSided = false;
+
+            if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()))
+            {
+                const auto &mat = materials[static_cast<std::size_t>(mesh.materialIndex)];
+                alphaMode = mat.alphaMode;
+                doubleSided = mat.doubleSided;
+            }
+
+            const RenderDrawItem item{
+                rIdx,
+                mIdx,
+                distSq,
+                mirrored,
+                alphaMode == AlphaMode::Mask,
+                doubleSided,
+            };
+
+            if (alphaMode == AlphaMode::Blend)
+            {
+                queues.transparent.push_back(item);
+            }
+            else
+            {
+                queues.opaque.push_back(item);
+            }
+        }
+    }
+
+    // Opaque & alpha-tested << front -> back
+    std::sort(queues.opaque.begin(), queues.opaque.end(), [](const RenderDrawItem &a, const RenderDrawItem &b) {
+        if (a.distanceSq != b.distanceSq)
+            return a.distanceSq < b.distanceSq;
+        if (a.renderableIndex != b.renderableIndex)
+            return a.renderableIndex < b.renderableIndex;
+        return a.meshIndex < b.meshIndex;
+    });
+
+    // Transparent << back -> front
+    std::sort(queues.transparent.begin(),
+              queues.transparent.end(),
+              [](const RenderDrawItem &a, const RenderDrawItem &b) {
+                  if (a.distanceSq != b.distanceSq)
+                      return a.distanceSq > b.distanceSq;
+                  if (a.renderableIndex != b.renderableIndex)
+                      return a.renderableIndex < b.renderableIndex;
+                  return a.meshIndex < b.meshIndex;
+              });
 }
 
 void KrakenPipeline::addPass(std::unique_ptr<RenderPass> pass)

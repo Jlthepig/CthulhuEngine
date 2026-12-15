@@ -50,6 +50,8 @@ uniform samplerCube uPrefilterMap;
 uniform vec4 uBaseColorFactor;
 uniform float uMetallicFactor;
 uniform float uRoughnessFactor;
+uniform int uAlphaMode;
+uniform float uAlphaCutoff;
 
 uniform samplerCubeArray uPointShadowMaps;
 
@@ -105,16 +107,25 @@ float calculateShadow(vec4 fragPosLightSpace, vec3 norm, vec3 lightDir) {
 
 // Main logic
 void main() {
+
+    vec4 baseSample = texture(uTexture, TexCoord) * uBaseColorFactor;
+    if (uAlphaMode == 1 && baseSample.a < uAlphaCutoff)
+    {
+        discard;
+    }
+    vec3 albedo = baseSample.rgb;
+
     // Normal Mapping Calculation
     vec3 normalMap = texture(uNormalMap, TexCoord).rgb;
     normalMap = normalMap * 2.0 - 1.0; 
     vec3 N = normalize(TBN * normalMap); 
+    if (!gl_FrontFacing)
+    {
+        N = -N;
+    }
 
     // Pulled directly from UBO
     vec3 V = normalize(viewPos - FragPos);
-
-    // 1. Material Properties
-    vec3 albedo = texture(uTexture, TexCoord).rgb * uBaseColorFactor.rgb;
 
     vec4 MetallicRoughness = texture(uMetallicRoughnessTexture, TexCoord);
 
@@ -217,5 +228,6 @@ void main() {
 
     color = mix(color, fogColor, fogFactor);
 
-    FragColor = vec4(color, 1.0);
+    float outAlpha = (uAlphaMode == 2) ? baseSample.a : 1.0;
+    FragColor = vec4(color, outAlpha);
 }
