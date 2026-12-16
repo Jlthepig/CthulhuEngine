@@ -37,6 +37,7 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
     pipeline.shutdown();
     pipeline.addPass(std::make_unique<ShadowPass>());
     pipeline.addPass(std::make_unique<DepthPrepass>());
+    pipeline.addPass(std::make_unique<TileLightCullPass>());
     pipeline.addPass(std::make_unique<ForwardGeometryPass>());
     pipeline.addPass(std::make_unique<SkyboxPass>());
     pipeline.addPass(std::make_unique<ForwardTransparentPass>());
@@ -115,6 +116,7 @@ void Renderer::render(unsigned int width,
     frameScene.queues = &frameQueues_;
     frameScene.sunLight = sunLight;
     frameScene.pointLights = pointLights;
+    frameScene.spotLights = spotLights;
     frameScene.outlineTargets = outlineTargets;
     frameScene.overlayVertices = overlayVertices;
     frameScene.preview = preview;
@@ -168,6 +170,16 @@ void Renderer::setDirectionalLight(const DirectionalLight &light)
 void Renderer::setPointLights(const std::vector<PointLight> &lights)
 {
     pointLights = lights;
+}
+
+void Renderer::addSpotLight(const SpotLight &light)
+{
+    spotLights.push_back(light);
+}
+
+void Renderer::setSpotLights(const std::vector<SpotLight> &lights)
+{
+    spotLights = lights;
 }
 
 } // namespace Cthulhu::Rendering

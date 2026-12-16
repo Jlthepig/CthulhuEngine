@@ -163,12 +163,13 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r, inverseOk && frustumInFront && !frustumBehind && aabbOk, "KP5 RenderView derived matrices, frustum, and transformAABB");
     }
 
-    // KP6: Live Renderer uses KrakenPipeline with the 9 expected passes in order.
+    // KP6: Live Renderer uses KrakenPipeline with the 10 expected passes in order.
     {
         const auto &livePipeline = engine.getRenderer().getPipeline();
         const std::vector<std::string_view> expectedPasses = {
             "ShadowPass",
             "DepthPrepass",
+            "TileLightCullPass",
             "ForwardGeometryPass",
             "SkyboxPass",
             "ForwardTransparentPass",
@@ -423,6 +424,126 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               opaqueOk && transparentOk,
               "KP11 buildRenderQueues culls and sorts opaque front-to-back & transparent back-to-front");
+    }
+
+    // KP12: Kraken Tiled Forward+ culls 120 Point + 32 Spot dynamic lights (152 total, no uniform cap).
+    {
+        auto &renderer = engine.getRenderer();
+        const auto &liveCtx = renderer.getContext();
+        const auto *activeScene = engine.getActiveScene();
+        const auto savedPoints = activeScene ? activeScene->getPointLights() : std::vector<Rendering::PointLight>{};
+        std::vector<Rendering::PointLight> stressPoints;
+        stressPoints.reserve(120);
+        // 60 in-view lights placed in front of the active camera
+        const glm::vec3 camPos = engine.getCamera() ? engine.getCamera()->getPosition() : glm::vec3(0.0f);
+        const glm::vec3 camFront =
+            engine.getCamera() ? engine.getCamera()->getFront() : glm::vec3(0.0f, 0.0f, -1.0f);
+        for (int i = 0; i < 60; ++i)
+        {
+            Rendering::PointLight pl{};
+            pl.position = camPos + camFront * (3.0f + static_cast<float>(i % 10) * 0.6f) +
+                          glm::vec3(static_cast<float>((i % 5) - 2) * 0.5f, 0.5f, 0.0f);
+            pl.color = glm::vec3(0.9f, 0.6f, 0.3f);
+            pl.intensity = 2.0f;
+            pl.radius = 6.0f;
+            stressPoints.push_back(pl);
+        }
+        // 60 out-of-frustum lights far behind the camera (must be culled from every tile)
+        for (int i = 0; i < 60; ++i)
+        {
+            Rendering::PointLight pl{};
+            pl.position = camPos - camFront * 500.0f;
+            pl.radius = 4.0f;
+            stressPoints.push_back(pl);
+        }
+        std::vector<Rendering::SpotLight> stressSpots;
+        stressSpots.reserve(32);
+        for (int i = 0; i < 16; ++i)
+        {
+            Rendering::SpotLight sl{};
+            sl.position = camPos + camFront * 4.0f + glm::vec3(static_cast<float>(i % 4 - 2) * 0.4f, 1.5f, 0.0f);
+            sl.direction = glm::vec3(0.0f, -1.0f, 0.0f);
+            sl.color = glm::vec3(0.4f, 0.8f, 1.0f);
+            sl.intensity = 5.0f;
+            sl.range = 10.0f;
+            stressSpots.push_back(sl);
+        }
+        for (int i = 0; i < 16; ++i)
+        {
+            Rendering::SpotLight sl{};
+            sl.position = camPos - camFront * 500.0f;
+            sl.direction = -camFront;
+            sl.range = 6.0f;
+            stressSpots.push_back(sl);
+        }
+        renderer.setPointLights(stressPoints);
+        renderer.setSpotLights(stressSpots);
+        engine.refreshSceneTransforms();
+        engine.render();
+        const unsigned int w = liveCtx.sceneFramebuffer().getWidth();
+        const unsigned int h = liveCtx.sceneFramebuffer().getHeight();
+        const unsigned int expectedTX = (w + Rendering::KRAKEN_TILE_SIZE - 1u) / Rendering::KRAKEN_TILE_SIZE;
+        const unsigned int expectedTY = (h + Rendering::KRAKEN_TILE_SIZE - 1u) / Rendering::KRAKEN_TILE_SIZE;
+        const std::size_t totalTiles = static_cast<std::size_t>(liveCtx.tileCountX()) * liveCtx.tileCountY();
+        bool ssboCheckOk = false;
+        if (liveCtx.tileCullingCompleted() && totalTiles > 0 && liveCtx.getTilePointLightsSSBO() != 0 &&
+            liveCtx.getTileSpotLightsSSBO() != 0)
+        {
+            std::vector<Rendering::TileLightListGPU> pointTiles(totalTiles);
+            std::vector<Rendering::TileLightListGPU> spotTiles(totalTiles);
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getTilePointLightsSSBO());
+            glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,
+                               0,
+                               static_cast<GLsizeiptr>(totalTiles * sizeof(Rendering::TileLightListGPU)),
+                               pointTiles.data());
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getTileSpotLightsSSBO());
+            glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,
+                               0,
+                               static_cast<GLsizeiptr>(totalTiles * sizeof(Rendering::TileLightListGPU)),
+                               spotTiles.data());
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+            std::size_t visiblePointAssignments = 0;
+            std::size_t visibleSpotAssignments = 0;
+            bool leakedBehindCam = false;
+            bool countsBounded = true;
+            for (const auto &tile : pointTiles)
+            {
+                if (tile.count > Rendering::KRAKEN_MAX_LIGHTS_PER_TILE)
+                {
+                    countsBounded = false;
+                    break;
+                }
+                visiblePointAssignments += tile.count;
+                for (uint32_t j = 0; j < tile.count; ++j)
+                {
+                    if (tile.indices[j] >= 60u)
+                        leakedBehindCam = true;
+                }
+            }
+            for (const auto &tile : spotTiles)
+            {
+                if (tile.count > Rendering::KRAKEN_MAX_LIGHTS_PER_TILE)
+                {
+                    countsBounded = false;
+                    break;
+                }
+                visibleSpotAssignments += tile.count;
+                for (uint32_t j = 0; j < tile.count; ++j)
+                {
+                    if (tile.indices[j] >= 16u)
+                        leakedBehindCam = true;
+                }
+            }
+            ssboCheckOk = countsBounded && !leakedBehindCam && visiblePointAssignments > 0 &&
+                          visibleSpotAssignments > 0;
+        }
+        // Restore original scene lights cleanly
+        renderer.setPointLights(savedPoints);
+        renderer.setSpotLights({});
+        check(r,
+              liveCtx.activePointLightCount() == 120 && liveCtx.activeSpotLightCount() == 32 &&
+                  liveCtx.tileCountX() == expectedTX && liveCtx.tileCountY() == expectedTY && ssboCheckOk,
+              "KP12 Kraken Tiled Forward+ culls 120 Point + 32 Spot lights on GPU with zero uniform cap");
     }
 }
 } // namespace Cthulhu::Validation

@@ -9,14 +9,36 @@
 
 namespace Cthulhu::Rendering
 {
+inline constexpr uint32_t KRAKEN_TILE_SIZE = 16;
+inline constexpr uint32_t KRAKEN_MAX_LIGHTS_PER_TILE = 128;
+
 struct alignas(16) PointLightGPU
 {
-    glm::vec4 position;
-    glm::vec4 colorIntensity;
-    glm::vec4 attenuation;
+    glm::vec4 position;       // xyz = world pos, w = bounding radius
+    glm::vec4 colorIntensity; // rgb = color, w = intensity
+    glm::vec4 attenuation;    // constant, linear, quadratic, unused
 };
 
 static_assert(sizeof(PointLightGPU) == 48, "PointLightGPU must match the std430 shader layout");
+
+struct alignas(16) SpotLightGPU
+{
+    glm::vec4 positionRange;     // xyz = world pos, w = range
+    glm::vec4 directionInnerCos; // xyz = normalized direction, w = cos(innerCone)
+    glm::vec4 colorIntensity;    // rgb = color, w = intensity
+    glm::vec4 outerCosShadowPad; // x = cos(outerCone), y = shadowIndex, z = unused, w = unused
+};
+
+static_assert(sizeof(SpotLightGPU) == 64, "SpotLightGPU must match the std430 shader layout");
+
+struct TileLightListGPU
+{
+    uint32_t count;
+    uint32_t indices[KRAKEN_MAX_LIGHTS_PER_TILE];
+};
+
+static_assert(sizeof(TileLightListGPU) == (1 + KRAKEN_MAX_LIGHTS_PER_TILE) * sizeof(uint32_t),
+              "TileLightListGPU must match the std430 shader layout");
 
 struct SceneUniforms
 {
@@ -36,7 +58,14 @@ struct SceneUniforms
     a16 glm::vec3 fogColor;
     a4 int32_t pointShadowCount;
     a4 float pointShadowfarPlane;
-    a4 int32_t pad1;
-    a4 int32_t pad2;
+    a4 int32_t spotLightCount;
+    a4 int32_t tileCountX;
+    a4 int32_t tileCountY;
+    a4 int32_t tiledCullingEnabled;
+    a4 int32_t screenWidth;
+    a4 int32_t screenHeight;
+    a4 int32_t pad0;
 };
+
+static_assert(sizeof(SceneUniforms) == 240, "SceneUniforms must match the std140 shader layout");
 } // namespace Cthulhu::Rendering

@@ -23,6 +23,8 @@ class Renderer
     void addPointLight(const PointLight &light);
     void setDirectionalLight(const DirectionalLight &light);
     void setPointLights(const std::vector<PointLight> &lights);
+    void addSpotLight(const SpotLight &light);
+    void setSpotLights(const std::vector<SpotLight> &lights);
     void setOutlineTargets(std::span<const Scene::EntityId> entities);
     void render(unsigned int width,
                 unsigned int height,
@@ -90,6 +92,7 @@ class Renderer
     std::vector<Scene::EntityId> outlineTargets;
     DirectionalLight sunLight;
     std::vector<PointLight> pointLights;
+    std::vector<SpotLight> spotLights;
 
     bool gridVisible = false;
     glm::vec4 screenClearColor{0.0f, 0.0f, 0.0f, 1.0f};

@@ -114,6 +114,41 @@ class RenderContext
         return activePointShadowCount_;
     }
 
+    [[nodiscard]] std::size_t activeSpotLightCount() const noexcept
+    {
+        return activeSpotLightCount_;
+    }
+
+    [[nodiscard]] unsigned int tileCountX() const noexcept
+    {
+        return tileCountX_;
+    }
+
+    [[nodiscard]] unsigned int tileCountY() const noexcept
+    {
+        return tileCountY_;
+    }
+
+    void setTileCullingCompleted(bool completed) noexcept
+    {
+        tileCullingCompleted_ = completed;
+    }
+
+    [[nodiscard]] bool tileCullingCompleted() const noexcept
+    {
+        return tileCullingCompleted_;
+    }
+
+    [[nodiscard]] GLuint getTilePointLightsSSBO() const noexcept
+    {
+        return tilePointLightsSSBO_;
+    }
+
+    [[nodiscard]] GLuint getTileSpotLightsSSBO() const noexcept
+    {
+        return tileSpotLightsSSBO_;
+    }
+
     [[nodiscard]] bool isInitialized() const noexcept
     {
         return initialized_;
@@ -137,6 +172,9 @@ class RenderContext
 
     GLuint sceneUBO_ = 0;
     GLuint pointLightsSSBO_ = 0;
+    GLuint spotLightsSSBO_ = 0;
+    GLuint tilePointLightsSSBO_ = 0;
+    GLuint tileSpotLightsSSBO_ = 0;
     GLuint defaultDataTexture_ = 0;
     GLuint defaultNormalTexture_ = 0;
     GLuint brdfLUTTexture_ = 0;
@@ -147,13 +185,26 @@ class RenderContext
     std::size_t activePointLightCount_ = 0;
     std::size_t activePointShadowCount_ = 0;
 
+    std::vector<SpotLightGPU> spotLightStorage_{};
+    std::size_t spotLightBufferCapacity_ = 0;
+    std::size_t maxSpotLightCount_ = 0;
+    std::size_t activeSpotLightCount_ = 0;
+
+    unsigned int tileCountX_ = 0;
+    unsigned int tileCountY_ = 0;
+    std::size_t tileBufferCapacity_ = 0;
+    bool tileCullingCompleted_ = false;
+
     bool pointLightLimitWarningLogged_ = false;
+    bool spotLightLimitWarningLogged_ = false;
     bool pointShadowLimitWarningLogged_ = false;
     bool initialized_ = false;
 
     bool ensurePrepassTarget(unsigned int width, unsigned int height);
     void destroyPrepassTarget();
+    bool ensureTileLightBuffers(unsigned int width, unsigned int height);
     void generateBrdfLUT();
     std::size_t uploadPointLights(std::span<const PointLight> pointLights);
+    std::size_t uploadSpotLights(std::span<const SpotLight> spotLights);
 };
 } // namespace Cthulhu::Rendering

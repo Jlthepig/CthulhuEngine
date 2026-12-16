@@ -1,6 +1,7 @@
 #include "renderContext.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 #include "log_utils.hpp"
@@ -91,9 +92,10 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
 
     GLint64 maxStorageBlockSize = 0;
     glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &maxStorageBlockSize);
-    if (maxStorageBlockSize > 0)
+     if (maxStorageBlockSize > 0)
     {
         maxPointLightCount_ = static_cast<std::size_t>(maxStorageBlockSize) / sizeof(PointLightGPU);
+        maxSpotLightCount_ = static_cast<std::size_t>(maxStorageBlockSize) / sizeof(SpotLightGPU);
     }
 
     glGenBuffers(1, &pointLightsSSBO_);
@@ -104,7 +106,26 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
         glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(sizeof(PointLightGPU)), nullptr, GL_DYNAMIC_DRAW);
     }
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, pointLightsSSBO_);
+
+    glGenBuffers(1, &spotLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, spotLightsSSBO_);
+    if (maxSpotLightCount_ > 0)
+    {
+        spotLightBufferCapacity_ = 1;
+        glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(sizeof(SpotLightGPU)), nullptr, GL_DYNAMIC_DRAW);
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, spotLightsSSBO_);
+
+    glGenBuffers(1, &tilePointLightsSSBO_);
+    glGenBuffers(1, &tileSpotLightsSSBO_);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+    if (!ensureTileLightBuffers(static_cast<unsigned int>(width), static_cast<unsigned int>(height)))
+    {
+        Log::Print("FAILED TO CREATE TILE LIGHT BUFFERS", "RenderContext", LogType::LOG_ERROR);
+        shutdown();
+        return false;
+    }
 
     initialized_ = true;
     return true;
@@ -180,14 +201,15 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
         return false;
     }
 
-     if (!sceneFramebuffer_.resize(width, height) || !outputFramebuffer_.resize(width, height) ||
-        !ensurePrepassTarget(width, height))
+    if (!sceneFramebuffer_.resize(width, height) || !outputFramebuffer_.resize(width, height) ||
+        !ensurePrepassTarget(width, height) || !ensureTileLightBuffers(width, height))
     {
         Log::Print("FAILED TO RESIZE FRAMEBUFFERS", "RenderContext", LogType::LOG_ERROR);
         return false;
     }
 
     depthPrepassCompleted_ = false;
+    tileCullingCompleted_ = false;
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -196,8 +218,11 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
     glDisable(GL_SCISSOR_TEST);
 
     activePointLightCount_ = uploadPointLights(scene.pointLights);
+    activeSpotLightCount_ = uploadSpotLights(scene.spotLights);
 
-    activePointShadowCount_ = pointShadowMap_.ensureCapacity(activePointLightCount_);
+    constexpr std::size_t maxLegacyPointShadowCasters = 8;
+    const std::size_t requestedShadows = std::min(activePointLightCount_, maxLegacyPointShadowCasters);
+    activePointShadowCount_ = pointShadowMap_.ensureCapacity(requestedShadows);
     if (activePointShadowCount_ < activePointLightCount_ && !pointShadowLimitWarningLogged_)
     {
         Log::Print("POINT SHADOW ARRAY CAPACITY EXCEEDED; REMAINING POINT LIGHTS WILL BE UNSHADOWED",
@@ -226,7 +251,8 @@ std::size_t RenderContext::uploadPointLights(std::span<const PointLight> pointLi
     for (std::size_t i = 0; i < activeCount; ++i)
     {
         const PointLight &light = pointLights[i];
-        pointLightStorage_[i].position = glm::vec4(light.position, 0.0f);
+        const float effectiveRadius = light.radius > 0.01f ? light.radius : 10.0f;
+        pointLightStorage_[i].position = glm::vec4(light.position, effectiveRadius);
         pointLightStorage_[i].colorIntensity = glm::vec4(light.color, light.intensity);
         pointLightStorage_[i].attenuation = glm::vec4(light.constant, light.linear, light.quadratic, 0.0f);
     }
@@ -248,6 +274,86 @@ std::size_t RenderContext::uploadPointLights(std::span<const PointLight> pointLi
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
     return activeCount;
+}
+
+std::size_t RenderContext::uploadSpotLights(std::span<const SpotLight> spotLights)
+{
+    const std::size_t activeCount =
+        std::min(spotLights.size(),
+                 std::min(maxSpotLightCount_, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+    if (spotLights.size() > activeCount && !spotLightLimitWarningLogged_)
+    {
+        Log::Print("SPOT LIGHT COUNT EXCEEDED GPU STORAGE CAPACITY; EXTRA LIGHTS ARE IGNORED",
+                   "RenderContext",
+                   LogType::LOG_WARNING);
+        spotLightLimitWarningLogged_ = true;
+    }
+
+    spotLightStorage_.resize(activeCount);
+    for (std::size_t i = 0; i < activeCount; ++i)
+    {
+        const SpotLight &light = spotLights[i];
+        const float range = light.range > 0.01f ? light.range : 12.0f;
+        const float dirLen = glm::length(light.direction);
+        const glm::vec3 dir = dirLen > 1e-4f ? (light.direction / dirLen) : glm::vec3(0.0f, -1.0f, 0.0f);
+        const float innerDeg = std::clamp(light.innerConeDegrees, 0.5f, 89.0f);
+        const float outerDeg = std::clamp(std::max(light.outerConeDegrees, innerDeg + 0.5f), 1.0f, 89.5f);
+        const float innerCos = std::cos(glm::radians(innerDeg));
+        const float outerCos = std::cos(glm::radians(outerDeg));
+
+        spotLightStorage_[i].positionRange = glm::vec4(light.position, range);
+        spotLightStorage_[i].directionInnerCos = glm::vec4(dir, innerCos);
+        spotLightStorage_[i].colorIntensity = glm::vec4(light.color, light.intensity);
+        spotLightStorage_[i].outerCosShadowPad = glm::vec4(outerCos, -1.0f, 0.0f, 0.0f);
+    }
+
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, spotLightsSSBO_);
+    if (activeCount > spotLightBufferCapacity_)
+    {
+        const std::size_t doubledCapacity = spotLightBufferCapacity_ == 0 ? 1 : spotLightBufferCapacity_ * 2;
+        spotLightBufferCapacity_ = std::min(maxSpotLightCount_, std::max(activeCount, doubledCapacity));
+        const GLsizeiptr bufferSize = static_cast<GLsizeiptr>(spotLightBufferCapacity_ * sizeof(SpotLightGPU));
+        glBufferData(GL_SHADER_STORAGE_BUFFER, bufferSize, nullptr, GL_DYNAMIC_DRAW);
+    }
+    if (activeCount > 0)
+    {
+        const GLsizeiptr dataSize = static_cast<GLsizeiptr>(activeCount * sizeof(SpotLightGPU));
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, dataSize, spotLightStorage_.data());
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, spotLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+    return activeCount;
+}
+
+bool RenderContext::ensureTileLightBuffers(unsigned int width, unsigned int height)
+{
+    if (width == 0 || height == 0 || tilePointLightsSSBO_ == 0 || tileSpotLightsSSBO_ == 0)
+    {
+        return false;
+    }
+
+    tileCountX_ = (width + KRAKEN_TILE_SIZE - 1u) / KRAKEN_TILE_SIZE;
+    tileCountY_ = (height + KRAKEN_TILE_SIZE - 1u) / KRAKEN_TILE_SIZE;
+    const std::size_t requiredTiles = static_cast<std::size_t>(tileCountX_) * static_cast<std::size_t>(tileCountY_);
+
+    if (requiredTiles > tileBufferCapacity_)
+    {
+        const GLsizeiptr bytes = static_cast<GLsizeiptr>(requiredTiles * sizeof(TileLightListGPU));
+
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, tilePointLightsSSBO_);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, nullptr, GL_DYNAMIC_DRAW);
+
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, tileSpotLightsSSBO_);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, nullptr, GL_DYNAMIC_DRAW);
+
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        tileBufferCapacity_ = requiredTiles;
+    }
+
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, tilePointLightsSSBO_);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, tileSpotLightsSSBO_);
+    return true;
 }
 
 void RenderContext::setDirectionalLightDir(const glm::vec3 &direction)
@@ -280,6 +386,12 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
     uboData.pointLightCount = static_cast<int32_t>(activePointLightCount_);
     uboData.pointShadowCount = static_cast<int32_t>(activePointShadowCount_);
     uboData.pointShadowfarPlane = view.farPlane;
+    uboData.spotLightCount = static_cast<int32_t>(activeSpotLightCount_);
+    uboData.tileCountX = static_cast<int32_t>(tileCountX_);
+    uboData.tileCountY = static_cast<int32_t>(tileCountY_);
+    uboData.tiledCullingEnabled = tileCullingCompleted_ ? 1 : 0;
+    uboData.screenWidth = static_cast<int32_t>(view.width);
+    uboData.screenHeight = static_cast<int32_t>(view.height);
 
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), &uboData);
@@ -540,13 +652,40 @@ void RenderContext::shutdown()
         glDeleteBuffers(1, &pointLightsSSBO_);
         pointLightsSSBO_ = 0;
     }
+    if (spotLightsSSBO_ != 0)
+    {
+        glDeleteBuffers(1, &spotLightsSSBO_);
+        spotLightsSSBO_ = 0;
+    }
+    if (tilePointLightsSSBO_ != 0)
+    {
+        glDeleteBuffers(1, &tilePointLightsSSBO_);
+        tilePointLightsSSBO_ = 0;
+    }
+    if (tileSpotLightsSSBO_ != 0)
+    {
+        glDeleteBuffers(1, &tileSpotLightsSSBO_);
+        tileSpotLightsSSBO_ = 0;
+    }
 
     pointLightStorage_.clear();
     pointLightBufferCapacity_ = 0;
     maxPointLightCount_ = 0;
     activePointLightCount_ = 0;
     activePointShadowCount_ = 0;
+
+    spotLightStorage_.clear();
+    spotLightBufferCapacity_ = 0;
+    maxSpotLightCount_ = 0;
+    activeSpotLightCount_ = 0;
+
+    tileCountX_ = 0;
+    tileCountY_ = 0;
+    tileBufferCapacity_ = 0;
+    tileCullingCompleted_ = false;
+
     pointLightLimitWarningLogged_ = false;
+    spotLightLimitWarningLogged_ = false;
     pointShadowLimitWarningLogged_ = false;
     initialized_ = false;
 }

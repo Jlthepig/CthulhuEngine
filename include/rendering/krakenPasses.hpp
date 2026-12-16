@@ -35,6 +35,21 @@ class DepthPrepass final : public RenderPass
     Shader prepassShader_{};
 };
 
+class TileLightCullPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "TileLightCullPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    Shader cullShader_{};
+};
+
 class ForwardGeometryPass final : public RenderPass
 {
   public:

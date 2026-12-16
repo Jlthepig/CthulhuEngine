@@ -26,8 +26,13 @@ layout(std140, binding = 0) uniform SceneData {
     vec3 fogColor;
     int pointShadowCount;
     float pointShadowFarPlane;
-    int pad1;
-    int pad2;
+    int spotLightCount;
+    int tileCountX;
+    int tileCountY;
+    int tiledCullingEnabled;
+    int screenWidth;
+    int screenHeight;
+    int pad0;
     
 };
 

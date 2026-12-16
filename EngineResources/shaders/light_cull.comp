@@ -1,0 +1,241 @@
+#version 430 core
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+const uint TILE_SIZE = 16u;
+const uint MAX_LIGHTS_PER_TILE = 128u;
+
+struct PointLight {
+    vec4 position;        // xyz = world position, w = radius
+    vec4 colorIntensity;  // rgb = color, w = intensity
+    vec4 attenuation;     // constant, linear, quadratic, unused
+};
+
+struct SpotLight {
+    vec4 positionRange;     // xyz = world position, w = range
+    vec4 directionInnerCos; // xyz = normalized world direction, w = cos(innerAngle)
+    vec4 colorIntensity;    // rgb = color, w = intensity
+    vec4 outerCosShadowPad; // x = cos(outerAngle), y = shadowIndex, z = unused, w = unused
+};
+
+struct TileLightList {
+    uint count;
+    uint indices[MAX_LIGHTS_PER_TILE];
+};
+
+layout(std140, binding = 0) uniform SceneData {
+    mat4 view;
+    mat4 projection;
+    vec3 viewPos;
+
+    vec3 lightDir;
+    float lightIntensity;
+    float fogDensity;
+    float fogHeightFalloff;
+    int pointLightCount;
+
+    vec3 lightColor;
+    vec3 fogColor;
+    int pointShadowCount;
+    float pointShadowFarPlane;
+    int spotLightCount;
+    int tileCountX;
+    int tileCountY;
+    int tiledCullingEnabled;
+    int screenWidth;
+    int screenHeight;
+    int pad0;
+};
+
+layout(std430, binding = 1) readonly buffer PointLightBuffer {
+    PointLight pointLights[];
+};
+
+layout(std430, binding = 2) readonly buffer SpotLightBuffer {
+    SpotLight spotLights[];
+};
+
+layout(std430, binding = 3) writeonly buffer TilePointLightBuffer {
+    TileLightList tilePointLights[];
+};
+
+layout(std430, binding = 4) writeonly buffer TileSpotLightBuffer {
+    TileLightList tileSpotLights[];
+};
+
+uniform sampler2D uDepthTexture;
+uniform mat4 uInverseProjection;
+
+shared uint sMinDepthBits;
+shared uint sMaxDepthBits;
+shared uint sPointCount;
+shared uint sSpotCount;
+shared uint sPointIndices[MAX_LIGHTS_PER_TILE];
+shared uint sSpotIndices[MAX_LIGHTS_PER_TILE];
+
+float depthToViewZ(float depth)
+{
+    float ndcZ = depth * 2.0 - 1.0;
+    vec4 viewPos = uInverseProjection * vec4(0.0, 0.0, ndcZ, 1.0);
+    return viewPos.z / viewPos.w;
+}
+
+vec3 ndcToView(vec3 ndc)
+{
+    vec4 viewPos = uInverseProjection * vec4(ndc, 1.0);
+    return viewPos.xyz / viewPos.w;
+}
+
+bool sphereInTileFrustum(vec3 centerV, float radius, vec3 planes[4])
+{
+    for (int i = 0; i < 4; ++i)
+    {
+        if (dot(planes[i], centerV) < -radius)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void main()
+{
+    uvec2 tileID = gl_WorkGroupID.xy;
+    uint tileXCount = uint(max(tileCountX, 1));
+    uint tileYCount = uint(max(tileCountY, 1));
+    if (tileID.x >= tileXCount || tileID.y >= tileYCount)
+    {
+        return;
+    }
+
+    uint localIdx = gl_LocalInvocationIndex;
+    if (localIdx == 0u)
+    {
+        sMinDepthBits = 0xFFFFFFFFu;
+        sMaxDepthBits = 0u;
+        sPointCount = 0u;
+        sSpotCount = 0u;
+    }
+    barrier();
+
+    // 1. Compute tile min/max depth from prepass depth texture
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x < screenWidth && pixel.y < screenHeight)
+    {
+        float depth = texelFetch(uDepthTexture, pixel, 0).r;
+        if (depth < 1.0)
+        {
+            uint depthBits = floatBitsToUint(depth);
+            atomicMin(sMinDepthBits, depthBits);
+            atomicMax(sMaxDepthBits, depthBits);
+        }
+    }
+    barrier();
+
+    // View space looks down -Z: maxViewZ is closer (less negative), minViewZ is farther (more negative).
+    float maxViewZ;
+    float minViewZ;
+    if (sMinDepthBits <= sMaxDepthBits)
+    {
+        maxViewZ = depthToViewZ(uintBitsToFloat(sMinDepthBits));
+        minViewZ = depthToViewZ(uintBitsToFloat(sMaxDepthBits));
+    }
+    else
+    {
+        // Sky-only tile fallback: full frustum depth range.
+        maxViewZ = depthToViewZ(0.0);
+        minViewZ = depthToViewZ(1.0);
+    }
+
+    // 2. Build 4 inward-facing view-space tile frustum planes through the origin
+    vec2 screenF = vec2(max(screenWidth, 1), max(screenHeight, 1));
+    vec2 tileMinNDC = (vec2(tileID * TILE_SIZE) / screenF) * 2.0 - 1.0;
+    vec2 tileMaxNDC = (vec2((tileID + uvec2(1u)) * TILE_SIZE) / screenF) * 2.0 - 1.0;
+
+    vec3 bl = ndcToView(vec3(tileMinNDC.x, tileMinNDC.y, 1.0));
+    vec3 br = ndcToView(vec3(tileMaxNDC.x, tileMinNDC.y, 1.0));
+    vec3 tr = ndcToView(vec3(tileMaxNDC.x, tileMaxNDC.y, 1.0));
+    vec3 tl = ndcToView(vec3(tileMinNDC.x, tileMaxNDC.y, 1.0));
+
+    vec3 frustumPlanes[4];
+    frustumPlanes[0] = normalize(cross(bl, tl)); // Left
+    frustumPlanes[1] = normalize(cross(tr, br)); // Right
+    frustumPlanes[2] = normalize(cross(br, bl)); // Bottom
+    frustumPlanes[3] = normalize(cross(tl, tr)); // Top
+
+    // 3. Cull Point Lights in parallel across the 256 workgroup threads
+    uint pTotal = uint(max(pointLightCount, 0));
+    for (uint i = localIdx; i < pTotal; i += 256u)
+    {
+        vec3 centerV = (view * vec4(pointLights[i].position.xyz, 1.0)).xyz;
+        float radius = max(pointLights[i].position.w, 0.001);
+
+        if (centerV.z - radius <= maxViewZ && centerV.z + radius >= minViewZ &&
+            sphereInTileFrustum(centerV, radius, frustumPlanes))
+        {
+            uint slot = atomicAdd(sPointCount, 1u);
+            if (slot < MAX_LIGHTS_PER_TILE)
+            {
+                sPointIndices[slot] = i;
+            }
+        }
+    }
+
+    // 4. Cull Spot Lights using tight cone bounding spheres
+    uint sTotal = uint(max(spotLightCount, 0));
+    for (uint i = localIdx; i < sTotal; i += 256u)
+    {
+        vec3 apexW = spotLights[i].positionRange.xyz;
+        float range = max(spotLights[i].positionRange.w, 0.001);
+        vec3 dirW = normalize(spotLights[i].directionInnerCos.xyz);
+        float cosOuter = clamp(spotLights[i].outerCosShadowPad.x, 0.01, 0.9999);
+
+        vec3 sphereCenterW;
+        float sphereRadius;
+        if (cosOuter < 0.70710678) // outer angle > 45 deg
+        {
+            float sinOuter = sqrt(max(1.0 - cosOuter * cosOuter, 0.0));
+            sphereCenterW = apexW + dirW * (range * cosOuter);
+            sphereRadius = range * sinOuter;
+        }
+        else
+        {
+            float halfDist = range / (2.0 * cosOuter);
+            sphereCenterW = apexW + dirW * halfDist;
+            sphereRadius = halfDist;
+        }
+
+        vec3 centerV = (view * vec4(sphereCenterW, 1.0)).xyz;
+        if (centerV.z - sphereRadius <= maxViewZ && centerV.z + sphereRadius >= minViewZ &&
+            sphereInTileFrustum(centerV, sphereRadius, frustumPlanes))
+        {
+            uint slot = atomicAdd(sSpotCount, 1u);
+            if (slot < MAX_LIGHTS_PER_TILE)
+            {
+                sSpotIndices[slot] = i;
+            }
+        }
+    }
+
+    barrier();
+
+    // 5. Commit tile light lists to global SSBOs
+    uint tileIndex = tileID.y * tileXCount + tileID.x;
+    uint clampedPointCount = min(sPointCount, MAX_LIGHTS_PER_TILE);
+    uint clampedSpotCount = min(sSpotCount, MAX_LIGHTS_PER_TILE);
+
+    if (localIdx == 0u)
+    {
+        tilePointLights[tileIndex].count = clampedPointCount;
+        tileSpotLights[tileIndex].count = clampedSpotCount;
+    }
+
+    for (uint i = localIdx; i < clampedPointCount; i += 256u)
+    {
+        tilePointLights[tileIndex].indices[i] = sPointIndices[i];
+    }
+    for (uint i = localIdx; i < clampedSpotCount; i += 256u)
+    {
+        tileSpotLights[tileIndex].indices[i] = sSpotIndices[i];
+    }
+}

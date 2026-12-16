@@ -170,6 +170,48 @@ void DepthPrepass::shutdown()
     prepassShader_.destroy();
 }
 
+// <<<< TileLightCullPass >>>>
+
+bool TileLightCullPass::init(RenderContext &ctx)
+{
+    if (!cullShader_.loadCompute(ctx.engineResourcePath("shaders/light_cull.comp")))
+    {
+        return false;
+    }
+
+    cullShader_.use();
+    cullShader_.setInt("uDepthTexture", 0);
+    return true;
+}
+
+void TileLightCullPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    if (ctx.tileCountX() == 0 || ctx.tileCountY() == 0)
+    {
+        return;
+    }
+
+    ctx.uploadSceneUniforms(scene, view);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    cullShader_.use();
+    cullShader_.setMat4("uInverseProjection", glm::inverse(view.projection));
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+
+    cullShader_.dispatch(ctx.tileCountX(), ctx.tileCountY(), 1);
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    ctx.setTileCullingCompleted(true);
+}
+
+void TileLightCullPass::shutdown()
+{
+    cullShader_.destroy();
+}
+
 // <<<< ForwardGeometryPass >>>>
 
 bool ForwardGeometryPass::init(RenderContext &ctx)
@@ -216,6 +258,7 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
     basicShader_.use();
     ctx.uploadSceneUniforms(scene, view);
     basicShader_.setMat4("lightSpaceMatrix", ctx.shadowMap().getLightSpaceMatrix());
+    basicShader_.setInt("uUseTiledLighting", ctx.tileCullingCompleted() ? 1 : 0);
     ctx.bindPbrGlobalTextures();
 
     glDisable(GL_BLEND);
@@ -324,6 +367,7 @@ void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scen
     transparentShader_.use();
     ctx.uploadSceneUniforms(scene, view);
     transparentShader_.setMat4("lightSpaceMatrix", ctx.shadowMap().getLightSpaceMatrix());
+    transparentShader_.setInt("uUseTiledLighting", 0);
     ctx.bindPbrGlobalTextures();
 
     for (const auto &item : scene.queues->transparent)
