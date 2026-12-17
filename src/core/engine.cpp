@@ -487,6 +487,7 @@ void Engine::activateScene(std::unique_ptr<Scene::Scene> newScene, bool newDocum
     renderer.setPointLights(activeScene->getPointLights());
 
     frameRenderables.clear();
+    syncedEntityDirLight = syncedEntityPointLights = syncedEntitySpotLights = syncedEntityAreaLights = false;
 
     applySimStateToSystems();
 }
@@ -502,6 +503,7 @@ void Engine::unloadScene()
     if (!activeScene)
         return;
 
+    syncedEntityDirLight = syncedEntityPointLights = syncedEntitySpotLights = syncedEntityAreaLights = false;
     releaseActiveScene();
     ++sceneGeneration;
 }
@@ -518,6 +520,8 @@ void Engine::releaseActiveScene()
 
     renderer.setScene(nullptr);
     renderer.setPointLights({});
+    renderer.setSpotLights({});
+    renderer.setAreaLights({});
     renderer.setDirectionalLight(Rendering::DirectionalLight{});
     frameRenderables.clear();
 }
@@ -1183,6 +1187,120 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
                                         model->boundsMax,
                                         identity ? identity->id : Scene::EntityId{}});
         });
+
+        bool hasEntityDir = false;
+        Rendering::DirectionalLight entitySun{};
+        activeScene->getWorld().each([&](flecs::entity e,
+                                         const Scene::TransformComponent &transform,
+                                         const Scene::DirectionalLightComponent &light) {
+            if (!e.has<Scene::TagActive>() || hasEntityDir)
+                return;
+            const glm::vec3 fwd = -glm::vec3(transform.cachedModelMatrix[2]);
+            const float len = glm::length(fwd);
+            entitySun.direction = len > 1e-4f ? (fwd / len) : glm::vec3(-0.2f, -1.0f, -0.3f);
+            entitySun.color = light.color;
+            entitySun.intensity = light.intensity;
+            hasEntityDir = true;
+        });
+        if (hasEntityDir)
+        {
+            renderer.setDirectionalLight(entitySun);
+            syncedEntityDirLight = true;
+        }
+        else if (syncedEntityDirLight)
+        {
+            renderer.setDirectionalLight(activeScene->getDirectionalLight());
+            syncedEntityDirLight = false;
+        }
+        framePointLights.clear();
+        bool hasEntityPoint = false;
+        activeScene->getWorld().each([&](flecs::entity e,
+                                         const Scene::TransformComponent &transform,
+                                         const Scene::PointLightComponent &light) {
+            if (!e.has<Scene::TagActive>())
+                return;
+            if (!hasEntityPoint)
+            {
+                framePointLights = activeScene->getPointLights();
+                hasEntityPoint = true;
+            }
+            Rendering::PointLight pl{};
+            pl.position = glm::vec3(transform.cachedModelMatrix[3]);
+            pl.color = light.color;
+            pl.intensity = light.intensity;
+            pl.radius = light.radius;
+            framePointLights.push_back(pl);
+        });
+        if (hasEntityPoint)
+        {
+            renderer.setPointLights(framePointLights);
+            syncedEntityPointLights = true;
+        }
+        else if (syncedEntityPointLights)
+        {
+            renderer.setPointLights(activeScene->getPointLights());
+            syncedEntityPointLights = false;
+        }
+        frameSpotLights.clear();
+        activeScene->getWorld().each([&](flecs::entity e,
+                                         const Scene::TransformComponent &transform,
+                                         const Scene::SpotLightComponent &light) {
+            if (!e.has<Scene::TagActive>())
+                return;
+            const glm::vec3 fwd = -glm::vec3(transform.cachedModelMatrix[2]);
+            const float len = glm::length(fwd);
+            Rendering::SpotLight sl{};
+            sl.position = glm::vec3(transform.cachedModelMatrix[3]);
+            sl.direction = len > 1e-4f ? (fwd / len) : glm::vec3(0.0f, -1.0f, 0.0f);
+            sl.color = light.color;
+            sl.intensity = light.intensity;
+            sl.range = light.range;
+            sl.innerConeDegrees = light.innerConeDegrees;
+            sl.outerConeDegrees = light.outerConeDegrees;
+            sl.castShadows = light.castShadows;
+            frameSpotLights.push_back(sl);
+        });
+        if (!frameSpotLights.empty())
+        {
+            renderer.setSpotLights(frameSpotLights);
+            syncedEntitySpotLights = true;
+        }
+        else if (syncedEntitySpotLights)
+        {
+            renderer.setSpotLights({});
+            syncedEntitySpotLights = false;
+        }
+        frameAreaLights.clear();
+        activeScene->getWorld().each([&](flecs::entity e,
+                                         const Scene::TransformComponent &transform,
+                                         const Scene::AreaLightComponent &light) {
+            if (!e.has<Scene::TagActive>())
+                return;
+            const glm::mat4 &m = transform.cachedModelMatrix;
+            const glm::vec3 rRaw = -glm::vec3(m[0]); // cross(-X, +Y) == -Z forward!
+            const glm::vec3 uRaw = glm::vec3(m[1]);
+            Rendering::AreaLight al{};
+            al.position = glm::vec3(m[3]);
+            al.right = glm::length(rRaw) > 1e-4f ? glm::normalize(rRaw) : glm::vec3(-1.0f, 0.0f, 0.0f);
+            al.up = glm::length(uRaw) > 1e-4f ? glm::normalize(uRaw) : glm::vec3(0.0f, 1.0f, 0.0f);
+            al.color = light.color;
+            al.intensity = light.intensity;
+            al.width = light.width;
+            al.height = light.height;
+            al.range = light.range;
+            al.twoSided = light.twoSided;
+            frameAreaLights.push_back(al);
+        });
+        if (!frameAreaLights.empty())
+        {
+            renderer.setAreaLights(frameAreaLights);
+            syncedEntityAreaLights = true;
+        }
+        else if (syncedEntityAreaLights)
+        {
+            renderer.setAreaLights({});
+            syncedEntityAreaLights = false;
+        }
     }
 
     int x{};

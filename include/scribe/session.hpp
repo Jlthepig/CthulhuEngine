@@ -66,6 +66,14 @@ struct DocumentSwitchResult
     SceneDocument *previous = nullptr;
 };
 
+enum class LightEntityKind : uint8_t
+{
+    Directional,
+    Point,
+    Spot,
+    Area
+};
+
 // clang-format off
 // ╔═══════════════════════════════════════════════════════════════════════════════╗
 // ║ ▄▀▀▀ █  █ ▄▀▀▄ █    █      █▄  █ ▄▀▀▄ ▀▀█▀▀   █▀▀▄ █▀▀▀   █  █ ▄▀▀▀ █▀▀▀ █▀▀▄ ║
@@ -144,6 +152,7 @@ class Session
     EntityResult createEntity(std::string_view name, std::optional<Scene::EntityId> parent = std::nullopt);
     EntityResult placeModel(Assets::AssetId asset, glm::vec3 position);
     EntityResult placePlayer(glm::vec3 position, float yaw);
+    EntityResult placeLight(LightEntityKind kind, glm::vec3 position, std::optional<glm::vec3> rotationOverride = std::nullopt);
     Result deleteEntities(std::span<const Scene::EntityId> selection);
     Result copyEntities(std::span<const Scene::EntityId> selection, bool cut = false);
     EntitiesResult duplicateEntities(std::span<const Scene::EntityId> selection);

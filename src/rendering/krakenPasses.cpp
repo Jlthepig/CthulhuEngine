@@ -673,13 +673,121 @@ bool EditorOverlayPass::init(RenderContext &ctx)
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
 
+    if (billboardShader_.load(ctx.engineResourcePath("shaders/gizmo_billboard.vertex"),
+                             ctx.engineResourcePath("shaders/gizmo_billboard.fragment")))
+    {
+        billboardShader_.use();
+        billboardShader_.setInt("uIconAtlas", 0);
+        lightGizmoAtlas_.load(ctx.engineResourcePath("images/light_gizmos.png"));
+
+        glGenVertexArrays(1, &billboardVAO_);
+        glGenBuffers(1, &billboardVBO_);
+        glBindVertexArray(billboardVAO_);
+        glBindBuffer(GL_ARRAY_BUFFER, billboardVBO_);
+
+        constexpr GLsizei stride = static_cast<GLsizei>(sizeof(float) * 9);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(sizeof(float) * 3));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(sizeof(float) * 5));
+
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+
     return true;
 }
 
 void EditorOverlayPass::execute(RenderContext &, const RenderScene &scene, const RenderView &view)
 {
+    drawBillboardIcons(scene.billboardIcons, view);
     drawOutlines(scene, view);
     drawOverlayTriangles(scene.overlayVertices, view);
+}
+
+void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons, const RenderView &view)
+{
+    if (icons.empty() || billboardVAO_ == 0 || billboardShader_.getId() == 0 || lightGizmoAtlas_.getID() == 0)
+    {
+        return;
+    }
+
+    struct BillboardVertex
+    {
+        glm::vec3 pos;
+        glm::vec2 uv;
+        glm::vec4 color;
+    };
+
+    const glm::vec3 camRight{view.view[0][0], view.view[1][0], view.view[2][0]};
+    const glm::vec3 camUp{view.view[0][1], view.view[1][1], view.view[2][1]};
+
+    std::vector<std::pair<float, std::size_t>> order;
+    order.reserve(icons.size());
+    for (std::size_t i = 0; i < icons.size(); ++i)
+    {
+        const glm::vec3 d = icons[i].position - view.cameraPosition;
+        order.emplace_back(glm::dot(d, d), i);
+    }
+    std::sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+
+    std::vector<BillboardVertex> vertices;
+    vertices.reserve(icons.size() * 6);
+
+    for (const auto &[distSq, idx] : order)
+    {
+        const auto &icon = icons[idx];
+        const float dist = std::sqrt(std::max(distSq, 0.0f));
+        const float halfSize = std::clamp(dist * 0.045f, 0.20f, 1.0f) * std::max(icon.size, 0.1f);
+
+        const int clampedSlot = std::clamp(icon.iconIndex, 0, 3);
+        const float u0 = static_cast<float>(clampedSlot) * 0.25f;
+        const float u1 = u0 + 0.25f;
+
+        const glm::vec3 r = camRight * halfSize;
+        const glm::vec3 u = camUp * halfSize;
+        const glm::vec3 bl = icon.position - r - u;
+        const glm::vec3 br = icon.position + r - u;
+        const glm::vec3 tr = icon.position + r + u;
+        const glm::vec3 tl = icon.position - r + u;
+
+        vertices.push_back({bl, {u0, 0.0f}, icon.color});
+        vertices.push_back({br, {u1, 0.0f}, icon.color});
+        vertices.push_back({tr, {u1, 1.0f}, icon.color});
+        vertices.push_back({bl, {u0, 0.0f}, icon.color});
+        vertices.push_back({tr, {u1, 1.0f}, icon.color});
+        vertices.push_back({tl, {u0, 1.0f}, icon.color});
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    billboardShader_.use();
+    billboardShader_.setMat4("viewProjection", view.viewProjection);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, lightGizmoAtlas_.getID());
+
+    glBindVertexArray(billboardVAO_);
+    glBindBuffer(GL_ARRAY_BUFFER, billboardVBO_);
+    const auto bytes = static_cast<GLsizeiptr>(vertices.size() * sizeof(BillboardVertex));
+    glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, vertices.data());
+
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
 }
 
 void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView &view)
@@ -857,6 +965,18 @@ void EditorOverlayPass::shutdown()
     {
         glDeleteBuffers(1, &overlayVBO_);
         overlayVBO_ = 0;
+    }
+    billboardShader_.destroy();
+    lightGizmoAtlas_.destroy();
+    if (billboardVAO_ != 0)
+    {
+        glDeleteVertexArrays(1, &billboardVAO_);
+        billboardVAO_ = 0;
+    }
+    if (billboardVBO_ != 0)
+    {
+        glDeleteBuffers(1, &billboardVBO_);
+        billboardVBO_ = 0;
     }
 }
 

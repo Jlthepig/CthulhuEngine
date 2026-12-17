@@ -5,6 +5,7 @@
 #include "grid.hpp"
 #include "renderPass.hpp"
 #include "shader.hpp"
+#include "texture.hpp"
 
 namespace Cthulhu::Rendering
 {
@@ -158,6 +159,13 @@ class EditorOverlayPass final : public RenderPass
     Shader overlayShader_{};
     GLuint overlayVAO_ = 0;
     GLuint overlayVBO_ = 0;
+
+    Shader billboardShader_{};
+    Texture lightGizmoAtlas_{};
+    GLuint billboardVAO_ = 0;
+    GLuint billboardVBO_ = 0;
+
+    void drawBillboardIcons(std::span<const BillboardIcon> icons, const RenderView &view);
 
     void drawOutlines(const RenderScene &scene, const RenderView &view);
     void drawOverlayTriangles(std::span<const OverlayVertex> vertices, const RenderView &view);

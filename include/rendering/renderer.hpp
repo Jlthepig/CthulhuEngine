@@ -28,6 +28,7 @@ class Renderer
     void addAreaLight(const AreaLight &light);
     void setAreaLights(const std::vector<AreaLight> &lights);
     void setOutlineTargets(std::span<const Scene::EntityId> entities);
+    void setBillboardIcons(std::span<const BillboardIcon> icons);
     void render(unsigned int width,
                 unsigned int height,
                 float deltaTime,
@@ -92,6 +93,7 @@ class Renderer
     RenderQueues frameQueues_{};
 
     std::vector<Scene::EntityId> outlineTargets;
+    std::vector<BillboardIcon> billboardIcons;
     DirectionalLight sunLight;
     std::vector<PointLight> pointLights;
     std::vector<SpotLight> spotLights;

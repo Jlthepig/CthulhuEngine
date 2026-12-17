@@ -19,6 +19,7 @@ namespace Cthulhu::Scribe
 {
 class Session;
 struct ChangeEvent;
+enum class LightEntityKind : uint8_t;
 } // namespace Cthulhu::Scribe
 
 namespace Cthulhu::Scene
@@ -80,6 +81,11 @@ class HierarchyPanel
         return std::exchange(createPlayerRequested, false);
     }
 
+    [[nodiscard]] std::optional<Scribe::LightEntityKind> takeCreateLightRequest() noexcept
+    {
+        return std::exchange(createLightRequested, std::nullopt);
+    }
+
   private:
     octogui::NodeHandle hierarchy{};
     octogui::NodeHandle hierarchyTree{};
@@ -90,6 +96,7 @@ class HierarchyPanel
     const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
 
     bool createPlayerRequested = false;
+    std::optional<Scribe::LightEntityKind> createLightRequested;
 
     std::vector<std::pair<std::uint64_t, Scene::EntityId>> hierarchyEntityTokens;
     std::vector<std::pair<Scene::EntityId, octogui::TreeViewItemId>> hierarchyEntityItems;

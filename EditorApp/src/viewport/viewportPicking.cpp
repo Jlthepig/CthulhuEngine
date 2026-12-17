@@ -214,6 +214,41 @@ std::optional<SceneHit> pickMesh(const Scene::Scene &scene,
 
     return hit;
 }
+
+bool isLightEntity(const flecs::entity &entity)
+{
+    return entity.has<Scene::DirectionalLightComponent>() || entity.has<Scene::PointLightComponent>() ||
+           entity.has<Scene::SpotLightComponent>() || entity.has<Scene::AreaLightComponent>();
+}
+
+std::optional<SceneHit> pickLightIcon(const Scene::Scene &scene, const ViewportRay &sample, float maxDistance)
+{
+    float nearest = maxDistance;
+    std::optional<SceneHit> hit;
+    scene.getWorld().each([&](flecs::entity entity, const Scene::TransformComponent &transform) {
+        if (!entity.has<Scene::TagActive>() || !isLightEntity(entity))
+            return;
+        const auto *identity = entity.try_get<Scene::EntityIdentityComponent>();
+        if (!identity)
+            return;
+        const glm::vec3 center = glm::vec3(transform.cachedModelMatrix[3]);
+        const glm::vec3 oc = sample.ray.origin - center;
+        const float radius = std::clamp(glm::length(oc) * 0.045f, 0.22f, 1.05f);
+        const float b = glm::dot(oc, sample.ray.direction);
+        const float c = glm::dot(oc, oc) - radius * radius;
+        const float disc = b * b - c;
+        if (disc < 0.0f)
+            return;
+        const float t = -b - std::sqrt(disc);
+        const float hitDist = t >= 0.0f ? t : (-b + std::sqrt(disc));
+        if (hitDist > 0.0f && hitDist < nearest)
+        {
+            nearest = hitDist;
+            hit = SceneHit{identity->id, hitDist, {0.0f, 1.0f, 0.0f}};
+        }
+    });
+    return hit;
+}
 } // namespace
 
 void ViewportPanel::updatePicking(octogui::Context &ctx,
@@ -264,7 +299,9 @@ void ViewportPanel::updatePicking(octogui::Context &ctx,
     if (!ray)
         return;
 
-    const auto hit = pickMesh(*scene, engine.getAssetManager(), *ray, false);
+    auto hit = pickMesh(*scene, engine.getAssetManager(), *ray, false);
+    if (const auto lightHit = pickLightIcon(*scene, *ray, hit ? hit->distance : ray->length))
+        hit = lightHit;
     const auto selected = hit ? std::optional{hit->entity} : std::nullopt;
 
     if (!selectionAdditive)

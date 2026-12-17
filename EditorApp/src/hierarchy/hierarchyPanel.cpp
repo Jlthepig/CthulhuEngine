@@ -33,6 +33,11 @@ constexpr f32 HierarchyIconWidth = 16.0f;
 constexpr u64 CreateEntityAction = 1;
 constexpr u64 CreateFpsMenu = 2;
 constexpr u64 CreatePlayerAction = 3;
+constexpr u64 CreateLightingMenu = 4;
+constexpr u64 CreateDirectionalLightAction = 5;
+constexpr u64 CreatePointLightAction = 6;
+constexpr u64 CreateSpotLightAction = 7;
+constexpr u64 CreateAreaLightAction = 8;
 
 std::string_view entityIcon(const flecs::entity &entity)
 {
@@ -734,14 +739,37 @@ void HierarchyPanel::update(Context &ctx,
         {
             createPlayerRequested = true;
         }
+        else if (scene && createChoice.action == CreateDirectionalLightAction)
+        {
+            createLightRequested = Scribe::LightEntityKind::Directional;
+        }
+        else if (scene && createChoice.action == CreatePointLightAction)
+        {
+            createLightRequested = Scribe::LightEntityKind::Point;
+        }
+        else if (scene && createChoice.action == CreateSpotLightAction)
+        {
+            createLightRequested = Scribe::LightEntityKind::Spot;
+        }
+        else if (scene && createChoice.action == CreateAreaLightAction)
+        {
+            createLightRequested = Scribe::LightEntityKind::Area;
+        }
     }
 
     if (ctx.isClicked(createEntityButton) && !engine.isPlaying())
     {
         static const ContextMenuItem fpsItems[] = {{CreatePlayerAction, "Player"}};
+        static const ContextMenuItem lightingItems[] = {
+            {CreateDirectionalLightAction, "Directional Light"},
+            {CreatePointLightAction, "Point Light"},
+            {CreateSpotLightAction, "Spot Light"},
+            {CreateAreaLightAction, "Area Light"},
+        };
         static const ContextMenuItem createItems[] = {
             {CreateEntityAction, "Entity"},
             {CreateFpsMenu, "FPS", true, fpsItems},
+            {CreateLightingMenu, "Lighting", true, lightingItems},
         };
 
         const Rect button = ctx.visibleRect(createEntityButton);

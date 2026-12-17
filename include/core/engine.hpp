@@ -293,6 +293,13 @@ class Engine
     uint64_t editGeneration{};
 
     std::vector<Rendering::Renderable> frameRenderables;
+    std::vector<Rendering::PointLight> framePointLights;
+    std::vector<Rendering::SpotLight> frameSpotLights;
+    std::vector<Rendering::AreaLight> frameAreaLights;
+    bool syncedEntityDirLight = false;
+    bool syncedEntityPointLights = false;
+    bool syncedEntitySpotLights = false;
+    bool syncedEntityAreaLights = false;
     int viewportX{};
     int viewportY{};
     int viewportWidth{};

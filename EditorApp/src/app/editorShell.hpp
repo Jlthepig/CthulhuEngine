@@ -163,6 +163,8 @@ class EditorShell
                                      bool released);
 
     void createPlayer(Context &ctx, Engine &engine, Scribe::Session &session);
+    void createLight(Context &ctx, Engine &engine, Scribe::Session &session, Scribe::LightEntityKind kind);
+    void updateLightGizmos(Engine &engine);
 
     // Asset deletion
     bool beginAssetDelete(Context &ctx, Engine &engine, Scribe::Session &session);

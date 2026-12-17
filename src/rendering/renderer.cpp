@@ -15,11 +15,17 @@ void Renderer::setScene(Cthulhu::Scene::Scene *scene)
 {
     this->scene = scene;
     outlineTargets.clear();
+    billboardIcons.clear();
 }
 
 void Renderer::setOutlineTargets(std::span<const Scene::EntityId> entities)
 {
     outlineTargets.assign(entities.begin(), entities.end());
+}
+
+void Renderer::setBillboardIcons(std::span<const BillboardIcon> icons)
+{
+    billboardIcons.assign(icons.begin(), icons.end());
 }
 
 bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfig &config)
@@ -120,6 +126,7 @@ void Renderer::render(unsigned int width,
     frameScene.areaLights = areaLights;
     frameScene.outlineTargets = outlineTargets;
     frameScene.overlayVertices = overlayVertices;
+    frameScene.billboardIcons = billboardIcons;
     frameScene.preview = preview;
     frameScene.debugLines = &debugLines;
     frameScene.persistentLines = &persistentLines;
@@ -137,6 +144,7 @@ void Renderer::shutdown()
     pipeline.shutdown();
     context.shutdown();
     outlineTargets.clear();
+    billboardIcons.clear();
     debugLines.clear();
     persistentLines.clear();
     frameQueues_.clear();

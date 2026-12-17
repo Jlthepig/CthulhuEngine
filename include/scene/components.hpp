@@ -125,6 +125,41 @@ struct WeaponRuntimeComponent
     bool wantsToFire{false};
 };
 
+struct DirectionalLightComponent
+{
+    glm::vec3 color{1.0f, 0.96f, 0.9f};
+    float intensity{2.5f};
+    bool castShadows{true};
+};
+
+struct PointLightComponent
+{
+    glm::vec3 color{1.0f, 0.9f, 0.75f};
+    float intensity{5.0f};
+    float radius{10.0f};
+    bool castShadows{false};
+};
+
+struct SpotLightComponent
+{
+    glm::vec3 color{1.0f, 0.95f, 0.85f};
+    float intensity{8.0f};
+    float range{12.0f};
+    float innerConeDegrees{20.0f};
+    float outerConeDegrees{35.0f};
+    bool castShadows{false};
+};
+
+struct AreaLightComponent
+{
+    glm::vec3 color{1.0f, 0.95f, 0.9f};
+    float intensity{6.0f};
+    float width{2.0f};
+    float height{1.0f};
+    float range{12.0f};
+    bool twoSided{false};
+};
+
 struct TagActive
 {};
 

@@ -166,6 +166,68 @@ ComponentDescriptor describeCamera()
 
     return d;
 }
+
+ComponentDescriptor describeDirectionalLight()
+{
+    auto d = makeComponentDescriptor<DirectionalLightComponent>("DirectionalLight");
+    d.fields.push_back(
+        makeField<DirectionalLightComponent, &DirectionalLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
+    d.fields.push_back(makeField<DirectionalLightComponent, &DirectionalLightComponent::intensity>(
+        "intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
+    d.fields.push_back(
+        makeField<DirectionalLightComponent, &DirectionalLightComponent::castShadows>("castShadows", FieldType::Bool));
+    return d;
+}
+
+ComponentDescriptor describePointLight()
+{
+    auto d = makeComponentDescriptor<PointLightComponent>("PointLight");
+    d.fields.push_back(
+        makeField<PointLightComponent, &PointLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
+    d.fields.push_back(
+        makeField<PointLightComponent, &PointLightComponent::intensity>("intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
+    d.fields.push_back(
+        makeField<PointLightComponent, &PointLightComponent::radius>("radius", FieldType::Float, 0.1f, unbounded, 0.25f));
+    d.fields.push_back(
+        makeField<PointLightComponent, &PointLightComponent::castShadows>("castShadows", FieldType::Bool));
+    return d;
+}
+
+ComponentDescriptor describeSpotLight()
+{
+    auto d = makeComponentDescriptor<SpotLightComponent>("SpotLight");
+    d.fields.push_back(
+        makeField<SpotLightComponent, &SpotLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
+    d.fields.push_back(
+        makeField<SpotLightComponent, &SpotLightComponent::intensity>("intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
+    d.fields.push_back(
+        makeField<SpotLightComponent, &SpotLightComponent::range>("range", FieldType::Float, 0.1f, unbounded, 0.25f));
+    d.fields.push_back(makeField<SpotLightComponent, &SpotLightComponent::innerConeDegrees>(
+        "innerConeDegrees", FieldType::Float, 0.5f, 89.0f, 1.0f));
+    d.fields.push_back(makeField<SpotLightComponent, &SpotLightComponent::outerConeDegrees>(
+        "outerConeDegrees", FieldType::Float, 1.0f, 89.5f, 1.0f));
+    d.fields.push_back(
+        makeField<SpotLightComponent, &SpotLightComponent::castShadows>("castShadows", FieldType::Bool));
+    return d;
+}
+
+ComponentDescriptor describeAreaLight()
+{
+    auto d = makeComponentDescriptor<AreaLightComponent>("AreaLight");
+    d.fields.push_back(
+        makeField<AreaLightComponent, &AreaLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
+    d.fields.push_back(
+        makeField<AreaLightComponent, &AreaLightComponent::intensity>("intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
+    d.fields.push_back(
+        makeField<AreaLightComponent, &AreaLightComponent::width>("width", FieldType::Float, 0.05f, unbounded, 0.1f));
+    d.fields.push_back(
+        makeField<AreaLightComponent, &AreaLightComponent::height>("height", FieldType::Float, 0.05f, unbounded, 0.1f));
+    d.fields.push_back(
+        makeField<AreaLightComponent, &AreaLightComponent::range>("range", FieldType::Float, 0.1f, unbounded, 0.25f));
+    d.fields.push_back(makeField<AreaLightComponent, &AreaLightComponent::twoSided>("twoSided", FieldType::Bool));
+    return d;
+}
+
 } // namespace
 
 bool registerBuiltinComponents(ComponentRegistry &registry)
@@ -174,6 +236,10 @@ bool registerBuiltinComponents(ComponentRegistry &registry)
            registry.registerComponent(describePhysics()) && registry.registerComponent(describeWeapon()) &&
            registry.registerComponent(describeAudioSource()) &&
            registry.registerComponent(describeCharacterController()) && registry.registerComponent(describeCamera()) &&
+           registry.registerComponent(describeDirectionalLight()) &&
+           registry.registerComponent(describePointLight()) &&
+           registry.registerComponent(describeSpotLight()) &&
+           registry.registerComponent(describeAreaLight()) &&
            registry.registerComponent(makeComponentDescriptor<TagPlayer>("Player"));
 }
 

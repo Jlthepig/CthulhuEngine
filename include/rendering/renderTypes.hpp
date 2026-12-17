@@ -46,6 +46,14 @@ struct ModelPreview
     glm::vec3 position{0.0f};
 };
 
+struct BillboardIcon
+{
+    glm::vec3 position{0.0f};
+    glm::vec4 color{1.0f};
+    float size = 1.0f;
+    int iconIndex = 0; // 0=Directional, 1=Point, 2=Spot, 3=Area
+};
+
 struct RenderConfig
 {
     // Camera
@@ -137,6 +145,7 @@ struct RenderScene
     std::span<const AreaLight> areaLights{};
     std::span<const Scene::EntityId> outlineTargets{};
     std::span<const OverlayVertex> overlayVertices{};
+    std::span<const BillboardIcon> billboardIcons{};
     ModelPreview preview{};
     std::vector<DebugVertex> *debugLines = nullptr;
     std::vector<PersistentLine> *persistentLines = nullptr;

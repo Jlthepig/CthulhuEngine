@@ -799,6 +799,7 @@ void EditorShell::update(EditorUi &ui, Engine &engine, Scribe::Session &session,
         engine.getRenderer().setOutlineTargets({});
     else
         engine.getRenderer().setOutlineTargets(hierarchyPanelUI.selection());
+    updateLightGizmos(engine);
 
     inspectorUI.update(ctx,
                        engine,
@@ -823,6 +824,8 @@ void EditorShell::update(EditorUi &ui, Engine &engine, Scribe::Session &session,
     // Entity and asset operations
     if (hierarchyPanelUI.takeCreatePlayerRequest())
         createPlayer(ctx, engine, session);
+    if (const auto lightKind = hierarchyPanelUI.takeCreateLightRequest())
+        createLight(ctx, engine, session, *lightKind);
 
     // commit Inspector edits before asset operations can clear history
     updateAssetDrag(ctx, engine, session);

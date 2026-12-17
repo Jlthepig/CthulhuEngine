@@ -18,6 +18,7 @@
 #include "model.hpp"
 #include "pathEncoding.hpp"
 #include "renderContext.hpp"
+#include "session.hpp"
 
 namespace Cthulhu::Validation
 {
@@ -629,6 +630,58 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               lutsOk && liveCtx.activeAreaLightCount() == 40 && areaCullOk,
               "KP13 Rectangular LTC Area Lights LUTs and GPU tile culling");
+    }
+
+    // KP14: 4b.8 Prebuilt light components, Scribe placeLight undo/redo/save/reopen, and live Kraken sync.
+    {
+        const auto previousMode = engine.getWorldMode();
+        engine.setWorldMode(WorldMode::Edit);
+        const bool createdScene = engine.createEmptyScene("V_Lights4b8");
+        bool lightsOk = false;
+        if (createdScene)
+        {
+            Scribe::Session session(engine);
+            const auto d = session.placeLight(Scribe::LightEntityKind::Directional, {0.0f, 4.0f, 0.0f});
+            const auto p = session.placeLight(Scribe::LightEntityKind::Point, {1.0f, 2.0f, -2.0f});
+            const auto s = session.placeLight(Scribe::LightEntityKind::Spot, {-1.0f, 3.0f, -2.0f});
+            const auto a = session.placeLight(Scribe::LightEntityKind::Area, {0.0f, 3.5f, -3.0f});
+            const bool placedAll = d.ok() && p.ok() && s.ok() && a.ok();
+            engine.refreshSceneTransforms();
+            engine.render();
+            const auto &liveCtx = engine.getRenderer().getContext();
+            const bool syncedLive = liveCtx.activePointLightCount() >= 1 && liveCtx.activeSpotLightCount() == 1 &&
+                                    liveCtx.activeAreaLightCount() == 1;
+            const bool undoArea = session.undo();
+            engine.refreshSceneTransforms();
+            engine.render();
+            const bool removedAreaLive = undoArea && liveCtx.activeAreaLightCount() == 0;
+            const bool redoArea = session.redo();
+            constexpr std::string_view tempLightScene = "res://.cthulhu/validation_lights_4b8.scene";
+            const bool saved = redoArea && session.saveAs(tempLightScene).ok();
+            const bool reopened = saved && engine.loadScene(tempLightScene);
+            bool roundTripped = false;
+            if (reopened && engine.getActiveScene())
+            {
+                auto &w = engine.getActiveScene()->getWorld();
+                roundTripped = w.count<CS::DirectionalLightComponent>() == 1 &&
+                               w.count<CS::PointLightComponent>() == 1 &&
+                               w.count<CS::SpotLightComponent>() == 1 &&
+                               w.count<CS::AreaLightComponent>() == 1;
+            }
+            if (const auto *proj = engine.getProject())
+            {
+                if (const auto resolved = proj->resolveResourcePath(tempLightScene))
+                {
+                    std::error_code ec;
+                    std::filesystem::remove(*resolved, ec);
+                }
+            }
+            lightsOk = placedAll && syncedLive && removedAreaLive && roundTripped;
+        }
+        engine.setWorldMode(previousMode);
+        check(r,
+              lightsOk,
+              "KP14 Prebuilt light components, Scribe placeLight undo/redo, persistence, and live Kraken sync");
     }
 }
 } // namespace Cthulhu::Validation
