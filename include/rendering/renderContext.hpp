@@ -149,6 +149,26 @@ class RenderContext
         return tileSpotLightsSSBO_;
     }
 
+    [[nodiscard]] std::size_t activeAreaLightCount() const noexcept
+    {
+        return activeAreaLightCount_;
+    }
+
+    [[nodiscard]] GLuint getTileAreaLightsSSBO() const noexcept
+    {
+        return tileAreaLightsSSBO_;
+    }
+
+    [[nodiscard]] GLuint getLtcMatTexture() const noexcept
+    {
+        return ltcMatTexture_;
+    }
+
+    [[nodiscard]] GLuint getLtcMagTexture() const noexcept
+    {
+        return ltcMagTexture_;
+    }
+
     [[nodiscard]] bool isInitialized() const noexcept
     {
         return initialized_;
@@ -173,11 +193,15 @@ class RenderContext
     GLuint sceneUBO_ = 0;
     GLuint pointLightsSSBO_ = 0;
     GLuint spotLightsSSBO_ = 0;
+    GLuint areaLightsSSBO_ = 0;
     GLuint tilePointLightsSSBO_ = 0;
     GLuint tileSpotLightsSSBO_ = 0;
+    GLuint tileAreaLightsSSBO_ = 0;
     GLuint defaultDataTexture_ = 0;
     GLuint defaultNormalTexture_ = 0;
     GLuint brdfLUTTexture_ = 0;
+    GLuint ltcMatTexture_ = 0;
+    GLuint ltcMagTexture_ = 0;
 
     std::vector<PointLightGPU> pointLightStorage_{};
     std::size_t pointLightBufferCapacity_ = 0;
@@ -190,6 +214,11 @@ class RenderContext
     std::size_t maxSpotLightCount_ = 0;
     std::size_t activeSpotLightCount_ = 0;
 
+    std::vector<AreaLightGPU> areaLightStorage_{};
+    std::size_t areaLightBufferCapacity_ = 0;
+    std::size_t maxAreaLightCount_ = 0;
+    std::size_t activeAreaLightCount_ = 0;
+
     unsigned int tileCountX_ = 0;
     unsigned int tileCountY_ = 0;
     std::size_t tileBufferCapacity_ = 0;
@@ -197,6 +226,7 @@ class RenderContext
 
     bool pointLightLimitWarningLogged_ = false;
     bool spotLightLimitWarningLogged_ = false;
+    bool areaLightLimitWarningLogged_ = false;
     bool pointShadowLimitWarningLogged_ = false;
     bool initialized_ = false;
 
@@ -204,7 +234,9 @@ class RenderContext
     void destroyPrepassTarget();
     bool ensureTileLightBuffers(unsigned int width, unsigned int height);
     void generateBrdfLUT();
+    void loadLtcLuts();
     std::size_t uploadPointLights(std::span<const PointLight> pointLights);
     std::size_t uploadSpotLights(std::span<const SpotLight> spotLights);
+    std::size_t uploadAreaLights(std::span<const AreaLight> areaLights);
 };
 } // namespace Cthulhu::Rendering

@@ -1,6 +1,7 @@
 #include "renderContext.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <cmath>
 #include <limits>
 
@@ -83,6 +84,7 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
                          config_.engineResourceRoot);
 
     generateBrdfLUT();
+    loadLtcLuts();
 
     glGenBuffers(1, &sceneUBO_);
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
@@ -92,10 +94,11 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
 
     GLint64 maxStorageBlockSize = 0;
     glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &maxStorageBlockSize);
-     if (maxStorageBlockSize > 0)
+    if (maxStorageBlockSize > 0)
     {
         maxPointLightCount_ = static_cast<std::size_t>(maxStorageBlockSize) / sizeof(PointLightGPU);
         maxSpotLightCount_ = static_cast<std::size_t>(maxStorageBlockSize) / sizeof(SpotLightGPU);
+        maxAreaLightCount_ = static_cast<std::size_t>(maxStorageBlockSize) / sizeof(AreaLightGPU);
     }
 
     glGenBuffers(1, &pointLightsSSBO_);
@@ -108,16 +111,20 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, pointLightsSSBO_);
 
     glGenBuffers(1, &spotLightsSSBO_);
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, spotLightsSSBO_);
-    if (maxSpotLightCount_ > 0)
-    {
-        spotLightBufferCapacity_ = 1;
-        glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(sizeof(SpotLightGPU)), nullptr, GL_DYNAMIC_DRAW);
-    }
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, spotLightsSSBO_);
+
+    glGenBuffers(1, &areaLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, areaLightsSSBO_);
+    if (maxAreaLightCount_ > 0)
+    {
+        areaLightBufferCapacity_ = 1;
+        glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(sizeof(AreaLightGPU)), nullptr, GL_DYNAMIC_DRAW);
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, areaLightsSSBO_);
 
     glGenBuffers(1, &tilePointLightsSSBO_);
     glGenBuffers(1, &tileSpotLightsSSBO_);
+    glGenBuffers(1, &tileAreaLightsSSBO_);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
     if (!ensureTileLightBuffers(static_cast<unsigned int>(width), static_cast<unsigned int>(height)))
@@ -194,6 +201,53 @@ void RenderContext::generateBrdfLUT()
     brdfShader.destroy();
 }
 
+void RenderContext::loadLtcLuts()
+{
+    constexpr int lutSize = 64;
+    constexpr std::size_t floatCount = static_cast<std::size_t>(lutSize) * lutSize * 4;
+    constexpr std::size_t expectedBytes = floatCount * sizeof(float);
+
+    const auto createLutTexture = [&](const std::filesystem::path &relativePath, const glm::vec4 &fallbackValue) {
+        std::vector<float> data(floatCount);
+        const std::filesystem::path fullPath = (config_.engineResourceRoot / relativePath).lexically_normal();
+        std::ifstream file(fullPath, std::ios::binary);
+        bool loaded = false;
+        if (file.is_open())
+        {
+            file.read(reinterpret_cast<char *>(data.data()), static_cast<std::streamsize>(expectedBytes));
+            loaded = static_cast<std::size_t>(file.gcount()) == expectedBytes;
+        }
+
+        if (!loaded)
+        {
+            Log::Print("LTC LUT MISSING OR INVALID (USING FALLBACK): " + Utils::pathToUtf8(fullPath),
+                       "RenderContext",
+                       LogType::LOG_WARNING);
+            for (std::size_t i = 0; i < floatCount; i += 4)
+            {
+                data[i + 0] = fallbackValue.x;
+                data[i + 1] = fallbackValue.y;
+                data[i + 2] = fallbackValue.z;
+                data[i + 3] = fallbackValue.w;
+            }
+        }
+
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, lutSize, lutSize, 0, GL_RGBA, GL_FLOAT, data.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return tex;
+    };
+
+    ltcMatTexture_ = createLutTexture("luts/ltc_mat.bin", glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+    ltcMagTexture_ = createLutTexture("luts/ltc_mag.bin", glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+}
+
 bool RenderContext::beginFrame(unsigned int width, unsigned int height, const RenderScene &scene)
 {
     if (!initialized_ || width == 0 || height == 0)
@@ -219,6 +273,7 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
 
     activePointLightCount_ = uploadPointLights(scene.pointLights);
     activeSpotLightCount_ = uploadSpotLights(scene.spotLights);
+    activeAreaLightCount_ = uploadAreaLights(scene.areaLights);
 
     constexpr std::size_t maxLegacyPointShadowCasters = 8;
     const std::size_t requestedShadows = std::min(activePointLightCount_, maxLegacyPointShadowCasters);
@@ -326,9 +381,71 @@ std::size_t RenderContext::uploadSpotLights(std::span<const SpotLight> spotLight
     return activeCount;
 }
 
+std::size_t RenderContext::uploadAreaLights(std::span<const AreaLight> areaLights)
+{
+    const std::size_t activeCount =
+        std::min(areaLights.size(),
+                 std::min(maxAreaLightCount_, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+    if (areaLights.size() > activeCount && !areaLightLimitWarningLogged_)
+    {
+        Log::Print("AREA LIGHT COUNT EXCEEDED GPU STORAGE CAPACITY; EXTRA LIGHTS ARE IGNORED",
+                   "RenderContext",
+                   LogType::LOG_WARNING);
+        areaLightLimitWarningLogged_ = true;
+    }
+
+    areaLightStorage_.resize(activeCount);
+    for (std::size_t i = 0; i < activeCount; ++i)
+    {
+        const AreaLight &light = areaLights[i];
+        const float halfW = std::max(light.width * 0.5f, 0.01f);
+        const float halfH = std::max(light.height * 0.5f, 0.01f);
+        const float cornerDist = std::sqrt(halfW * halfW + halfH * halfH);
+        const float effectiveRange = std::max(light.range, cornerDist + 0.5f);
+
+        const float rightLen = glm::length(light.right);
+        const glm::vec3 rAxis = rightLen > 1e-4f ? (light.right / rightLen) : glm::vec3(1.0f, 0.0f, 0.0f);
+        glm::vec3 uAxis = light.up - rAxis * glm::dot(light.up, rAxis);
+        const float upLen = glm::length(uAxis);
+        if (upLen > 1e-4f)
+        {
+            uAxis /= upLen;
+        }
+        else
+        {
+            const glm::vec3 fallback = std::abs(rAxis.y) < 0.99f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
+            uAxis = glm::normalize(glm::cross(fallback, rAxis));
+        }
+
+        areaLightStorage_[i].positionRange = glm::vec4(light.position, effectiveRange);
+        areaLightStorage_[i].rightHalfWidth = glm::vec4(rAxis, halfW);
+        areaLightStorage_[i].upHalfHeight = glm::vec4(uAxis, halfH);
+        areaLightStorage_[i].colorIntensity = glm::vec4(light.color, std::max(light.intensity, 0.0f));
+        areaLightStorage_[i].flags = glm::vec4(light.twoSided ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, areaLightsSSBO_);
+    if (activeCount > areaLightBufferCapacity_)
+    {
+        const std::size_t doubledCapacity = areaLightBufferCapacity_ == 0 ? 1 : areaLightBufferCapacity_ * 2;
+        areaLightBufferCapacity_ = std::min(maxAreaLightCount_, std::max(activeCount, doubledCapacity));
+        const GLsizeiptr bufferSize = static_cast<GLsizeiptr>(areaLightBufferCapacity_ * sizeof(AreaLightGPU));
+        glBufferData(GL_SHADER_STORAGE_BUFFER, bufferSize, nullptr, GL_DYNAMIC_DRAW);
+    }
+    if (activeCount > 0)
+    {
+        const GLsizeiptr dataSize = static_cast<GLsizeiptr>(activeCount * sizeof(AreaLightGPU));
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, dataSize, areaLightStorage_.data());
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, areaLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+    return activeCount;
+}
+
 bool RenderContext::ensureTileLightBuffers(unsigned int width, unsigned int height)
 {
-    if (width == 0 || height == 0 || tilePointLightsSSBO_ == 0 || tileSpotLightsSSBO_ == 0)
+    if (width == 0 || height == 0 || tilePointLightsSSBO_ == 0 || tileSpotLightsSSBO_ == 0 || tileAreaLightsSSBO_ == 0)
     {
         return false;
     }
@@ -347,12 +464,16 @@ bool RenderContext::ensureTileLightBuffers(unsigned int width, unsigned int heig
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, tileSpotLightsSSBO_);
         glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, nullptr, GL_DYNAMIC_DRAW);
 
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, tileAreaLightsSSBO_);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, nullptr, GL_DYNAMIC_DRAW);
+
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
         tileBufferCapacity_ = requiredTiles;
     }
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, tilePointLightsSSBO_);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, tileSpotLightsSSBO_);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, tileAreaLightsSSBO_);
     return true;
 }
 
@@ -392,6 +513,7 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
     uboData.tiledCullingEnabled = tileCullingCompleted_ ? 1 : 0;
     uboData.screenWidth = static_cast<int32_t>(view.width);
     uboData.screenHeight = static_cast<int32_t>(view.height);
+    uboData.areaLightCount = static_cast<int32_t>(activeAreaLightCount_);
 
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), &uboData);
@@ -411,6 +533,10 @@ void RenderContext::bindPbrGlobalTextures()
     glBindTexture(GL_TEXTURE_CUBE_MAP, skybox_.getIrradianceMap());
     glActiveTexture(GL_TEXTURE10);
     glBindTexture(GL_TEXTURE_CUBE_MAP, skybox_.getPrefilterMap());
+    glActiveTexture(GL_TEXTURE11);
+    glBindTexture(GL_TEXTURE_2D, ltcMatTexture_);
+    glActiveTexture(GL_TEXTURE12);
+    glBindTexture(GL_TEXTURE_2D, ltcMagTexture_);
 
     glActiveTexture(GL_TEXTURE0);
 }
@@ -647,6 +773,16 @@ void RenderContext::shutdown()
         glDeleteTextures(1, &brdfLUTTexture_);
         brdfLUTTexture_ = 0;
     }
+    if (ltcMatTexture_ != 0)
+    {
+        glDeleteTextures(1, &ltcMatTexture_);
+        ltcMatTexture_ = 0;
+    }
+    if (ltcMagTexture_ != 0)
+    {
+        glDeleteTextures(1, &ltcMagTexture_);
+        ltcMagTexture_ = 0;
+    }
     if (pointLightsSSBO_ != 0)
     {
         glDeleteBuffers(1, &pointLightsSSBO_);
@@ -667,6 +803,16 @@ void RenderContext::shutdown()
         glDeleteBuffers(1, &tileSpotLightsSSBO_);
         tileSpotLightsSSBO_ = 0;
     }
+    if (areaLightsSSBO_ != 0)
+    {
+        glDeleteBuffers(1, &areaLightsSSBO_);
+        areaLightsSSBO_ = 0;
+    }
+    if (tileAreaLightsSSBO_ != 0)
+    {
+        glDeleteBuffers(1, &tileAreaLightsSSBO_);
+        tileAreaLightsSSBO_ = 0;
+    }
 
     pointLightStorage_.clear();
     pointLightBufferCapacity_ = 0;
@@ -678,6 +824,12 @@ void RenderContext::shutdown()
     spotLightBufferCapacity_ = 0;
     maxSpotLightCount_ = 0;
     activeSpotLightCount_ = 0;
+
+    areaLightStorage_.clear();
+    areaLightBufferCapacity_ = 0;
+    maxAreaLightCount_ = 0;
+    activeAreaLightCount_ = 0;
+    areaLightLimitWarningLogged_ = false;
 
     tileCountX_ = 0;
     tileCountY_ = 0;

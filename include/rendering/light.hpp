@@ -35,4 +35,17 @@ struct SpotLight
     float outerConeDegrees = 35.0f;
     bool castShadows = false;
 };
+
+struct AreaLight
+{
+    glm::vec3 position = glm::vec3(0.0f, 3.0f, 0.0f);
+    glm::vec3 right = glm::vec3(1.0f, 0.0f, 0.0f);
+    glm::vec3 up = glm::vec3(0.0f, 0.0f, 1.0f);
+    glm::vec3 color = glm::vec3(1.0f);
+    float intensity = 6.0f;
+    float width = 2.0f;
+    float height = 1.0f;
+    float range = 12.0f;
+    bool twoSided = false;
+};
 } // namespace Cthulhu::Rendering

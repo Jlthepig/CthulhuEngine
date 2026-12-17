@@ -231,6 +231,8 @@ bool ForwardGeometryPass::init(RenderContext &ctx)
     basicShader_.setInt("uBRDFLUT", 8);
     basicShader_.setInt("uIrradianceMap", 9);
     basicShader_.setInt("uPrefilterMap", 10);
+    basicShader_.setInt("uLTCMat", 11);
+    basicShader_.setInt("uLTCMag", 12);
     return true;
 }
 
@@ -345,6 +347,8 @@ bool ForwardTransparentPass::init(RenderContext &ctx)
     transparentShader_.setInt("uBRDFLUT", 8);
     transparentShader_.setInt("uIrradianceMap", 9);
     transparentShader_.setInt("uPrefilterMap", 10);
+    transparentShader_.setInt("uLTCMat", 11);
+    transparentShader_.setInt("uLTCMag", 12);
     return true;
 }
 

@@ -545,5 +545,90 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                   liveCtx.tileCountX() == expectedTX && liveCtx.tileCountY() == expectedTY && ssboCheckOk,
               "KP12 Kraken Tiled Forward+ culls 120 Point + 32 Spot lights on GPU with zero uniform cap");
     }
+
+    // KP13: Rectangular LTC Area Lights — 64x64 RGBA32F LUTs + tiled bounding-sphere GPU culling.
+    {
+        auto &renderer = engine.getRenderer();
+        const auto &liveCtx = renderer.getContext();
+        GLint matFmt = 0, matW = 0, matH = 0;
+        GLint magFmt = 0, magW = 0, magH = 0;
+        if (liveCtx.getLtcMatTexture() != 0 && liveCtx.getLtcMagTexture() != 0)
+        {
+            glBindTexture(GL_TEXTURE_2D, liveCtx.getLtcMatTexture());
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &matFmt);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &matW);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &matH);
+            glBindTexture(GL_TEXTURE_2D, liveCtx.getLtcMagTexture());
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &magFmt);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &magW);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &magH);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        const bool lutsOk = matFmt == GL_RGBA32F && matW == 64 && matH == 64 && magFmt == GL_RGBA32F &&
+                            magW == 64 && magH == 64;
+        const glm::vec3 camPos = engine.getCamera() ? engine.getCamera()->getPosition() : glm::vec3(0.0f);
+        const glm::vec3 camFront =
+            engine.getCamera() ? engine.getCamera()->getFront() : glm::vec3(0.0f, 0.0f, -1.0f);
+        std::vector<Rendering::AreaLight> stressAreas;
+        stressAreas.reserve(40);
+        for (int i = 0; i < 20; ++i)
+        {
+            Rendering::AreaLight al{};
+            al.position = camPos + camFront * (3.5f + static_cast<float>(i % 5) * 0.8f) +
+                              glm::vec3(0.0f, 1.8f, 0.0f);
+            al.right = glm::vec3(1.0f, 0.0f, 0.0f);
+            al.up = glm::vec3(0.0f, 0.0f, 1.0f);
+            al.width = 2.4f;
+            al.height = 0.8f;
+            al.range = 8.0f;
+            al.intensity = 6.0f;
+            al.twoSided = (i % 2 == 0);
+            stressAreas.push_back(al);
+        }
+        for (int i = 0; i < 20; ++i)
+        {
+            Rendering::AreaLight al{};
+            al.position = camPos - camFront * 500.0f;
+            al.range = 5.0f;
+            stressAreas.push_back(al);
+        }
+        renderer.setAreaLights(stressAreas);
+        engine.refreshSceneTransforms();
+        engine.render();
+        const std::size_t totalTiles = static_cast<std::size_t>(liveCtx.tileCountX()) * liveCtx.tileCountY();
+        bool areaCullOk = false;
+        if (liveCtx.tileCullingCompleted() && totalTiles > 0 && liveCtx.getTileAreaLightsSSBO() != 0)
+        {
+            std::vector<Rendering::TileLightListGPU> areaTiles(totalTiles);
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getTileAreaLightsSSBO());
+            glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,
+                               0,
+                               static_cast<GLsizeiptr>(totalTiles * sizeof(Rendering::TileLightListGPU)),
+                               areaTiles.data());
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+            std::size_t visibleAssignments = 0;
+            bool leakedBehindCam = false;
+            bool countsBounded = true;
+            for (const auto &tile : areaTiles)
+            {
+                if (tile.count > Rendering::KRAKEN_MAX_LIGHTS_PER_TILE)
+                {
+                    countsBounded = false;
+                    break;
+                }
+                visibleAssignments += tile.count;
+                for (uint32_t j = 0; j < tile.count; ++j)
+                {
+                    if (tile.indices[j] >= 20u)
+                        leakedBehindCam = true;
+                }
+            }
+            areaCullOk = countsBounded && !leakedBehindCam && visibleAssignments > 0;
+        }
+        renderer.setAreaLights({});
+        check(r,
+              lutsOk && liveCtx.activeAreaLightCount() == 40 && areaCullOk,
+              "KP13 Rectangular LTC Area Lights LUTs and GPU tile culling");
+    }
 }
 } // namespace Cthulhu::Validation

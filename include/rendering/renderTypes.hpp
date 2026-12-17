@@ -134,6 +134,7 @@ struct RenderScene
     DirectionalLight sunLight{};
     std::span<const PointLight> pointLights{};
     std::span<const SpotLight> spotLights{};
+    std::span<const AreaLight> areaLights{};
     std::span<const Scene::EntityId> outlineTargets{};
     std::span<const OverlayVertex> overlayVertices{};
     ModelPreview preview{};

@@ -22,6 +22,14 @@ struct SpotLight {
     vec4 outerCosShadowPad; // x = cos(outerAngle), y = shadowIndex, z = unused, w = unused
 };
 
+struct AreaLight {
+    vec4 positionRange;  // xyz = world center, w = bounding sphere radius
+    vec4 rightHalfWidth; // xyz = normalized right axis, w = halfWidth
+    vec4 upHalfHeight;   // xyz = normalized up axis, w = halfHeight
+    vec4 colorIntensity; // rgb = color, w = intensity
+    vec4 flags;          // x = twoSided (0.0 or 1.0)
+};
+
 struct TileLightList {
     uint count;
     uint indices[MAX_LIGHTS_PER_TILE];
@@ -46,7 +54,7 @@ layout(std140, binding = 0) uniform SceneData {
     int tiledCullingEnabled;
     int screenWidth;
     int screenHeight;
-    int pad0;
+    int areaLightCount;
 };
 
 layout(std430, binding = 1) readonly buffer PointLightBuffer {
@@ -65,6 +73,14 @@ layout(std430, binding = 4) readonly buffer TileSpotLightBuffer {
     TileLightList tileSpotLights[];
 };
 
+layout(std430, binding = 5) readonly buffer AreaLightBuffer {
+    AreaLight areaLights[];
+};
+
+layout(std430, binding = 6) readonly buffer TileAreaLightBuffer {
+    TileLightList tileAreaLights[];
+};
+
 // MATERIAL UNIFORMS
 uniform sampler2D uTexture;
 uniform sampler2D uMetallicRoughnessTexture;
@@ -74,6 +90,8 @@ uniform sampler2D uShadowMap;
 uniform samplerCube uIrradianceMap;
 uniform sampler2D uBRDFLUT;
 uniform samplerCube uPrefilterMap;
+uniform sampler2D uLTCMat;
+uniform sampler2D uLTCMag;
 
 uniform vec4 uBaseColorFactor;
 uniform float uMetallicFactor;
@@ -197,6 +215,98 @@ vec3 shadeSpotLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, float
     return evaluateDirectPBR(N, V, L, albedo, metallic, roughness, F0, radiance);
 }
 
+const float LTC_LUT_SIZE = 64.0;
+const float LTC_LUT_SCALE = (LTC_LUT_SIZE - 1.0) / LTC_LUT_SIZE;
+const float LTC_LUT_BIAS = 0.5 / LTC_LUT_SIZE;
+
+vec3 integrateEdgeVec(vec3 v1, vec3 v2) {
+    float x = dot(v1, v2);
+    float y = abs(x);
+    float a = 0.8543985 + (0.4965155 + 0.0145206 * y) * y;
+    float b = 3.4175940 + (4.1616724 + y) * y;
+    float v = a / b;
+    float theta_sintheta = (x > 0.0) ? v : 0.5 * inversesqrt(max(1.0 - x * x, 1e-7)) - v;
+    return cross(v1, v2) * theta_sintheta;
+}
+
+float evaluateLTC(vec3 N, vec3 V, vec3 P, mat3 Minv, vec3 points[4], bool twoSided) {
+    vec3 lightNormal = cross(points[1] - points[0], points[3] - points[0]);
+    bool behind = (dot(P - points[0], lightNormal) <= 0.0);
+    if (!twoSided && behind) {
+        return 0.0;
+    }
+
+    vec3 T1 = V - N * dot(V, N);
+    if (dot(T1, T1) < 1e-7) {
+        vec3 upVec = abs(N.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        T1 = normalize(cross(upVec, N));
+    } else {
+        T1 = normalize(T1);
+    }
+    vec3 T2 = cross(N, T1);
+
+    mat3 basisInv = Minv * transpose(mat3(T1, T2, N));
+
+    vec3 L[4];
+    L[0] = normalize(basisInv * (points[0] - P));
+    L[1] = normalize(basisInv * (points[1] - P));
+    L[2] = normalize(basisInv * (points[2] - P));
+    L[3] = normalize(basisInv * (points[3] - P));
+
+    vec3 vsum = vec3(0.0);
+    vsum += integrateEdgeVec(L[0], L[1]);
+    vsum += integrateEdgeVec(L[1], L[2]);
+    vsum += integrateEdgeVec(L[2], L[3]);
+    vsum += integrateEdgeVec(L[3], L[0]);
+
+    float len = length(vsum);
+    if (len < 1e-6) {
+        return 0.0;
+    }
+
+    float z = (behind ? vsum.z : -vsum.z) / len;
+    vec2 uv = vec2(z * 0.5 + 0.5, len);
+    uv = uv * LTC_LUT_SCALE + LTC_LUT_BIAS;
+    float scale = texture(uLTCMag, uv).w;
+
+    return max(len * scale, 0.0);
+}
+
+vec3 shadeAreaLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, float roughness, vec3 F0, mat3 ltcMinv, vec4 ltcT2) {
+    AreaLight area = areaLights[idx];
+    vec3 toCenter = area.positionRange.xyz - FragPos;
+    float dist = length(toCenter);
+    float range = max(area.positionRange.w, 0.001);
+    if (dist >= range) {
+        return vec3(0.0);
+    }
+
+    vec3 rightVec = area.rightHalfWidth.xyz * area.rightHalfWidth.w;
+    vec3 upVec = area.upHalfHeight.xyz * area.upHalfHeight.w;
+    vec3 center = area.positionRange.xyz;
+
+    vec3 points[4];
+    points[0] = center - rightVec - upVec;
+    points[1] = center + rightVec - upVec;
+    points[2] = center + rightVec + upVec;
+    points[3] = center - rightVec + upVec;
+
+    bool twoSided = area.flags.x > 0.5;
+    float specIntegral = evaluateLTC(N, V, FragPos, ltcMinv, points, twoSided);
+    float diffIntegral = evaluateLTC(N, V, FragPos, mat3(1.0), points, twoSided);
+
+    vec3 specTint = F0 * ltcT2.x + (vec3(1.0) - F0) * ltcT2.y;
+    vec3 specular = specTint * specIntegral;
+    vec3 diffuse = albedo * (1.0 - metallic) * diffIntegral;
+
+    float dOverR = dist / range;
+    float window = clamp(1.0 - dOverR * dOverR * dOverR * dOverR, 0.0, 1.0);
+    float rangeFade = window * window;
+
+    vec3 radiance = area.colorIntensity.rgb * area.colorIntensity.w * rangeFade;
+    return (diffuse + specular) * radiance;
+}
+
 // Main logic
 void main() {
 
@@ -240,16 +350,33 @@ void main() {
     }
 
     // 4. Local Lights (Kraken Tiled Forward+ Point & Spot)
+    float ltcNdotV = clamp(dot(N, V), 0.0, 1.0);
+    vec2 ltcUv = vec2(roughness, sqrt(1.0 - ltcNdotV)) * LTC_LUT_SCALE + LTC_LUT_BIAS;
+    vec4 ltcT1 = texture(uLTCMat, ltcUv);
+    vec4 ltcT2 = texture(uLTCMag, ltcUv);
+    mat3 ltcMinv = mat3(
+        vec3(ltcT1.x, 0.0, ltcT1.y),
+        vec3(    0.0, 1.0,     0.0),
+        vec3(ltcT1.z, 0.0, ltcT1.w)
+    );
+
     if (uUseTiledLighting != 0 && tiledCullingEnabled != 0 && tileCountX > 0 && tileCountY > 0) {
         uvec2 tileCoord = min(uvec2(gl_FragCoord.xy) / uvec2(TILE_SIZE), uvec2(uint(tileCountX - 1), uint(tileCountY - 1)));
         uint tileIndex = tileCoord.y * uint(tileCountX) + tileCoord.x;
+
         uint tilePointCount = min(tilePointLights[tileIndex].count, MAX_LIGHTS_PER_TILE);
         for (uint i = 0u; i < tilePointCount; ++i) {
             Lo += shadePointLight(tilePointLights[tileIndex].indices[i], N, V, albedo, metallic, roughness, F0);
         }
+
         uint tileSpotCount = min(tileSpotLights[tileIndex].count, MAX_LIGHTS_PER_TILE);
         for (uint i = 0u; i < tileSpotCount; ++i) {
             Lo += shadeSpotLight(tileSpotLights[tileIndex].indices[i], N, V, albedo, metallic, roughness, F0);
+        }
+
+        uint tileAreaCount = min(tileAreaLights[tileIndex].count, MAX_LIGHTS_PER_TILE);
+        for (uint i = 0u; i < tileAreaCount; ++i) {
+            Lo += shadeAreaLight(tileAreaLights[tileIndex].indices[i], N, V, albedo, metallic, roughness, F0, ltcMinv, ltcT2);
         }
     } else {
         for (uint i = 0u; i < uint(max(pointLightCount, 0)); ++i) {
@@ -257,6 +384,9 @@ void main() {
         }
         for (uint i = 0u; i < uint(max(spotLightCount, 0)); ++i) {
             Lo += shadeSpotLight(i, N, V, albedo, metallic, roughness, F0);
+        }
+        for (uint i = 0u; i < uint(max(areaLightCount, 0)); ++i) {
+            Lo += shadeAreaLight(i, N, V, albedo, metallic, roughness, F0, ltcMinv, ltcT2);
         }
     }
 

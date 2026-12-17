@@ -31,6 +31,17 @@ struct alignas(16) SpotLightGPU
 
 static_assert(sizeof(SpotLightGPU) == 64, "SpotLightGPU must match the std430 shader layout");
 
+struct alignas(16) AreaLightGPU
+{
+    glm::vec4 positionRange;  // xyz = world center, w = bounding sphere radius
+    glm::vec4 rightHalfWidth; // xyz = normalized right axis, w = halfWidth
+    glm::vec4 upHalfHeight;   // xyz = normalized up axis, w = halfHeight
+    glm::vec4 colorIntensity; // rgb = color, w = intensity
+    glm::vec4 flags;          // x = twoSided (0.0 or 1.0), yzw = reserved
+};
+
+static_assert(sizeof(AreaLightGPU) == 80, "AreaLightGPU must match the std430 shader layout");
+
 struct TileLightListGPU
 {
     uint32_t count;
@@ -64,7 +75,7 @@ struct SceneUniforms
     a4 int32_t tiledCullingEnabled;
     a4 int32_t screenWidth;
     a4 int32_t screenHeight;
-    a4 int32_t pad0;
+    a4 int32_t areaLightCount;
 };
 
 static_assert(sizeof(SceneUniforms) == 240, "SceneUniforms must match the std140 shader layout");

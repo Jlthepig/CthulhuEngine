@@ -117,6 +117,7 @@ void Renderer::render(unsigned int width,
     frameScene.sunLight = sunLight;
     frameScene.pointLights = pointLights;
     frameScene.spotLights = spotLights;
+    frameScene.areaLights = areaLights;
     frameScene.outlineTargets = outlineTargets;
     frameScene.overlayVertices = overlayVertices;
     frameScene.preview = preview;
@@ -180,6 +181,16 @@ void Renderer::addSpotLight(const SpotLight &light)
 void Renderer::setSpotLights(const std::vector<SpotLight> &lights)
 {
     spotLights = lights;
+}
+
+void Renderer::addAreaLight(const AreaLight &light)
+{
+    areaLights.push_back(light);
+}
+
+void Renderer::setAreaLights(const std::vector<AreaLight> &lights)
+{
+    areaLights = lights;
 }
 
 } // namespace Cthulhu::Rendering

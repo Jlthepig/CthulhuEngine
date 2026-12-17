@@ -18,6 +18,14 @@ struct SpotLight {
     vec4 outerCosShadowPad; // x = cos(outerAngle), y = shadowIndex, z = unused, w = unused
 };
 
+struct AreaLight {
+    vec4 positionRange;  // xyz = world center, w = bounding sphere radius
+    vec4 rightHalfWidth; // xyz = normalized right axis, w = halfWidth
+    vec4 upHalfHeight;   // xyz = normalized up axis, w = halfHeight
+    vec4 colorIntensity; // rgb = color, w = intensity
+    vec4 flags;          // x = twoSided (0.0 or 1.0)
+};
+
 struct TileLightList {
     uint count;
     uint indices[MAX_LIGHTS_PER_TILE];
@@ -44,7 +52,7 @@ layout(std140, binding = 0) uniform SceneData {
     int tiledCullingEnabled;
     int screenWidth;
     int screenHeight;
-    int pad0;
+    int areaLightCount;
 };
 
 layout(std430, binding = 1) readonly buffer PointLightBuffer {
@@ -55,12 +63,20 @@ layout(std430, binding = 2) readonly buffer SpotLightBuffer {
     SpotLight spotLights[];
 };
 
+layout(std430, binding = 5) readonly buffer AreaLightBuffer {
+    AreaLight areaLights[];
+};
+
 layout(std430, binding = 3) writeonly buffer TilePointLightBuffer {
     TileLightList tilePointLights[];
 };
 
 layout(std430, binding = 4) writeonly buffer TileSpotLightBuffer {
     TileLightList tileSpotLights[];
+};
+
+layout(std430, binding = 6) writeonly buffer AreaLightTileBuffer {
+    TileLightList tileAreaLights[];
 };
 
 uniform sampler2D uDepthTexture;
@@ -70,8 +86,10 @@ shared uint sMinDepthBits;
 shared uint sMaxDepthBits;
 shared uint sPointCount;
 shared uint sSpotCount;
+shared uint sAreaCount;
 shared uint sPointIndices[MAX_LIGHTS_PER_TILE];
 shared uint sSpotIndices[MAX_LIGHTS_PER_TILE];
+shared uint sAreaIndices[MAX_LIGHTS_PER_TILE];
 
 float depthToViewZ(float depth)
 {
@@ -115,6 +133,7 @@ void main()
         sMaxDepthBits = 0u;
         sPointCount = 0u;
         sSpotCount = 0u;
+        sAreaCount = 0u;
     }
     barrier();
 
@@ -217,17 +236,37 @@ void main()
         }
     }
 
+    // 5. Cull Area Lights by bounding sphere
+    uint aTotal = uint(max(areaLightCount, 0));
+    for (uint i = localIdx; i < aTotal; i += 256u)
+    {
+        vec3 centerV = (view * vec4(areaLights[i].positionRange.xyz, 1.0)).xyz;
+        float radius = max(areaLights[i].positionRange.w, 0.001);
+
+        if (centerV.z - radius <= maxViewZ && centerV.z + radius >= minViewZ &&
+            sphereInTileFrustum(centerV, radius, frustumPlanes))
+        {
+            uint slot = atomicAdd(sAreaCount, 1u);
+            if (slot < MAX_LIGHTS_PER_TILE)
+            {
+                sAreaIndices[slot] = i;
+            }
+        }
+    }
+
     barrier();
 
-    // 5. Commit tile light lists to global SSBOs
+    // 6. Commit tile light lists to global SSBOs
     uint tileIndex = tileID.y * tileXCount + tileID.x;
     uint clampedPointCount = min(sPointCount, MAX_LIGHTS_PER_TILE);
     uint clampedSpotCount = min(sSpotCount, MAX_LIGHTS_PER_TILE);
+    uint clampedAreaCount = min(sAreaCount, MAX_LIGHTS_PER_TILE);
 
     if (localIdx == 0u)
     {
         tilePointLights[tileIndex].count = clampedPointCount;
         tileSpotLights[tileIndex].count = clampedSpotCount;
+        tileAreaLights[tileIndex].count = clampedAreaCount;
     }
 
     for (uint i = localIdx; i < clampedPointCount; i += 256u)
@@ -237,5 +276,9 @@ void main()
     for (uint i = localIdx; i < clampedSpotCount; i += 256u)
     {
         tileSpotLights[tileIndex].indices[i] = sSpotIndices[i];
+    }
+    for (uint i = localIdx; i < clampedAreaCount; i += 256u)
+    {
+        tileAreaLights[tileIndex].indices[i] = sAreaIndices[i];
     }
 }
