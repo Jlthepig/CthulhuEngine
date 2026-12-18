@@ -319,8 +319,12 @@ bool SkyboxPass::init(RenderContext &)
     return true;
 }
 
-void SkyboxPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &view)
+void SkyboxPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
+    if (scene.environment.backgroundMode != BackgroundMode::Sky)
+    {
+        return;
+    }
     ctx.skybox().draw(view.view, view.projection);
 }
 

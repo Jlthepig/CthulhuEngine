@@ -89,6 +89,25 @@ void EditorShell::createLight(Context &ctx, Engine &engine, Scribe::Session &ses
     contentBrowserUI.reportError(ctx, "");
 }
 
+void EditorShell::createSceneEnvironment(Context &ctx, Engine &engine, Scribe::Session &session)
+{
+    auto *scene = engine.getActiveScene();
+    if (!scene || engine.isPlaying() || session.transformEditActive())
+        return;
+
+    session.endMerge();
+    const auto placed = session.placeSceneEnvironment();
+    if (!placed.ok())
+    {
+        contentBrowserUI.reportError(ctx, placed.result.error);
+        return;
+    }
+
+    pendingEntitySelection = {placed.id};
+    pendingEntitySelectionGeneration = engine.getSceneGeneration();
+    contentBrowserUI.reportError(ctx, "");
+}
+
 void EditorShell::updateLightGizmos(Engine &engine)
 {
     auto &renderer = engine.getRenderer();

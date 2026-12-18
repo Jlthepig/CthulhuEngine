@@ -22,7 +22,7 @@ namespace
 constexpr double degreesPerRadian = 57.29577951308232;
 
 constexpr float MinLabelWidth = 58.0f;
-constexpr float MaxLabelWidth = 96.0f;
+constexpr float MaxLabelWidth = 130.0f;
 constexpr float MinNumericWidth = 42.0f;
 
 // Turns descriptor names into display text: "maxWalkableSlope" -> "Max Walkable Slope".
@@ -470,17 +470,38 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             return inspectorRow(ctx, sectionBody, label, labelWidth, labelNodes);
         };
 
+        std::string_view activeGroup;
         for (const Scene::FieldDescriptor &field : component.fields)
         {
             if (field.hint == Scene::FieldHint::Hidden)
             {
                 continue;
             }
-
             const auto currentValue = registry.getField(*entity, component.name, field.name);
             if (!currentValue)
             {
                 continue;
+            }
+            const std::string_view fieldLabel =
+                field.displayName.empty() ? std::string_view{field.name} : std::string_view{field.displayName};
+            if (!field.group.empty() && field.group != activeGroup)
+            {
+                if (!activeGroup.empty())
+                {
+                    const NodeHandle sep = ctx.createSeparator(sectionBody);
+                    auto sepLayout = ctx.layoutStyle(sep);
+                    sepLayout.minSize = Vec2{0.0f, 1.0f};
+                    sepLayout.preferredSize = Vec2{0.0f, 1.0f};
+                }
+                const NodeHandle groupLabel = ctx.createLabel(sectionBody, field.group);
+                ctx.setFontSlot(groupLabel, FontSlot::Secondary);
+                ctx.setTextAlign(groupLabel, TextAlign::Start, TextAlign::Center);
+                ctx.style(groupLabel).all.text = spec.base.text;
+                auto groupLayout = ctx.layoutStyle(groupLabel);
+                groupLayout.minSize = Vec2{0.0f, 20.0f};
+                groupLayout.preferredSize = Vec2{0.0f, 20.0f};
+                groupLayout.maxSize = Vec2{InfiniteLayoutSize, 20.0f};
+                activeGroup = field.group;
             }
 
             const auto bind = [&](NodeHandle control, std::size_t axis, std::vector<Scene::FieldValue> options = {}, NodeHandle editButton = {},
@@ -493,7 +514,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             // Boolean controls
             if (field.type == Scene::FieldType::Bool)
             {
-                const NodeHandle control = ctx.createCheckbox(row(field.name), "", std::get<bool>(*currentValue));
+                const NodeHandle control = ctx.createCheckbox(row(fieldLabel), "", std::get<bool>(*currentValue));
                 fitInspectorControl(ctx, control);
                 styleCheckboxControl(ctx, control, spec);
                 bind(control, 0);
@@ -505,7 +526,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 field.type == Scene::FieldType::Vec3 || field.type == Scene::FieldType::Color)
             {
                 const bool isVector = field.type == Scene::FieldType::Vec3 || field.type == Scene::FieldType::Color;
-                const NodeHandle numericRow = row(field.name);
+                const NodeHandle numericRow = row(fieldLabel);
                 const auto addNumeric = [&](NodeHandle parent, double value, std::size_t axis) {
                     NodeHandle numericParent = parent;
                     if (isVector)
@@ -520,8 +541,11 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                         wellLayout.preferredSize = Vec2{0.0f, ControlHeight};
                         wellLayout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
                         numericParent = axisWell;
-                        constexpr std::string_view axisNames[] = {"X", "Y", "Z"};
-                        const NodeHandle axisLabel = ctx.createLabel(numericParent, axisNames[axis]);
+                        constexpr std::string_view vecNames[] = {"X", "Y", "Z"};
+                        constexpr std::string_view colorNames[] = {"R", "G", "B"};
+                        const std::string_view axisText =
+                            field.type == Scene::FieldType::Color ? colorNames[axis] : vecNames[axis];
+                        const NodeHandle axisLabel = ctx.createLabel(numericParent, axisText);
                         ctx.setFontSlot(axisLabel, FontSlot::Secondary);
                         ctx.setTextAlign(axisLabel, TextAlign::Center, TextAlign::Center);
                         auto labelLayout = ctx.layoutStyle(axisLabel);
@@ -596,7 +620,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             // Text controls
             if (field.type == Scene::FieldType::String)
             {
-                const NodeHandle control = ctx.createTextInput(row(field.name), std::get<std::string>(*currentValue));
+                const NodeHandle control = ctx.createTextInput(row(fieldLabel), std::get<std::string>(*currentValue));
                 fitInspectorControl(ctx, control);
                 styleInputField(ctx, control, spec);
                 bind(control, 0);
@@ -640,7 +664,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             }
 
             const int selectedIndex = findChoiceIndex(options, *currentValue);
-            const NodeHandle control = ctx.createComboBox(row(field.name), labels, selectedIndex);
+            const NodeHandle control = ctx.createComboBox(row(fieldLabel), labels, selectedIndex);
             fitInspectorControl(ctx, control);
             const bool isMissing = selectedIndex >= 0 && static_cast<std::size_t>(selectedIndex) < labels.size() &&
                                    labelIndicatesMissing(labels[static_cast<std::size_t>(selectedIndex)]);

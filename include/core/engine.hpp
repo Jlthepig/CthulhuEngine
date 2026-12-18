@@ -300,6 +300,7 @@ class Engine
     bool syncedEntityPointLights = false;
     bool syncedEntitySpotLights = false;
     bool syncedEntityAreaLights = false;
+    bool syncedEntityEnvironment = false;
     int viewportX{};
     int viewportY{};
     int viewportWidth{};

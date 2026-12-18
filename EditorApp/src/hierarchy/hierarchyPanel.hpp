@@ -86,6 +86,11 @@ class HierarchyPanel
         return std::exchange(createLightRequested, std::nullopt);
     }
 
+    [[nodiscard]] bool takeCreateSceneEnvironmentRequest() noexcept
+    {
+        return std::exchange(createSceneEnvironmentRequested, false);
+    }
+
   private:
     octogui::NodeHandle hierarchy{};
     octogui::NodeHandle hierarchyTree{};
@@ -97,6 +102,7 @@ class HierarchyPanel
 
     bool createPlayerRequested = false;
     std::optional<Scribe::LightEntityKind> createLightRequested;
+    bool createSceneEnvironmentRequested = false;
 
     std::vector<std::pair<std::uint64_t, Scene::EntityId>> hierarchyEntityTokens;
     std::vector<std::pair<Scene::EntityId, octogui::TreeViewItemId>> hierarchyEntityItems;

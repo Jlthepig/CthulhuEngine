@@ -153,6 +153,7 @@ class Session
     EntityResult placeModel(Assets::AssetId asset, glm::vec3 position);
     EntityResult placePlayer(glm::vec3 position, float yaw);
     EntityResult placeLight(LightEntityKind kind, glm::vec3 position, std::optional<glm::vec3> rotationOverride = std::nullopt);
+    EntityResult placeSceneEnvironment();
     Result deleteEntities(std::span<const Scene::EntityId> selection);
     Result copyEntities(std::span<const Scene::EntityId> selection, bool cut = false);
     EntitiesResult duplicateEntities(std::span<const Scene::EntityId> selection);

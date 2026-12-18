@@ -11,6 +11,7 @@
 #include "light.hpp"
 #include "overlayVertex.hpp"
 #include "projectRendering.hpp"
+#include "sceneEnvironment.hpp"
 
 namespace Cthulhu::Rendering
 {
@@ -139,6 +140,7 @@ struct RenderScene
 {
     std::span<const Renderable> renderables{};
     const RenderQueues *queues = nullptr;
+    SceneEnvironmentSettings environment{};
     DirectionalLight sunLight{};
     std::span<const PointLight> pointLights{};
     std::span<const SpotLight> spotLights{};

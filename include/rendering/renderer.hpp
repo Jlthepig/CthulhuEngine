@@ -58,6 +58,32 @@ class Renderer
     void setRenderingSettings(const Project::ProjectRenderingSettings &settings)
     {
         context.setRenderingSettings(settings);
+        if (!hasSceneEnvironmentOverride)
+        {
+            sceneEnvironment = makeFallbackEnvironment(settings);
+        }
+    }
+
+    void setSceneEnvironment(const SceneEnvironmentSettings &environment)
+    {
+        sceneEnvironment = environment;
+        hasSceneEnvironmentOverride = true;
+    }
+
+    void resetSceneEnvironmentToProjectDefaults()
+    {
+        sceneEnvironment = makeFallbackEnvironment(context.getConfig().rendering);
+        hasSceneEnvironmentOverride = false;
+    }
+
+    [[nodiscard]] const SceneEnvironmentSettings &getSceneEnvironment() const noexcept
+    {
+        return sceneEnvironment;
+    }
+
+    [[nodiscard]] bool hasSceneEnvironment() const noexcept
+    {
+        return hasSceneEnvironmentOverride;
     }
 
     [[nodiscard]] const RenderConfig &getConfig() const noexcept
@@ -94,6 +120,8 @@ class Renderer
 
     std::vector<Scene::EntityId> outlineTargets;
     std::vector<BillboardIcon> billboardIcons;
+    SceneEnvironmentSettings sceneEnvironment{};
+    bool hasSceneEnvironmentOverride = false;
     DirectionalLight sunLight;
     std::vector<PointLight> pointLights;
     std::vector<SpotLight> spotLights;

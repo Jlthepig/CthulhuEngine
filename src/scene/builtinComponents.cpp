@@ -224,7 +224,139 @@ ComponentDescriptor describeAreaLight()
         makeField<AreaLightComponent, &AreaLightComponent::height>("height", FieldType::Float, 0.05f, unbounded, 0.1f));
     d.fields.push_back(
         makeField<AreaLightComponent, &AreaLightComponent::range>("range", FieldType::Float, 0.1f, unbounded, 0.25f));
-    d.fields.push_back(makeField<AreaLightComponent, &AreaLightComponent::twoSided>("twoSided", FieldType::Bool));
+        d.fields.push_back(makeField<AreaLightComponent, &AreaLightComponent::twoSided>("twoSided", FieldType::Bool));
+    return d;
+}
+
+ComponentDescriptor describeSceneEnvironment()
+{
+    auto d = makeComponentDescriptor<SceneEnvironmentComponent>("SceneEnvironment");
+    auto add = [&](std::string group, std::string label, FieldDescriptor field) {
+        field.group = std::move(group);
+        field.displayName = std::move(label);
+        d.fields.push_back(std::move(field));
+    };
+
+    // Background
+    auto bgMode = makeField(
+        "backgroundMode",
+        FieldType::Enum,
+        [](flecs::entity e) -> FieldValue { return static_cast<int>(e.get<SceneEnvironmentComponent>().backgroundMode); },
+        [](flecs::entity e, const FieldValue &v) {
+            auto c = e.get<SceneEnvironmentComponent>();
+            c.backgroundMode = static_cast<Rendering::BackgroundMode>(std::get<int>(v));
+            e.set(c);
+        });
+    bgMode.enumNames = {"ClearColor", "CustomColor", "Sky"};
+    add("Background", "Mode", std::move(bgMode));
+    add("Background", "Color",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundColor>(
+            "backgroundColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
+    add("Background", "Energy",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundEnergy>(
+            "backgroundEnergy", FieldType::Float, 0.0f, 16.0f, 0.05f));
+
+    // Sky
+    add("Sky", "Texture",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyTexturePath>(
+            "skyTexturePath", FieldType::String));
+    add("Sky", "Rotation",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyRotationDegrees>(
+            "skyRotationDegrees", FieldType::Float, -360.0f, 360.0f, 1.0f));
+
+    // Ambient Light
+    auto ambientSrc = makeField(
+        "ambientSource",
+        FieldType::Enum,
+        [](flecs::entity e) -> FieldValue { return static_cast<int>(e.get<SceneEnvironmentComponent>().ambientSource); },
+        [](flecs::entity e, const FieldValue &v) {
+            auto c = e.get<SceneEnvironmentComponent>();
+            c.ambientSource = static_cast<Rendering::AmbientLightSource>(std::get<int>(v));
+            e.set(c);
+        });
+    ambientSrc.enumNames = {"Sky", "Color", "Disabled"};
+    add("Ambient Light", "Source", std::move(ambientSrc));
+    add("Ambient Light", "Color",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientColor>(
+            "ambientColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
+    add("Ambient Light", "Energy",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientEnergy>(
+            "ambientEnergy", FieldType::Float, 0.0f, 16.0f, 0.05f));
+    add("Ambient Light", "Sky Mix",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientSkyMix>(
+            "ambientSkyMix", FieldType::Float, 0.0f, 1.0f, 0.05f));
+
+    // Fog
+    add("Fog", "Enabled",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogEnabled>("fogEnabled", FieldType::Bool));
+    add("Fog", "Color",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogColor>(
+            "fogColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
+    add("Fog", "Density",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogDensity>(
+            "fogDensity", FieldType::Float, 0.0f, 2.0f, 0.002f));
+    add("Fog", "Height Falloff",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogHeightFalloff>(
+            "fogHeightFalloff", FieldType::Float, 0.0f, 5.0f, 0.02f));
+
+    // Tonemap
+    auto tonemap = makeField(
+        "tonemapMode",
+        FieldType::Enum,
+        [](flecs::entity e) -> FieldValue { return static_cast<int>(e.get<SceneEnvironmentComponent>().tonemapMode); },
+        [](flecs::entity e, const FieldValue &v) {
+            auto c = e.get<SceneEnvironmentComponent>();
+            c.tonemapMode = static_cast<Rendering::TonemapMode>(std::get<int>(v));
+            e.set(c);
+        });
+    tonemap.enumNames = {"Linear", "Reinhard", "Filmic", "ACES"};
+    add("Tonemap", "Mode", std::move(tonemap));
+    add("Tonemap", "Exposure",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapExposure>(
+            "tonemapExposure", FieldType::Float, 0.05f, 16.0f, 0.05f));
+    add("Tonemap", "White Point",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapWhitePoint>(
+            "tonemapWhitePoint", FieldType::Float, 1.0f, 32.0f, 0.25f));
+
+    // Glow / Bloom
+    add("Bloom", "Enabled",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowEnabled>("glowEnabled", FieldType::Bool));
+    add("Bloom", "Intensity",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowIntensity>(
+            "glowIntensity", FieldType::Float, 0.0f, 4.0f, 0.05f));
+    add("Bloom", "Threshold",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowThreshold>(
+            "glowThreshold", FieldType::Float, 0.0f, 10.0f, 0.05f));
+    add("Bloom", "Soft Knee",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowSoftKnee>(
+            "glowSoftKnee", FieldType::Float, 0.0f, 1.0f, 0.05f));
+
+    // SSAO
+    add("SSAO", "Enabled",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoEnabled>("ssaoEnabled", FieldType::Bool));
+    add("SSAO", "Radius",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoRadius>(
+            "ssaoRadius", FieldType::Float, 0.05f, 8.0f, 0.05f));
+    add("SSAO", "Intensity",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoIntensity>(
+            "ssaoIntensity", FieldType::Float, 0.0f, 8.0f, 0.05f));
+    add("SSAO", "Bias",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoBias>(
+            "ssaoBias", FieldType::Float, 0.0f, 0.5f, 0.005f));
+
+    // SSR
+    add("SSR", "Enabled",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrEnabled>("ssrEnabled", FieldType::Bool));
+    add("SSR", "Max Distance",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrMaxDistance>(
+            "ssrMaxDistance", FieldType::Float, 1.0f, 128.0f, 1.0f));
+    add("SSR", "Thickness",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrThickness>(
+            "ssrThickness", FieldType::Float, 0.01f, 4.0f, 0.02f));
+    add("SSR", "Fade In",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrFadeIn>(
+            "ssrFadeIn", FieldType::Float, 0.0f, 1.0f, 0.02f));
+
     return d;
 }
 
@@ -240,6 +372,7 @@ bool registerBuiltinComponents(ComponentRegistry &registry)
            registry.registerComponent(describePointLight()) &&
            registry.registerComponent(describeSpotLight()) &&
            registry.registerComponent(describeAreaLight()) &&
+           registry.registerComponent(describeSceneEnvironment()) &&
            registry.registerComponent(makeComponentDescriptor<TagPlayer>("Player"));
 }
 

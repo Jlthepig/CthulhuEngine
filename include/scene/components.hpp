@@ -1,4 +1,5 @@
 #pragma once
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -7,6 +8,7 @@
 
 #include "assetHandle.hpp"
 #include "entityId.hpp"
+#include "sceneEnvironment.hpp"
 
 namespace Cthulhu::Rendering
 {
@@ -159,6 +161,9 @@ struct AreaLightComponent
     float range{12.0f};
     bool twoSided{false};
 };
+
+struct SceneEnvironmentComponent : Rendering::SceneEnvironmentSettings
+{};
 
 struct TagActive
 {};

@@ -486,8 +486,10 @@ void Engine::activateScene(std::unique_ptr<Scene::Scene> newScene, bool newDocum
 
     renderer.setPointLights(activeScene->getPointLights());
 
+        renderer.resetSceneEnvironmentToProjectDefaults();
     frameRenderables.clear();
-    syncedEntityDirLight = syncedEntityPointLights = syncedEntitySpotLights = syncedEntityAreaLights = false;
+    syncedEntityDirLight = syncedEntityPointLights = syncedEntitySpotLights = syncedEntityAreaLights =
+        syncedEntityEnvironment = false;
 
     applySimStateToSystems();
 }
@@ -503,7 +505,8 @@ void Engine::unloadScene()
     if (!activeScene)
         return;
 
-    syncedEntityDirLight = syncedEntityPointLights = syncedEntitySpotLights = syncedEntityAreaLights = false;
+    syncedEntityDirLight = syncedEntityPointLights = syncedEntitySpotLights = syncedEntityAreaLights =
+        syncedEntityEnvironment = false;
     releaseActiveScene();
     ++sceneGeneration;
 }
@@ -523,6 +526,7 @@ void Engine::releaseActiveScene()
     renderer.setSpotLights({});
     renderer.setAreaLights({});
     renderer.setDirectionalLight(Rendering::DirectionalLight{});
+    renderer.resetSceneEnvironmentToProjectDefaults();
     frameRenderables.clear();
 }
 
@@ -1300,6 +1304,25 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
         {
             renderer.setAreaLights({});
             syncedEntityAreaLights = false;
+        }
+
+        bool hasEntityEnv = false;
+        Rendering::SceneEnvironmentSettings entityEnv{};
+        activeScene->getWorld().each([&](flecs::entity e, const Scene::SceneEnvironmentComponent &env) {
+            if (!e.has<Scene::TagActive>() || hasEntityEnv)
+                return;
+            entityEnv = env;
+            hasEntityEnv = true;
+        });
+        if (hasEntityEnv)
+        {
+            renderer.setSceneEnvironment(entityEnv);
+            syncedEntityEnvironment = true;
+        }
+        else if (syncedEntityEnvironment)
+        {
+            renderer.resetSceneEnvironmentToProjectDefaults();
+            syncedEntityEnvironment = false;
         }
     }
 

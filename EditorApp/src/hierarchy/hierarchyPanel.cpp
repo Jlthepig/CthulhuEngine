@@ -38,6 +38,7 @@ constexpr u64 CreateDirectionalLightAction = 5;
 constexpr u64 CreatePointLightAction = 6;
 constexpr u64 CreateSpotLightAction = 7;
 constexpr u64 CreateAreaLightAction = 8;
+constexpr u64 CreateSceneEnvironmentAction = 9;
 
 std::string_view entityIcon(const flecs::entity &entity)
 {
@@ -755,16 +756,23 @@ void HierarchyPanel::update(Context &ctx,
         {
             createLightRequested = Scribe::LightEntityKind::Area;
         }
+        else if (scene && createChoice.action == CreateSceneEnvironmentAction)
+        {
+            createSceneEnvironmentRequested = true;
+        }
     }
 
     if (ctx.isClicked(createEntityButton) && !engine.isPlaying())
     {
         static const ContextMenuItem fpsItems[] = {{CreatePlayerAction, "Player"}};
+        static const ContextMenuItem lightingSeparator{0, {}, false, {}, {}, true};
         static const ContextMenuItem lightingItems[] = {
             {CreateDirectionalLightAction, "Directional Light"},
             {CreatePointLightAction, "Point Light"},
             {CreateSpotLightAction, "Spot Light"},
             {CreateAreaLightAction, "Area Light"},
+            lightingSeparator,
+            {CreateSceneEnvironmentAction, "Scene Environment"},
         };
         static const ContextMenuItem createItems[] = {
             {CreateEntityAction, "Entity"},

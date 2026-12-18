@@ -38,6 +38,8 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
         return false;
     }
 
+    sceneEnvironment = makeFallbackEnvironment(config.rendering);
+    hasSceneEnvironmentOverride = false;
     context.setDirectionalLightDir(sunLight.direction);
 
     pipeline.shutdown();
@@ -93,13 +95,15 @@ void Renderer::render(unsigned int width,
     frameView.deltaTime = deltaTime;
     frameView.nearPlane = config.nearPlane;
     frameView.farPlane = config.farPlane;
-    frameView.clearColor = config.clearColor;
+    frameView.clearColor = sceneEnvironment.backgroundMode == BackgroundMode::CustomColor
+                               ? glm::vec4(sceneEnvironment.backgroundColor, 1.0f)
+                               : config.clearColor;
     frameView.screenClearColor = screenClearColor;
     frameView.gridVisible = gridVisible;
     frameView.gridSpacing = config.gridSpacing;
-    frameView.fogColor = config.fogColor;
-    frameView.fogDensity = config.fogDensity;
-    frameView.fogHeightFalloff = config.fogHeightFalloff;
+    frameView.fogColor = sceneEnvironment.fogColor;
+    frameView.fogDensity = sceneEnvironment.fogEnabled ? sceneEnvironment.fogDensity : 0.0f;
+    frameView.fogHeightFalloff = sceneEnvironment.fogHeightFalloff;
 
     if (camera != nullptr)
     {
@@ -120,6 +124,7 @@ void Renderer::render(unsigned int width,
     RenderScene frameScene{};
     frameScene.renderables = renderables;
     frameScene.queues = &frameQueues_;
+    frameScene.environment = sceneEnvironment;
     frameScene.sunLight = sunLight;
     frameScene.pointLights = pointLights;
     frameScene.spotLights = spotLights;

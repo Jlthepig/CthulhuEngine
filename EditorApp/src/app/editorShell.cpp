@@ -826,6 +826,8 @@ void EditorShell::update(EditorUi &ui, Engine &engine, Scribe::Session &session,
         createPlayer(ctx, engine, session);
     if (const auto lightKind = hierarchyPanelUI.takeCreateLightRequest())
         createLight(ctx, engine, session, *lightKind);
+    if (hierarchyPanelUI.takeCreateSceneEnvironmentRequest())
+        createSceneEnvironment(ctx, engine, session);
 
     // commit Inspector edits before asset operations can clear history
     updateAssetDrag(ctx, engine, session);

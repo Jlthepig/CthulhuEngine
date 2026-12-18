@@ -58,6 +58,8 @@ struct FieldDescriptor
 
     std::vector<std::string> enumNames;
     Assets::AssetType assetType = Assets::AssetType::Unknown;
+    std::string group;
+    std::string displayName;
 };
 
 struct ComponentDescriptor

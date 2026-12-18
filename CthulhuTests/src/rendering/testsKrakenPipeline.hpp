@@ -683,5 +683,94 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
               lightsOk,
               "KP14 Prebuilt light components, Scribe placeLight undo/redo, persistence, and live Kraken sync");
     }
+
+    // KP15: 4b.9 SceneEnvironment component, Project Settings fallback, undo/redo, persistence, and live Kraken sync.
+    {
+        const auto previousMode = engine.getWorldMode();
+        engine.setWorldMode(WorldMode::Edit);
+        const bool createdScene = engine.createEmptyScene("V_Env4b9");
+        bool envOk = false;
+        if (createdScene)
+        {
+            auto &renderer = engine.getRenderer();
+            engine.refreshSceneTransforms();
+            engine.render();
+            const auto expectedFallback = Rendering::makeFallbackEnvironment(renderer.getConfig().rendering);
+            const bool fallbackOk =
+                !renderer.hasSceneEnvironment() && renderer.getSceneEnvironment() == expectedFallback;
+            Scribe::Session session(engine);
+            const auto placed = session.placeSceneEnvironment();
+            const bool edited =
+                placed.ok() &&
+                session.setField(placed.id,
+                                 "SceneEnvironment",
+                                 "backgroundMode",
+                                 CS::FieldValue{static_cast<int>(Rendering::BackgroundMode::CustomColor)})
+                    .ok() &&
+                session.setField(placed.id,
+                                 "SceneEnvironment",
+                                 "backgroundColor",
+                                 CS::FieldValue{glm::vec3(0.08f, 0.12f, 0.22f)})
+                    .ok() &&
+                session.setField(placed.id, "SceneEnvironment", "fogEnabled", CS::FieldValue{true}).ok() &&
+                session.setField(placed.id,
+                                 "SceneEnvironment",
+                                 "tonemapMode",
+                                 CS::FieldValue{static_cast<int>(Rendering::TonemapMode::Filmic)})
+                    .ok() &&
+                session.setField(placed.id, "SceneEnvironment", "tonemapExposure", CS::FieldValue{1.35f}).ok();
+            session.endMerge();
+            engine.refreshSceneTransforms();
+            engine.render();
+            const auto &liveEnv = renderer.getSceneEnvironment();
+            const bool syncedLive = renderer.hasSceneEnvironment() &&
+                                    liveEnv.backgroundMode == Rendering::BackgroundMode::CustomColor &&
+                                    std::fabs(liveEnv.backgroundColor.b - 0.22f) < 1e-4f && liveEnv.fogEnabled &&
+                                    liveEnv.tonemapMode == Rendering::TonemapMode::Filmic &&
+                                    std::fabs(liveEnv.tonemapExposure - 1.35f) < 1e-4f;
+            // Undo edits + creation -> falls back to Project Settings defaults
+            while (session.canUndo())
+            {
+                (void)session.undo();
+            }
+            engine.refreshSceneTransforms();
+            engine.render();
+            const bool restoredFallback =
+                !renderer.hasSceneEnvironment() && renderer.getSceneEnvironment() == expectedFallback;
+            // Redo all -> save & reopen -> verify round-trip
+            while (session.canRedo())
+            {
+                (void)session.redo();
+            }
+            constexpr std::string_view tempEnvScene = "res://.cthulhu/validation_env_4b9.scene";
+            const bool saved = session.saveAs(tempEnvScene).ok();
+            const bool reopened = saved && engine.loadScene(tempEnvScene);
+            bool roundTripped = false;
+            if (reopened && engine.getActiveScene())
+            {
+                engine.refreshSceneTransforms();
+                engine.render();
+                const auto &reloaded = renderer.getSceneEnvironment();
+                roundTripped = engine.getActiveScene()->getWorld().count<CS::SceneEnvironmentComponent>() == 1 &&
+                               reloaded.backgroundMode == Rendering::BackgroundMode::CustomColor &&
+                               reloaded.fogEnabled && reloaded.tonemapMode == Rendering::TonemapMode::Filmic &&
+                               std::fabs(reloaded.tonemapExposure - 1.35f) < 1e-4f;
+            }
+            if (const auto *proj = engine.getProject())
+            {
+                if (const auto resolved = proj->resolveResourcePath(tempEnvScene))
+                {
+                    std::error_code ec;
+                    std::filesystem::remove(*resolved, ec);
+                }
+            }
+            envOk = fallbackOk && edited && syncedLive && restoredFallback && roundTripped;
+        }
+        engine.setWorldMode(previousMode);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r,
+              envOk,
+              "KP15 SceneEnvironment component, Project Settings fallback, undo/redo, persistence, and live sync");
+    }
 }
 } // namespace Cthulhu::Validation
