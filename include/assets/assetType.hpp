@@ -12,7 +12,8 @@ enum class AssetType : uint8_t
     Model,
     Audio,
     Scene,
-    Weapon
+    Weapon,
+    Texture
 };
 
 [[nodiscard]] AssetType getAssetType(std::string_view resourcePath);

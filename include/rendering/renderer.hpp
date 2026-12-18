@@ -64,15 +64,18 @@ class Renderer
         }
     }
 
-    void setSceneEnvironment(const SceneEnvironmentSettings &environment)
+    void setSceneEnvironment(const SceneEnvironmentSettings &environment,
+                             std::filesystem::path resolvedSkyTexturePath = {})
     {
         sceneEnvironment = environment;
+        resolvedSkyPath = std::move(resolvedSkyTexturePath);
         hasSceneEnvironmentOverride = true;
     }
 
     void resetSceneEnvironmentToProjectDefaults()
     {
         sceneEnvironment = makeFallbackEnvironment(context.getConfig().rendering);
+        resolvedSkyPath.clear();
         hasSceneEnvironmentOverride = false;
     }
 
@@ -121,6 +124,7 @@ class Renderer
     std::vector<Scene::EntityId> outlineTargets;
     std::vector<BillboardIcon> billboardIcons;
     SceneEnvironmentSettings sceneEnvironment{};
+    std::filesystem::path resolvedSkyPath{};
     bool hasSceneEnvironmentOverride = false;
     DirectionalLight sunLight;
     std::vector<PointLight> pointLights;

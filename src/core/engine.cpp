@@ -1316,7 +1316,15 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
         });
         if (hasEntityEnv)
         {
-            renderer.setSceneEnvironment(entityEnv);
+            std::filesystem::path resolvedSkyPath;
+            if (!entityEnv.skyTexturePath.empty() && project)
+            {
+                if (const auto resolved = project->resolveResourcePath(entityEnv.skyTexturePath))
+                {
+                    resolvedSkyPath = resolved->lexically_normal();
+                }
+            }
+            renderer.setSceneEnvironment(entityEnv, std::move(resolvedSkyPath));
             syncedEntityEnvironment = true;
         }
         else if (syncedEntityEnvironment)

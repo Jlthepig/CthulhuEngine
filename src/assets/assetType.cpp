@@ -41,6 +41,11 @@ AssetType getAssetType(std::string_view resourcePath)
         return AssetType::Weapon;
     }
 
+    if (extension == ".hdr" || extension == ".png" || extension == ".jpg" || extension == ".jpeg")
+    {
+        return AssetType::Texture;
+    }
+
     return AssetType::Unknown;
 }
 
@@ -56,6 +61,8 @@ std::string_view assetTypeName(AssetType type)
             return "Scene";
         case AssetType::Weapon:
             return "Weapon";
+        case AssetType::Texture:
+            return "Texture";
         case AssetType::Unknown:
         default:
             return "Unknown";

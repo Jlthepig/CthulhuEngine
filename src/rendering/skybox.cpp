@@ -30,21 +30,25 @@ static float cubeVertices[] = {-1.0f, 1.0f,  -1.0f, -1.0f, -1.0f, -1.0f, 1.0f,  
                                -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 1.0f,  1.0f,  -1.0f, -1.0f,
                                1.0f,  -1.0f, -1.0f, -1.0f, -1.0f, 1.0f,  1.0f,  -1.0f, 1.0f};
 
-void Skybox::loadHDR(const std::string &path)
+bool Skybox::loadHDR(const std::string &path)
 {
     stbi_set_flip_vertically_on_load(true);
 
-    int width, height, nrChannels;
-    float *data = stbi_loadf(path.c_str(), &width, &height, &nrChannels, 0);
+    int width = 0;
+    int height = 0;
+    int nrChannels = 0;
+    float *data = stbi_loadf(path.c_str(), &width, &height, &nrChannels, 3);
 
     if (!data)
     {
         Log::Print("FAILED TO LOAD HDR: " + path, "Skybox", LogType::LOG_ERROR);
-        return;
+        return false;
     }
-    else
+
+    if (hdrTexture != 0)
     {
-        Log::Print("HDR LOADED SUCCESSFULLY: " + path, "Skybox", LogType::LOG_SUCCESS);
+        glDeleteTextures(1, &hdrTexture);
+        hdrTexture = 0;
     }
 
     glGenTextures(1, &hdrTexture);
@@ -53,15 +57,23 @@ void Skybox::loadHDR(const std::string &path)
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glBindTexture(GL_TEXTURE_2D, 0);
 
     stbi_image_free(data);
+    Log::Print("HDR LOADED SUCCESSFULLY: " + path, "Skybox", LogType::LOG_SUCCESS);
+    return true;
 }
 
 void Skybox::convertToCubemap()
 {
+    if (cubemapTexture != 0)
+    {
+        glDeleteTextures(1, &cubemapTexture);
+        cubemapTexture = 0;
+    }
+
     glGenTextures(1, &cubemapTexture);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubemapTexture);
     for (unsigned int i = 0; i < 6; i++)
@@ -71,19 +83,16 @@ void Skybox::convertToCubemap()
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    glGenFramebuffers(1, &captureFBO);
-    glGenRenderbuffers(1, &captureRBO);
     glBindFramebuffer(GL_FRAMEBUFFER, captureFBO);
     glBindRenderbuffer(GL_RENDERBUFFER, captureRBO);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 512, 512);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, captureRBO);
 
-    // 6 view matrices, one per face
-    glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
-    glm::mat4 captureViews[] = {
+    const glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
+    const glm::mat4 captureViews[] = {
         glm::lookAt(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
         glm::lookAt(glm::vec3(0.0f), glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
         glm::lookAt(glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)),
@@ -113,6 +122,9 @@ void Skybox::convertToCubemap()
         cubeMesh.draw();
     }
 
+    glBindTexture(GL_TEXTURE_CUBE_MAP, cubemapTexture);
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
@@ -124,15 +136,15 @@ void Skybox::load(const std::filesystem::path &engineRoot, const std::filesystem
         return;
     }
 
-    // build cube mesh
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+
     std::vector<float> verts(cubeVertices, cubeVertices + sizeof(cubeVertices) / sizeof(float));
     std::vector<unsigned int> indices;
-
+    indices.reserve(36);
     for (unsigned int i = 0; i < 36; i++)
         indices.push_back(i);
 
     std::vector<Mesh::vertexAttribute> attrs = {{0, 3, 0}};
-
     cubeMesh.setup(verts, indices, attrs, 3 * sizeof(float));
 
     engineResourceRoot = engineRoot;
@@ -141,20 +153,66 @@ void Skybox::load(const std::filesystem::path &engineRoot, const std::filesystem
                         Utils::pathToUtf8(engineResourceRoot / "shaders/equirect.fragment"));
     skyboxShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/skybox.vertex"),
                       Utils::pathToUtf8(engineResourceRoot / "shaders/skybox.fragment"));
+    irradianceShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/irradiance.vertex"),
+                          Utils::pathToUtf8(engineResourceRoot / "shaders/irradiance.fragment"));
+    prefilterShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/prefilter.vertex"),
+                         Utils::pathToUtf8(engineResourceRoot / "shaders/prefilter.fragment"));
 
-    loadHDR(Utils::pathToUtf8(hdrPath));
-    convertToCubemap();
+    glGenFramebuffers(1, &captureFBO);
+    glGenRenderbuffers(1, &captureRBO);
 
     isLoaded = true;
+    (void)reloadHDR(hdrPath);
+}
+
+bool Skybox::reloadHDR(const std::filesystem::path &hdrPath)
+{
+    if (!isLoaded)
+    {
+        return false;
+    }
+
+    const std::string utf8Path = Utils::pathToUtf8(hdrPath);
+    if (utf8Path.empty() || !loadHDR(utf8Path))
+    {
+        return false;
+    }
+
+    GLint prevViewport[4] = {0, 0, 0, 0};
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_VIEWPORT, prevViewport);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    const GLboolean cullWasEnabled = glIsEnabled(GL_CULL_FACE);
+
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+
+    convertToCubemap();
+    generateIrradianceMap();
+    generatePrefilterMap();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
+    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+    if (cullWasEnabled)
+    {
+        glEnable(GL_CULL_FACE);
+    }
+
+    activeHdrPath = hdrPath;
+    ++reloadCount;
+    return true;
 }
 
 void Skybox::generateIrradianceMap()
 {
-    Shader irradianceShader;
-    irradianceShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/irradiance.vertex"),
-                          Utils::pathToUtf8(engineResourceRoot / "shaders/irradiance.fragment"));
+    if (irradianceMap != 0)
+    {
+        glDeleteTextures(1, &irradianceMap);
+        irradianceMap = 0;
+    }
 
-    // create irradiance map 32x32
     glGenTextures(1, &irradianceMap);
     glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
     for (unsigned int i = 0; i < 6; i++)
@@ -171,8 +229,8 @@ void Skybox::generateIrradianceMap()
     glBindRenderbuffer(GL_RENDERBUFFER, captureRBO);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 32, 32);
 
-    glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
-    glm::mat4 captureViews[] = {
+    const glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
+    const glm::mat4 captureViews[] = {
         glm::lookAt(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
         glm::lookAt(glm::vec3(0.0f), glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
         glm::lookAt(glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)),
@@ -200,9 +258,7 @@ void Skybox::generateIrradianceMap()
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    irradianceShader.destroy();
-
-    KalaHeaders::KalaLog::Log::Print("Irradiance map generated", "Skybox", KalaHeaders::KalaLog::LogType::LOG_SUCCESS);
+    Log::Print("Irradiance map generated", "Skybox", LogType::LOG_SUCCESS);
 }
 
 void Skybox::renderCube()
@@ -349,6 +405,12 @@ void Skybox::generatePrefilterMap()
         glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
         glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, -1.0f, 0.0f))};
 
+    if (prefilterMap != 0)
+    {
+        glDeleteTextures(1, &prefilterMap);
+        prefilterMap = 0;
+    }
+
     glGenTextures(1, &prefilterMap);
     glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
     for (unsigned int i = 0; i < 6; ++i)
@@ -365,9 +427,6 @@ void Skybox::generatePrefilterMap()
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 
-    Shader prefilterShader;
-    prefilterShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/prefilter.vertex"),
-                         Utils::pathToUtf8(engineResourceRoot / "shaders/prefilter.fragment"));
     prefilterShader.use();
     prefilterShader.setInt("environmentMap", 0);
     prefilterShader.setMat4("projection", captureProjection); // Reuse your existing captureProjection
@@ -405,24 +464,37 @@ void Skybox::generatePrefilterMap()
             renderCube(); // Call your existing cube drawing function
         }
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    prefilterShader.destroy();
-
-    KalaHeaders::KalaLog::Log::Print("Pre-filtered Environment Map generated",
-                                     "Skybox",
-                                     KalaHeaders::KalaLog::LogType::LOG_SUCCESS);
+       glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    Log::Print("Pre-filtered Environment Map generated", "Skybox", LogType::LOG_SUCCESS);
 }
 
-void Skybox::draw([[maybe_unused]] const glm::mat4 &view, [[maybe_unused]] const glm::mat4 &projection)
+void Skybox::draw([[maybe_unused]] const glm::mat4 &view,
+                  [[maybe_unused]] const glm::mat4 &projection,
+                  float rotationRadians,
+                  float energy)
 {
+    if (!isLoaded || cubemapTexture == 0)
+    {
+        return;
+    }
+
     glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
     skyboxShader.use();
     skyboxShader.setInt("environmentMap", 0);
+    skyboxShader.setFloat("uSkyRotation", rotationRadians);
+    skyboxShader.setFloat("uSkyEnergy", energy);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubemapTexture);
 
     cubeMesh.draw();
+
+    glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
 }
 
@@ -441,6 +513,8 @@ void Skybox::destroy()
     cubeMesh.destroy();
     equirectShader.destroy();
     skyboxShader.destroy();
+    irradianceShader.destroy();
+    prefilterShader.destroy();
     hdrTexture = 0;
     cubemapTexture = 0;
     irradianceMap = 0;
@@ -449,6 +523,8 @@ void Skybox::destroy()
     captureRBO = 0;
     cubeVAO = 0;
     cubeVBO = 0;
+    activeHdrPath.clear();
+    reloadCount = 0;
     isLoaded = false;
 }
 

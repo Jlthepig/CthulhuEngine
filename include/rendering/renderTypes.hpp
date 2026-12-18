@@ -141,6 +141,7 @@ struct RenderScene
     std::span<const Renderable> renderables{};
     const RenderQueues *queues = nullptr;
     SceneEnvironmentSettings environment{};
+    std::filesystem::path resolvedSkyPath{};
     DirectionalLight sunLight{};
     std::span<const PointLight> pointLights{};
     std::span<const SpotLight> spotLights{};

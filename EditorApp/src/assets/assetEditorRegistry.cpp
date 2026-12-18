@@ -56,6 +56,16 @@ AssetEditorRegistry::AssetEditorRegistry()
         .createAsset = &createWeaponAsset,
         .createEditor = &createWeaponAssetEditor
     });
+
+    registerType({
+        .type = Assets::AssetType::Texture,
+        .displayName = "Texture",
+        .pluralName = "Textures",
+        .extension = ".hdr",
+        .defaultBaseName = "NewTexture",
+        .icon = "eye",
+        .accentColor = octogui::Color::fromRGBA8(110, 178, 245),
+    });
 }
 
 void AssetEditorRegistry::registerType(AssetTypeDescriptor descriptor)

@@ -33,6 +33,8 @@ layout(std140, binding = 0) uniform SceneData {
     int screenWidth;
     int screenHeight;
     int areaLightCount;
+    vec4 ambientColorEnergy;
+    vec4 envSkyParams;
     
 };
 

@@ -256,10 +256,11 @@ ComponentDescriptor describeSceneEnvironment()
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundEnergy>(
             "backgroundEnergy", FieldType::Float, 0.0f, 16.0f, 0.05f));
 
-    // Sky
-    add("Sky", "Texture",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyTexturePath>(
-            "skyTexturePath", FieldType::String));
+        // Sky
+    auto skyTex = makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyTexturePath>(
+        "skyTexturePath", FieldType::AssetRef);
+    skyTex.assetType = Assets::AssetType::Texture;
+    add("Sky", "Texture", std::move(skyTex));
     add("Sky", "Rotation",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyRotationDegrees>(
             "skyRotationDegrees", FieldType::Float, -360.0f, 360.0f, 1.0f));

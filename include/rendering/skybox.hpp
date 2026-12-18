@@ -10,23 +10,35 @@
 
 namespace Cthulhu::Rendering
 {
+
 class Skybox
 {
   public:
     void load(const std::filesystem::path &engineRoot, const std::filesystem::path &hdrPath);
-    void draw(const glm::mat4 &view, const glm::mat4 &projection);
-    void generateIrradianceMap();
+    bool reloadHDR(const std::filesystem::path &hdrPath);
+    void draw(const glm::mat4 &view,
+              const glm::mat4 &projection,
+              float rotationRadians = 0.0f,
+              float energy = 1.0f);
 
     unsigned int getIrradianceMap() const
     {
         return irradianceMap;
     }
 
-    void generatePrefilterMap();
-
     unsigned int getPrefilterMap() const
     {
         return prefilterMap;
+    }
+
+    const std::filesystem::path &getActiveHdrPath() const noexcept
+    {
+        return activeHdrPath;
+    }
+
+    std::uint64_t getReloadCount() const noexcept
+    {
+        return reloadCount;
     }
 
     void destroy();
@@ -44,13 +56,18 @@ class Skybox
     Mesh cubeMesh;
     Shader equirectShader;
     Shader skyboxShader;
+    Shader irradianceShader;
+    Shader prefilterShader;
 
-    void loadHDR(const std::string &path);
+    bool loadHDR(const std::string &path);
     void convertToCubemap();
-    void setupCube();
+    void generateIrradianceMap();
+    void generatePrefilterMap();
     void renderCube();
 
     std::filesystem::path engineResourceRoot;
+    std::filesystem::path activeHdrPath;
+    std::uint64_t reloadCount = 0;
 
     bool isLoaded = false;
 };

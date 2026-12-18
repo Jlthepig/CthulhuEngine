@@ -4,9 +4,10 @@ out vec4 FragColor;
 in vec3 localPos;
 
 uniform samplerCube environmentMap;
+uniform float uSkyEnergy;
 
 void main()
 {
-    vec3 color = texture(environmentMap, localPos).rgb;
+    vec3 color = texture(environmentMap, localPos).rgb * max(uSkyEnergy, 0.0);
     FragColor = vec4(color, 1.0);
 }

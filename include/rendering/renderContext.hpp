@@ -99,6 +99,11 @@ class RenderContext
         return skybox_;
     }
 
+    [[nodiscard]] const Skybox &skybox() const noexcept
+    {
+        return skybox_;
+    }
+
     [[nodiscard]] const RenderConfig &getConfig() const noexcept
     {
         return config_;
@@ -181,7 +186,11 @@ class RenderContext
     Framebuffer outputFramebuffer_{};
     ShadowMap shadowMap_{};
     PointLightShadowMap pointShadowMap_{};
+
     Skybox skybox_{};
+    std::filesystem::path defaultSkyHdrPath_{};
+    std::string lastRequestedSkyKey_{};
+    void syncSkybox(const std::string &skyTexturePath, const std::filesystem::path &resolvedSkyPath);
 
     GLuint prepassFbo_ = 0;
     GLuint viewNormalTexture_ = 0;

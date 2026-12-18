@@ -18,6 +18,46 @@ std::string RenderContext::engineResourcePath(const std::filesystem::path &relat
     return Utils::pathToUtf8((config_.engineResourceRoot / relative).lexically_normal());
 }
 
+void RenderContext::syncSkybox(const std::string &skyTexturePath, const std::filesystem::path &resolvedSkyPath)
+{
+    const std::string requestedKey =
+        skyTexturePath.empty() ? std::string{} : (skyTexturePath + "|" + Utils::pathToUtf8(resolvedSkyPath));
+    if (requestedKey == lastRequestedSkyKey_)
+    {
+        return;
+    }
+    lastRequestedSkyKey_ = requestedKey;
+    if (skyTexturePath.empty())
+    {
+        if (skybox_.getActiveHdrPath() != defaultSkyHdrPath_)
+        {
+            (void)skybox_.reloadHDR(defaultSkyHdrPath_);
+        }
+        return;
+    }
+    if (!resolvedSkyPath.empty())
+    {
+        if (skybox_.getActiveHdrPath() == resolvedSkyPath)
+        {
+            return;
+        }
+        if (skybox_.reloadHDR(resolvedSkyPath))
+        {
+            return;
+        }
+    }
+    else
+    {
+        Log::Print("COULD NOT RESOLVE SKY HDR PATH (USING DEFAULT): " + skyTexturePath,
+                   "RenderContext",
+                   LogType::LOG_WARNING);
+    }
+    if (skybox_.getActiveHdrPath() != defaultSkyHdrPath_)
+    {
+        (void)skybox_.reloadHDR(defaultSkyHdrPath_);
+    }
+}
+
 bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
 {
     if (window == nullptr)
@@ -56,9 +96,9 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
-    skybox_.load(config_.engineResourceRoot, config_.engineResourceRoot / "images/Test2.hdr");
-    skybox_.generateIrradianceMap();
-    skybox_.generatePrefilterMap();
+    defaultSkyHdrPath_ = (config_.engineResourceRoot / "images/Test2.hdr").lexically_normal();
+    lastRequestedSkyKey_.clear();
+    skybox_.load(config_.engineResourceRoot, defaultSkyHdrPath_);
 
     glGenTextures(1, &defaultDataTexture_);
     glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
@@ -261,6 +301,8 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
         Log::Print("FAILED TO RESIZE FRAMEBUFFERS", "RenderContext", LogType::LOG_ERROR);
         return false;
     }
+
+    syncSkybox(scene.environment.skyTexturePath, scene.resolvedSkyPath);
 
     depthPrepassCompleted_ = false;
     tileCullingCompleted_ = false;
@@ -514,6 +556,12 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
     uboData.screenWidth = static_cast<int32_t>(view.width);
     uboData.screenHeight = static_cast<int32_t>(view.height);
     uboData.areaLightCount = static_cast<int32_t>(activeAreaLightCount_);
+    uboData.ambientColorEnergy =
+        glm::vec4(scene.environment.ambientColor, std::max(scene.environment.ambientEnergy, 0.0f));
+    uboData.envSkyParams = glm::vec4(glm::radians(scene.environment.skyRotationDegrees),
+                                     std::clamp(scene.environment.ambientSkyMix, 0.0f, 1.0f),
+                                     static_cast<float>(scene.environment.ambientSource),
+                                     std::max(scene.environment.backgroundEnergy, 0.0f));
 
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), &uboData);
@@ -747,6 +795,8 @@ void RenderContext::bindPrepassMaterial(Shader &shader,
 void RenderContext::shutdown()
 {
     skybox_.destroy();
+    lastRequestedSkyKey_.clear();
+    defaultSkyHdrPath_.clear();
     destroyPrepassTarget();
     sceneFramebuffer_.destroy();
     outputFramebuffer_.destroy();

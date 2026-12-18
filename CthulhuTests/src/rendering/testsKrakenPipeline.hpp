@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,7 @@
 #include <ext/matrix_transform.hpp>
 
 #include "../testCommon.hpp"
+#include "assetType.hpp"
 #include "krakenPipeline.hpp"
 #include "model.hpp"
 #include "pathEncoding.hpp"
@@ -771,6 +773,77 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               envOk,
               "KP15 SceneEnvironment component, Project Settings fallback, undo/redo, persistence, and live sync");
+    }
+
+    // KP16: 4b.10 Authorable Skybox & dynamic IBL — texture assets, live HDR reload + irradiance rebuild,
+    // steady-frame zero reload, rotation/ambient sync, and fallback to default Test2.hdr.
+    {
+        const bool typeCheck = Assets::getAssetType("res://assets/sky/sunset.HDR") == Assets::AssetType::Texture &&
+                               Assets::getAssetType("res://assets/tex/albedo.png") == Assets::AssetType::Texture &&
+                               Assets::getAssetType("res://assets/tex/photo.jpeg") == Assets::AssetType::Texture;
+        const auto previousMode = engine.getWorldMode();
+        engine.setWorldMode(WorldMode::Edit);
+        bool iblOk = false;
+        constexpr std::string_view tempHdrRes = "res://.cthulhu/validation_red_sky_4b10.hdr";
+        std::optional<std::filesystem::path> tempHdrDisk;
+        if (const auto *proj = engine.getProject())
+        {
+            tempHdrDisk = proj->resolveResourcePath(tempHdrRes);
+        }
+        if (tempHdrDisk && engine.createEmptyScene("V_SkyIBL4b10"))
+        {
+            {
+                std::ofstream out(*tempHdrDisk, std::ios::binary | std::ios::trunc);
+                const char header[] = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n";
+                out.write(header, static_cast<std::streamsize>(sizeof(header) - 1));
+                const unsigned char redRgbe[4] = {200, 0, 0, 131};
+                for (int i = 0; i < 8; ++i)
+                {
+                    out.write(reinterpret_cast<const char *>(redRgbe), 4);
+                }
+            }
+            auto &renderer = engine.getRenderer();
+            const auto &liveCtx = renderer.getContext();
+            engine.refreshSceneTransforms();
+            engine.render();
+            const std::uint64_t reloadsBefore = liveCtx.skybox().getReloadCount();
+            Scribe::Session session(engine);
+            const auto placed = session.placeSceneEnvironment();
+            const bool edited =
+                placed.ok() &&
+                session.setField(placed.id, "SceneEnvironment", "skyTexturePath", CS::FieldValue{std::string(tempHdrRes)})
+                    .ok() &&
+                session.setField(placed.id, "SceneEnvironment", "skyRotationDegrees", CS::FieldValue{90.0f}).ok() &&
+                session.setField(placed.id, "SceneEnvironment", "backgroundEnergy", CS::FieldValue{1.5f}).ok() &&
+                session.setField(placed.id, "SceneEnvironment", "ambientSkyMix", CS::FieldValue{0.65f}).ok();
+            session.endMerge();
+            engine.refreshSceneTransforms();
+            engine.render();
+            const std::uint64_t reloadsAfterCustom = liveCtx.skybox().getReloadCount();
+            engine.render();
+            const bool noRedundantReload = liveCtx.skybox().getReloadCount() == reloadsAfterCustom;
+            float faceTexels[32 * 32 * 3] = {};
+            glBindTexture(GL_TEXTURE_CUBE_MAP, liveCtx.skybox().getIrradianceMap());
+            glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X, 0, GL_RGB, GL_FLOAT, faceTexels);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+            const bool irradianceIsRed = faceTexels[0] > 1.0f && faceTexels[0] > faceTexels[1] * 5.0f &&
+                                         faceTexels[0] > faceTexels[2] * 5.0f;
+            const bool cleared =
+                session.setField(placed.id, "SceneEnvironment", "skyTexturePath", CS::FieldValue{std::string{}}).ok();
+            engine.refreshSceneTransforms();
+            engine.render();
+            const bool revertedToDefault = cleared && liveCtx.skybox().getReloadCount() == reloadsAfterCustom + 1 &&
+                                           liveCtx.skybox().getActiveHdrPath().filename() == "Test2.hdr";
+            std::error_code ec;
+            std::filesystem::remove(*tempHdrDisk, ec);
+            iblOk = edited && (reloadsAfterCustom == reloadsBefore + 1) && noRedundantReload && irradianceIsRed &&
+                    revertedToDefault;
+        }
+        engine.setWorldMode(previousMode);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r,
+              typeCheck && iblOk,
+              "KP16 Authorable Skybox & dynamic IBL reload, irradiance rebuild, and default fallback");
     }
 }
 } // namespace Cthulhu::Validation

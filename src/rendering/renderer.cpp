@@ -96,7 +96,7 @@ void Renderer::render(unsigned int width,
     frameView.nearPlane = config.nearPlane;
     frameView.farPlane = config.farPlane;
     frameView.clearColor = sceneEnvironment.backgroundMode == BackgroundMode::CustomColor
-                               ? glm::vec4(sceneEnvironment.backgroundColor, 1.0f)
+                               ? glm::vec4(sceneEnvironment.backgroundColor * std::max(sceneEnvironment.backgroundEnergy, 0.0f), 1.0f)
                                : config.clearColor;
     frameView.screenClearColor = screenClearColor;
     frameView.gridVisible = gridVisible;
@@ -125,6 +125,7 @@ void Renderer::render(unsigned int width,
     frameScene.renderables = renderables;
     frameScene.queues = &frameQueues_;
     frameScene.environment = sceneEnvironment;
+    frameScene.resolvedSkyPath = resolvedSkyPath;
     frameScene.sunLight = sunLight;
     frameScene.pointLights = pointLights;
     frameScene.spotLights = spotLights;

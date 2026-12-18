@@ -325,7 +325,10 @@ void SkyboxPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
     {
         return;
     }
-    ctx.skybox().draw(view.view, view.projection);
+    ctx.skybox().draw(view.view,
+                      view.projection,
+                      glm::radians(scene.environment.skyRotationDegrees),
+                      std::max(scene.environment.backgroundEnergy, 0.0f));
 }
 
 void SkyboxPass::shutdown()

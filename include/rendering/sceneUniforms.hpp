@@ -76,7 +76,11 @@ struct SceneUniforms
     a4 int32_t screenWidth;
     a4 int32_t screenHeight;
     a4 int32_t areaLightCount;
+
+    // SceneEnvironment Ambient & Sky
+    a16 glm::vec4 ambientColorEnergy; // rgb = ambientColor, w = ambientEnergy
+    a16 glm::vec4 envSkyParams;       // x = skyRotationRad, y = ambientSkyMix, z = ambientSource, w = backgroundEnergy
 };
 
-static_assert(sizeof(SceneUniforms) == 240, "SceneUniforms must match the std140 shader layout");
+static_assert(sizeof(SceneUniforms) == 272, "SceneUniforms must match the std140 shader layout");
 } // namespace Cthulhu::Rendering

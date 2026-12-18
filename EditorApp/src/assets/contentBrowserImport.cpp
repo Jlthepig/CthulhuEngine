@@ -32,10 +32,12 @@ void ContentBrowserPanel::importAsset(Context &ctx, Engine &engine, Scribe::Sess
     const std::filesystem::path projectFile = project->getProjectFilePath();
     const std::string folder = currentFolder;
 
-    constexpr Core::Platform::FileDialogFilter filters[] = {{"Supported assets", "*.glb;*.wav;*.mp3;*.flac;*.scene"},
-                                                            {"Models (*.glb)", "*.glb"},
-                                                            {"Audio (*.wav;*.mp3;*.flac)", "*.wav;*.mp3;*.flac"},
-                                                            {"Scenes (*.scene)", "*.scene"}};
+    constexpr Core::Platform::FileDialogFilter filters[] = {
+        {"Supported assets", "*.glb;*.wav;*.mp3;*.flac;*.scene;*.hdr;*.png;*.jpg;*.jpeg"},
+        {"Models (*.glb)", "*.glb"},
+        {"Textures (*.hdr;*.png;*.jpg;*.jpeg)", "*.hdr;*.png;*.jpg;*.jpeg"},
+        {"Audio (*.wav;*.mp3;*.flac)", "*.wav;*.mp3;*.flac"},
+        {"Scenes (*.scene)", "*.scene"}};
 
     ctx.clearFocus();
     auto picked = Core::Platform::openFileDialog(*engine.getWindow(), filters);
@@ -73,7 +75,7 @@ void ContentBrowserPanel::importAsset(Context &ctx, Engine &engine, Scribe::Sess
 
         if (!file || Assets::getAssetType(destination) == Assets::AssetType::Unknown)
         {
-            showError("Choose a supported model, audio, or scene file.");
+            showError("Choose a supported model, audio, scene, or texture file.");
             return;
         }
 
