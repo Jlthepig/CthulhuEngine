@@ -5,7 +5,7 @@ compiler: "clang-cl"
 standard: "c++20"
 binarytype: "static"
 binaryname: "stbimage"
-sources: "."
+sources: "stb_image.cpp"
 headers: "."
 
 warninglevel: "normal"
@@ -16,6 +16,6 @@ compileflags: "FS"
     
     
 #profile debug-windows
-    buildtype: "debug"
+    buildtype: "release"
     buildpath: "build/debug-windows"
     

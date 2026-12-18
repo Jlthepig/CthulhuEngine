@@ -483,13 +483,6 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
             }
 
             auto *textureIt = primitive.findAttribute("TEXCOORD_0");
-            auto *texture1It = primitive.findAttribute("TEXCOORD_1");
-            Log::Print("Has TEXCOORD_0: " + std::to_string(textureIt != primitive.attributes.end()),
-                       "ModelLoader",
-                       LogType::LOG_INFO);
-            Log::Print("Has TEXCOORD_1: " + std::to_string(texture1It != primitive.attributes.end()),
-                       "ModelLoader",
-                       LogType::LOG_INFO);
             if (textureIt != primitive.attributes.end())
             {
                 auto &uvAccessor = gltf.accessors[textureIt->accessorIndex];

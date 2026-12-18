@@ -2,11 +2,8 @@
 #include <cstdlib>
 #include <string>
 
-#define STBI_WINDOWS_UTF8
-#define STB_IMAGE_IMPLEMENTATION
 #include <GLFW/glfw3.h>
 #include <glad.h>
-#include <stb_image.h>
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
