@@ -1,0 +1,53 @@
+#version 430 core
+
+#define CORTAO_GLSL 1
+#define CORTAO_PERSPECTIVE_PROJECTION 1
+
+#include "CORTAOPrepass.h"
+
+layout(std140, binding = 7) uniform CortaoPrepassUBO {
+    CORTAOPrepassParameters parameters;
+};
+
+uniform sampler2D uDepthBuffer;
+uniform sampler2D uNormalBuffer;
+
+layout(r32ui, binding = 0) uniform restrict writeonly uimage2D uPackedMip0;
+layout(r32ui, binding = 1) uniform restrict writeonly uimage2D uPackedMip1;
+layout(r32ui, binding = 2) uniform restrict writeonly uimage2D uPackedMip2;
+layout(r32ui, binding = 3) uniform restrict writeonly uimage2D uPackedMip3;
+layout(r32ui, binding = 4) uniform restrict writeonly uimage2D uPackedMip4;
+layout(r32ui, binding = 5) uniform restrict writeonly uimage2D uPackedMip5;
+layout(r32ui, binding = 6) uniform restrict writeonly uimage2D uPackedMip6;
+layout(r32ui, binding = 7) uniform restrict writeonly uimage2D uPackedMip7;
+
+cortao_float cortao_loadDepth(cortao_int2 pixelCoords) {
+    return texelFetch(uDepthBuffer, pixelCoords, 0).r;
+}
+
+cortao_float3 cortao_loadNormal(cortao_int2 pixelCoords) {
+    vec3 n = texelFetch(uNormalBuffer, pixelCoords, 0).xyz;
+    float lenSq = dot(n, n);
+    return lenSq > 1e-6 ? (n * inversesqrt(lenSq)) : vec3(0.0, 0.0, 1.0);
+}
+
+void cortao_writePackedData(cortao_int2 pixelCoords, cortao_int mipLevel, cortao_uint data) {
+    uvec4 v = uvec4(data, 0u, 0u, 0u);
+    switch (mipLevel) {
+        case 0: imageStore(uPackedMip0, pixelCoords, v); break;
+        case 1: imageStore(uPackedMip1, pixelCoords, v); break;
+        case 2: imageStore(uPackedMip2, pixelCoords, v); break;
+        case 3: imageStore(uPackedMip3, pixelCoords, v); break;
+        case 4: imageStore(uPackedMip4, pixelCoords, v); break;
+        case 5: imageStore(uPackedMip5, pixelCoords, v); break;
+        case 6: imageStore(uPackedMip6, pixelCoords, v); break;
+        case 7: imageStore(uPackedMip7, pixelCoords, v); break;
+        default: break;
+    }
+}
+
+layout(local_size_x = 8, local_size_y = 8) in;
+void main() {
+    uvec2 pixelCoords = gl_GlobalInvocationID.xy;
+    cortao_prepass(pixelCoords, parameters);
+}

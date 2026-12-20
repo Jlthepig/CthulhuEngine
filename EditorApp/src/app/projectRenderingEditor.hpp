@@ -48,6 +48,7 @@ class ProjectRenderingEditor
     Handle dirShadowResCombo{};
     Handle dirShadowCascadesCombo{};
     Handle localShadowResCombo{};
+    Handle aoTechniqueCombo{};
     Handle ssaoQualityCombo{};
     Handle ssrQualityCombo{};
     std::array<Handle, 3> clearColorInputs{};

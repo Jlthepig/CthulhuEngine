@@ -126,6 +126,10 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
     const auto effectsSection = ctx.createCollapsibleSection(page, "Screen-Space Effects", true);
     const auto effectsBody = ctx.collapsibleSectionContent(effectsSection);
 
+    const std::vector<std::string> aoTechniqueLabels{"SSAO", "CORTAO"};
+    aoTechniqueCombo = ctx.createComboBox(addLabeledRow(effectsBody, "AO Technique"), aoTechniqueLabels, 0);
+    configureComboLayout(ctx, aoTechniqueCombo);
+
     const std::vector<std::string> qualityLabels{"Off", "Low", "Medium", "High"};
     ssaoQualityCombo = ctx.createComboBox(addLabeledRow(effectsBody, "SSAO Quality"), qualityLabels, 2);
     configureComboLayout(ctx, ssaoQualityCombo);
@@ -171,7 +175,8 @@ void ProjectRenderingEditor::applyTheme(Context &ctx, const EditorThemeSpec &spe
                                dirShadowCascadesCombo,
                                localShadowResCombo,
                                ssaoQualityCombo,
-                               ssrQualityCombo})
+                               ssrQualityCombo,
+                               aoTechniqueCombo})
     {
         styleInputField(ctx, combo, spec);
     }
@@ -194,6 +199,7 @@ void ProjectRenderingEditor::syncControls(Context &ctx)
     ctx.setComboBoxSelectedIndex(localShadowResCombo, resolutionToIndex(draft.localShadowResolution));
     ctx.setComboBoxSelectedIndex(ssaoQualityCombo, static_cast<i32>(draft.ssaoQuality));
     ctx.setComboBoxSelectedIndex(ssrQualityCombo, static_cast<i32>(draft.ssrQuality));
+    ctx.setComboBoxSelectedIndex(aoTechniqueCombo, static_cast<i32>(draft.aoTechnique));
 
     for (std::size_t i = 0; i < clearColorInputs.size(); ++i)
     {
@@ -213,7 +219,8 @@ void ProjectRenderingEditor::setEditable(Context &ctx, bool canEdit)
                                  dirShadowCascadesCombo,
                                  localShadowResCombo,
                                  ssaoQualityCombo,
-                                 ssrQualityCombo})
+                                 ssrQualityCombo,
+                                 aoTechniqueCombo})
     {
         ctx.setEnabled(control, canEdit);
     }
@@ -234,6 +241,7 @@ void ProjectRenderingEditor::appendControls(std::vector<NodeHandle> &controls) c
                      dirShadowCascadesCombo,
                      localShadowResCombo,
                      ssaoQualityCombo,
+                     aoTechniqueCombo,
                      ssrQualityCombo,
                      clearColorInputs[0],
                      clearColorInputs[1],
@@ -274,6 +282,10 @@ void ProjectRenderingEditor::update(Context &ctx, NodeHandle activated, bool can
     const i32 localResIdx = ctx.comboBoxSelectedIndex(localShadowResCombo);
     if (localResIdx >= 0 && static_cast<std::size_t>(localResIdx) < shadowResolutionOptions.size())
         updated.localShadowResolution = shadowResolutionOptions[static_cast<std::size_t>(localResIdx)];
+
+    const i32 aoTechIdx = ctx.comboBoxSelectedIndex(aoTechniqueCombo);
+    if (aoTechIdx >= 0 && aoTechIdx <= static_cast<i32>(AmbientOcclusionTechnique::CORTAO))
+        updated.aoTechnique = static_cast<AmbientOcclusionTechnique>(aoTechIdx);
 
     const i32 ssaoIdx = ctx.comboBoxSelectedIndex(ssaoQualityCombo);
     if (ssaoIdx >= 0 && ssaoIdx <= static_cast<i32>(EffectQuality::High))

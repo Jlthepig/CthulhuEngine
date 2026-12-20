@@ -333,15 +333,15 @@ ComponentDescriptor describeSceneEnvironment()
             "glowSoftKnee", FieldType::Float, 0.0f, 1.0f, 0.05f));
 
     // SSAO
-    add("SSAO", "Enabled",
+    add("AO", "Enabled",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoEnabled>("ssaoEnabled", FieldType::Bool));
-    add("SSAO", "Radius",
+    add("AO", "Radius",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoRadius>(
             "ssaoRadius", FieldType::Float, 0.05f, 8.0f, 0.05f));
-    add("SSAO", "Intensity",
+    add("AO", "Intensity",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoIntensity>(
             "ssaoIntensity", FieldType::Float, 0.0f, 8.0f, 0.05f));
-    add("SSAO", "Bias",
+    add("AO", "Bias",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoBias>(
             "ssaoBias", FieldType::Float, 0.0f, 0.5f, 0.005f));
 

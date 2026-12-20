@@ -173,6 +173,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             "ShadowPass",
             "DepthPrepass",
             "TileLightCullPass",
+            "AmbientOcclusionPass",
             "ForwardGeometryPass",
             "SkyboxPass",
             "ForwardTransparentPass",
@@ -986,6 +987,68 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               filterAndCapOk && texturesOk && resizeOk,
               "KP18 Spot & Point shadow castShadows filtering, 8-light budget cap, hardware PCF array, and live resize");
+    }
+
+        // KP19: AmbientOcclusionPass (Regular SSAO + bilateral blur, CORTAO, and Off fallback)
+    {
+        auto &renderer = engine.getRenderer();
+        const auto &ctx = renderer.getContext();
+        const auto savedSettings = ctx.getConfig().rendering;
+
+        auto readAoStats = [](GLuint tex) -> std::pair<float, float> {
+            GLint w = 0, h = 0;
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+            if (w <= 0 || h <= 0)
+            {
+                glBindTexture(GL_TEXTURE_2D, 0);
+                return {1.0f, 1.0f};
+            }
+            std::vector<unsigned char> pixels(static_cast<std::size_t>(w * h), 255);
+            glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
+            glBindTexture(GL_TEXTURE_2D, 0);
+            unsigned char minV = 255, maxV = 0;
+            for (unsigned char v : pixels)
+            {
+                minV = std::min(minV, v);
+                maxV = std::max(maxV, v);
+            }
+            return {static_cast<float>(minV) / 255.0f, static_cast<float>(maxV) / 255.0f};
+        };
+
+        // 1. Off -> falls back to default white texture
+        auto s = savedSettings;
+        s.ssaoQuality = Project::EffectQuality::Off;
+        renderer.setRenderingSettings(s);
+        engine.render();
+        const bool offOk = ctx.getActiveAOTexture() == ctx.getDefaultWhiteTexture();
+
+        // 2. Regular SSAO (Medium)
+        s.aoTechnique = Project::AmbientOcclusionTechnique::SSAO;
+        s.ssaoQuality = Project::EffectQuality::Medium;
+        renderer.setRenderingSettings(s);
+        engine.render();
+        const GLuint ssaoTex = ctx.getActiveAOTexture();
+        const auto [ssaoMin, ssaoMax] = readAoStats(ssaoTex);
+        const bool ssaoOk = ssaoTex != 0 && ssaoTex != ctx.getDefaultWhiteTexture() &&
+                            ssaoMin < 0.98f && ssaoMax >= 0.98f;
+
+        // 3. CORTAO (Medium)
+        s.aoTechnique = Project::AmbientOcclusionTechnique::CORTAO;
+        s.ssaoQuality = Project::EffectQuality::Medium;
+        renderer.setRenderingSettings(s);
+        engine.render();
+        const GLuint cortaoTex = ctx.getActiveAOTexture();
+        const auto [cortaoMin, cortaoMax] = readAoStats(cortaoTex);
+        const bool cortaoOk = cortaoTex != 0 && cortaoTex != ctx.getDefaultWhiteTexture() &&
+                              cortaoMin < 0.98f && cortaoMax >= 0.98f;
+
+        renderer.setRenderingSettings(savedSettings);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r,
+              offOk && ssaoOk && cortaoOk,
+              "KP19 AmbientOcclusionPass executes SSAO + bilateral blur, CORTAO, and Off fallback");
     }
 }
 } // namespace Cthulhu::Validation

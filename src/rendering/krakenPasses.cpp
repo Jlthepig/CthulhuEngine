@@ -3,14 +3,16 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <fstream>
 #include <type_traits>
 
 #include <ext/matrix_transform.hpp>
+#include <ext/matrix_clip_space.hpp>
 
-#include "ext/matrix_clip_space.hpp"
 #include "log_utils.hpp"
 #include "model.hpp"
 #include "renderContext.hpp"
+#include "cortaoParameters.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -444,6 +446,508 @@ void TileLightCullPass::shutdown()
     cullShader_.destroy();
 }
 
+// <<<< AmbientOcclusionPass >>>>
+
+bool AmbientOcclusionPass::init(RenderContext &ctx)
+{
+    if (!ssaoShader_.loadCompute(ctx.engineResourcePath("shaders/ssao.comp")) ||
+        !blurShader_.loadCompute(ctx.engineResourcePath("shaders/ao_bilateral_blur.comp")) ||
+        !aoTemporalShader_.loadCompute(ctx.engineResourcePath("shaders/ao_temporal.comp")))
+    {
+        return false;
+    }
+
+    ssaoShader_.use();
+    ssaoShader_.setInt("uDepthTexture", 0);
+    ssaoShader_.setInt("uViewNormalTexture", 1);
+
+    blurShader_.use();
+    blurShader_.setInt("uInputAO", 0);
+    blurShader_.setInt("uDepthTexture", 1);
+    blurShader_.setInt("uViewNormalTexture", 2);
+
+    aoTemporalShader_.use();
+    aoTemporalShader_.setInt("uCurrentAO", 0);
+    aoTemporalShader_.setInt("uHistoryAO", 1);
+    aoTemporalShader_.setInt("uDepthTexture", 2);
+
+    return true;
+}
+
+bool AmbientOcclusionPass::ensureAoTargets(unsigned int width, unsigned int height)
+{
+    if (width == 0 || height == 0)
+    {
+        return false;
+    }
+    if (aoRawTexture_ != 0 && aoBlurTempTexture_ != 0 && aoFinalTexture_ != 0 && aoHistoryTexture_ != 0 &&
+        aoWidth_ == width && aoHeight_ == height)
+    {
+        return true;
+    }
+
+    destroyAoTargets();
+
+    const auto createR8Tex = [width, height](GLint filter, bool borderWhite) {
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+                     0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        if (borderWhite)
+        {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+            const float border[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
+        }
+        else
+        {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return tex;
+    };
+
+    const auto createRG16FTex = [width, height](GLint filter) {
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+                     0, GL_RG, GL_HALF_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return tex;
+    };
+
+    aoRawTexture_ = createR8Tex(GL_NEAREST, true);
+    aoBlurTempTexture_ = createRG16FTex(GL_NEAREST);
+    aoFinalTexture_ = createRG16FTex(GL_LINEAR);
+    aoHistoryTexture_ = createRG16FTex(GL_LINEAR);
+    if (aoRawTexture_ == 0 || aoBlurTempTexture_ == 0 || aoFinalTexture_ == 0 || aoHistoryTexture_ == 0)
+    {
+        destroyAoTargets();
+        return false;
+    }
+
+    aoWidth_ = width;
+    aoHeight_ = height;
+    return true;
+}
+
+bool AmbientOcclusionPass::ensureCortaoResources(RenderContext &ctx)
+{
+    if (cortaoShadersLoaded_ && cortaoOccluderLutTex_ != 0 && cortaoParamsUBO_ != 0)
+    {
+        return true;
+    }
+
+    if (!cortaoShadersLoaded_)
+    {
+        const std::string prepassPath = ctx.engineResourcePath("shaders/cortao/cortao_prepass.comp");
+        const std::string mainPath = ctx.engineResourcePath("shaders/cortao/cortao_main.comp");
+        const std::string filterPath = ctx.engineResourcePath("shaders/cortao/cortao_filter.comp");
+
+        if (!cortaoPrepassShader_.loadCompute(prepassPath) ||
+            !cortaoMainShaders_[0].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 6") ||
+            !cortaoMainShaders_[1].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 12") ||
+            !cortaoMainShaders_[2].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 16") ||
+            !cortaoFilterShader_.loadCompute(filterPath))
+        {
+            Log::Print("FAILED TO LOAD CORTAO COMPUTE SHADERS", "AmbientOcclusionPass", LogType::LOG_ERROR);
+            return false;
+        }
+
+        cortaoPrepassShader_.use();
+        cortaoPrepassShader_.setInt("uDepthBuffer", 0);
+        cortaoPrepassShader_.setInt("uNormalBuffer", 1);
+
+        for (auto &shader : cortaoMainShaders_)
+        {
+            shader.use();
+            shader.setInt("uPackedDataBuffer", 0);
+            shader.setInt("uNormalBuffer", 1);
+            shader.setInt("uOccluderLUT", 2);
+        }
+
+        cortaoFilterShader_.use();
+        cortaoFilterShader_.setInt("uPackedDataBuffer", 0);
+        cortaoFilterShader_.setInt("uRawAO", 1);
+
+        cortaoShadersLoaded_ = true;
+    }
+
+    if (cortaoOccluderLutTex_ == 0)
+    {
+        constexpr GLsizei lutW = 24;
+        constexpr GLsizei lutH = 24;
+        constexpr GLsizei lutD = 16;
+        constexpr std::size_t expectedBytes = static_cast<std::size_t>(lutW * lutH * lutD) * sizeof(std::uint16_t);
+        std::vector<std::uint16_t> lutData(static_cast<std::size_t>(lutW * lutH * lutD), 0u);
+
+        const std::string lutPath = ctx.engineResourcePath("luts/cortao_24x24x16x16_r16u.bin");
+        std::ifstream file(lutPath, std::ios::binary);
+        bool loaded = false;
+        if (file.is_open())
+        {
+            file.read(reinterpret_cast<char *>(lutData.data()), static_cast<std::streamsize>(expectedBytes));
+            loaded = static_cast<std::size_t>(file.gcount()) == expectedBytes;
+        }
+        if (!loaded)
+        {
+            Log::Print("CORTAO OCCLUDER LUT MISSING OR INVALID: " + lutPath,
+                       "AmbientOcclusionPass",
+                       LogType::LOG_ERROR);
+            return false;
+        }
+
+        glGenTextures(1, &cortaoOccluderLutTex_);
+        glBindTexture(GL_TEXTURE_3D, cortaoOccluderLutTex_);
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_R16UI, lutW, lutH, lutD, 0, GL_RED_INTEGER, GL_UNSIGNED_SHORT, lutData.data());
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_3D, 0);
+    }
+
+    if (cortaoParamsUBO_ == 0)
+    {
+        constexpr GLsizeiptr maxSize = static_cast<GLsizeiptr>(
+            std::max({sizeof(CORTAO::CORTAOPrepassParameters),
+                      sizeof(CORTAO::CORTAOMainPassParameters),
+                      sizeof(CORTAO::CORTAOFilterPassParameters)}));
+        glGenBuffers(1, &cortaoParamsUBO_);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glBufferData(GL_UNIFORM_BUFFER, maxSize, nullptr, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    }
+
+    return true;
+}
+
+bool AmbientOcclusionPass::ensureCortaoTargets(unsigned int width, unsigned int height)
+{
+    if (width == 0 || height == 0)
+    {
+        return false;
+    }
+    if (cortaoPackedDataTex_ != 0 && cortaoPackedWidth_ == width && cortaoPackedHeight_ == height)
+    {
+        return true;
+    }
+
+    destroyCortaoTargets();
+
+    unsigned int maxDim = std::max(width, height);
+    unsigned int mips = 1;
+    while (maxDim > 64 && mips < 8)
+    {
+        maxDim = std::max(maxDim >> 1u, 1u);
+        ++mips;
+    }
+    mips = std::clamp(mips, 1u, 8u);
+
+    glGenTextures(1, &cortaoPackedDataTex_);
+    glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex_);
+    glTexStorage2D(GL_TEXTURE_2D, static_cast<GLsizei>(mips), GL_R32UI,
+                   static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    const GLuint zeroBorder[4] = {0u, 0u, 0u, 0u};
+    glTexParameterIuiv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, zeroBorder);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    cortaoPackedWidth_ = width;
+    cortaoPackedHeight_ = height;
+    cortaoMipCount_ = mips;
+    return cortaoPackedDataTex_ != 0;
+}
+
+void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    const auto &rendering = ctx.getConfig().rendering;
+    if (rendering.ssaoQuality == Project::EffectQuality::Off ||
+        !scene.environment.ssaoEnabled ||
+        !ctx.depthPrepassCompleted() ||
+        view.width == 0 || view.height == 0)
+    {
+        aoHistoryValid_ = false;
+        ctx.setActiveAOTexture(0);
+        return;
+    }
+
+    if (!ensureAoTargets(view.width, view.height))
+    {
+        ctx.setActiveAOTexture(0);
+        return;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    const bool useCortao = (rendering.aoTechnique == Project::AmbientOcclusionTechnique::CORTAO) &&
+                           ensureCortaoResources(ctx) &&
+                           ensureCortaoTargets(view.width, view.height);
+
+    if (useCortao)
+    {
+        CORTAO::CORTAOConfigurationParameters cfg{};
+        cfg.width = view.width;
+        cfg.height = view.height;
+        cfg.mipCount = cortaoMipCount_;
+        ++cortaoFrameIndex_;
+        cfg.randomSeed = cortaoFrameIndex_ * 1664525u + 1013904223u;
+        cfg.flipY = false;            // OpenGL bottom-left UV matches NDC -Y
+        cfg.isPerspective = true;
+        const glm::mat4 invProj = glm::inverse(view.projection);
+        std::memcpy(cfg.projectionMatrix, &view.projection[0][0], sizeof(cfg.projectionMatrix));
+        std::memcpy(cfg.inverseProjectionMatrix, &invProj[0][0], sizeof(cfg.inverseProjectionMatrix));
+        cfg.nearPlane = view.nearPlane;
+        cfg.farPlane = view.farPlane;
+        cfg.maxRadius = std::max(scene.environment.ssaoRadius, 0.05f);
+
+        // 1. CORTAO Prepass (8x8 workgroups) -> populates R32UI linear depth + normal mipmaps
+        CORTAO::CORTAOPrepassParameters preParams{};
+        CORTAO::populatePrepassParameters(cfg, &preParams);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(preParams)), &preParams);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 7, cortaoParamsUBO_);
+
+        cortaoPrepassShader_.use();
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
+        for (unsigned int mip = 0; mip < 8; ++mip)
+        {
+            const GLint bindMip = static_cast<GLint>(std::min(mip, cortaoMipCount_ - 1));
+            glBindImageTexture(mip, cortaoPackedDataTex_, bindMip, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
+        }
+        cortaoPrepassShader_.dispatch((view.width + 7u) / 8u, (view.height + 7u) / 8u, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+        // 2. CORTAO Main Pass (16x16 workgroups) -> traces 16 rays via 3D LUT into aoRawTexture_
+        CORTAO::CORTAOMainPassParameters mainParams{};
+        CORTAO::populateMainPassParameters(cfg, &mainParams);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(mainParams)), &mainParams);
+
+        const std::size_t qualIdx = std::clamp<std::size_t>(
+            static_cast<std::size_t>(rendering.ssaoQuality) - 1u, 0u, 2u);
+        Shader &mainShader = cortaoMainShaders_[qualIdx];
+        mainShader.use();
+        mainShader.setFloat("uAoIntensity", scene.environment.ssaoIntensity);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex_);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_3D, cortaoOccluderLutTex_);
+        glBindImageTexture(0, aoRawTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
+
+        mainShader.dispatch((view.width + 15u) / 16u, (view.height + 15u) / 16u, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+        // 3. CORTAO 13-tap Edge-Aware Filter Pass (8x8 threads, each covering 2x2 pixels = 16x16 tile)
+        CORTAO::CORTAOFilterPassParameters filterParams{};
+        CORTAO::populateFilterPassParameters(cfg, &filterParams);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(filterParams)), &filterParams);
+        glBindBuffer(GL_UNIFORM_BUFFER, 0);
+
+        cortaoFilterShader_.use();
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex_);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, aoRawTexture_);
+        glBindImageTexture(0, aoBlurTempTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+
+        cortaoFilterShader_.dispatch((view.width + 15u) / 16u, (view.height + 15u) / 16u, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+        // 4. Temporal AO accumulation (ping-pong aoHistoryTexture_ <-> aoFinalTexture_)
+        if (aoHistoryValid_)
+        {
+            std::swap(aoHistoryTexture_, aoFinalTexture_);
+        }
+        const GLuint temporalGroupsX = (view.width + 15u) / 16u;
+        const GLuint temporalGroupsY = (view.height + 15u) / 16u;
+        aoTemporalShader_.use();
+        aoTemporalShader_.setMat4("uInvViewProjection", view.inverseViewProjection);
+        aoTemporalShader_.setMat4("uPrevViewProjection", prevViewProjection_);
+        aoTemporalShader_.setInt("uScreenWidth", static_cast<int>(view.width));
+        aoTemporalShader_.setInt("uScreenHeight", static_cast<int>(view.height));
+        aoTemporalShader_.setInt("uHistoryValid", aoHistoryValid_ ? 1 : 0);
+        aoTemporalShader_.setFloat("uNearPlane", view.nearPlane);
+        aoTemporalShader_.setFloat("uFarPlane", view.farPlane);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, aoBlurTempTexture_);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, aoHistoryTexture_);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+        glBindImageTexture(0, aoFinalTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+        aoTemporalShader_.dispatch(temporalGroupsX, temporalGroupsY, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+        prevViewProjection_ = view.viewProjection;
+        aoHistoryValid_ = true;
+
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_3D, 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    else
+    {
+        aoHistoryValid_ = false;
+        // Regular SSAO + Separable Bilateral Blur
+        const int sampleCount = (rendering.ssaoQuality == Project::EffectQuality::Low)    ? 16
+                              : (rendering.ssaoQuality == Project::EffectQuality::High)   ? 64
+                                                                                           : 32;
+        const GLuint groupsX = (view.width + 15u) / 16u;
+        const GLuint groupsY = (view.height + 15u) / 16u;
+
+        // 1. SSAO hemisphere pass
+        ssaoShader_.use();
+        ssaoShader_.setMat4("uProjection", view.projection);
+        ssaoShader_.setMat4("uInverseProjection", glm::inverse(view.projection));
+        ssaoShader_.setInt("uScreenWidth", static_cast<int>(view.width));
+        ssaoShader_.setInt("uScreenHeight", static_cast<int>(view.height));
+        ssaoShader_.setInt("uSampleCount", sampleCount);
+        ssaoShader_.setFloat("uRadius", scene.environment.ssaoRadius);
+        ssaoShader_.setFloat("uBias", scene.environment.ssaoBias);
+        ssaoShader_.setFloat("uIntensity", scene.environment.ssaoIntensity);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
+        glBindImageTexture(0, aoRawTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
+
+        ssaoShader_.dispatch(groupsX, groupsY, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+        // 2. Separable Bilateral Blur (Horizontal -> Vertical)
+        blurShader_.use();
+        blurShader_.setInt("uScreenWidth", static_cast<int>(view.width));
+        blurShader_.setInt("uScreenHeight", static_cast<int>(view.height));
+        blurShader_.setFloat("uNearPlane", view.nearPlane);
+        blurShader_.setFloat("uFarPlane", view.farPlane);
+
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
+
+        // Horizontal: aoRawTexture_ -> aoBlurTempTexture_
+        glUniform2i(glGetUniformLocation(blurShader_.getId(), "uDirection"), 1, 0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, aoRawTexture_);
+        glBindImageTexture(0, aoBlurTempTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+        blurShader_.dispatch(groupsX, groupsY, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+        // Vertical: aoBlurTempTexture_ -> aoFinalTexture_
+        glUniform2i(glGetUniformLocation(blurShader_.getId(), "uDirection"), 0, 1);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, aoBlurTempTexture_);
+        glBindImageTexture(0, aoFinalTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+        blurShader_.dispatch(groupsX, groupsY, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    ctx.setActiveAOTexture(aoFinalTexture_);
+}
+
+void AmbientOcclusionPass::destroyAoTargets()
+{
+    if (aoRawTexture_ != 0)
+    {
+        glDeleteTextures(1, &aoRawTexture_);
+        aoRawTexture_ = 0;
+    }
+    if (aoBlurTempTexture_ != 0)
+    {
+        glDeleteTextures(1, &aoBlurTempTexture_);
+        aoBlurTempTexture_ = 0;
+    }
+    if (aoFinalTexture_ != 0)
+    {
+        glDeleteTextures(1, &aoFinalTexture_);
+        aoFinalTexture_ = 0;
+    }
+    if (aoHistoryTexture_ != 0)
+    {
+        glDeleteTextures(1, &aoHistoryTexture_);
+        aoHistoryTexture_ = 0;
+    }
+    aoHistoryValid_ = false;
+    aoWidth_ = 0;
+    aoHeight_ = 0;
+}
+
+void AmbientOcclusionPass::destroyCortaoTargets()
+{
+    if (cortaoPackedDataTex_ != 0)
+    {
+        glDeleteTextures(1, &cortaoPackedDataTex_);
+        cortaoPackedDataTex_ = 0;
+    }
+    cortaoPackedWidth_ = 0;
+    cortaoPackedHeight_ = 0;
+    cortaoMipCount_ = 0;
+}
+
+void AmbientOcclusionPass::shutdown()
+{
+    ssaoShader_.destroy();
+    blurShader_.destroy();
+    aoTemporalShader_.destroy();
+    aoHistoryValid_ = false;
+    cortaoFrameIndex_ = 0;
+    cortaoPrepassShader_.destroy();
+    for (auto &shader : cortaoMainShaders_)
+    {
+        shader.destroy();
+    }
+    cortaoFilterShader_.destroy();
+    cortaoShadersLoaded_ = false;
+
+    destroyAoTargets();
+    destroyCortaoTargets();
+
+    if (cortaoOccluderLutTex_ != 0)
+    {
+        glDeleteTextures(1, &cortaoOccluderLutTex_);
+        cortaoOccluderLutTex_ = 0;
+    }
+    if (cortaoParamsUBO_ != 0)
+    {
+        glDeleteBuffers(1, &cortaoParamsUBO_);
+        cortaoParamsUBO_ = 0;
+    }
+}
+
 // <<<< ForwardGeometryPass >>>>
 
 bool ForwardGeometryPass::init(RenderContext &ctx)
@@ -459,6 +963,7 @@ bool ForwardGeometryPass::init(RenderContext &ctx)
     basicShader_.setInt("uShadowMap", 1);
     basicShader_.setInt("uPointShadowMaps", 2);
     basicShader_.setInt("uSpotShadowMaps", 3);
+    basicShader_.setInt("uAOTexture", 4);
     basicShader_.setInt("uMetallicRoughnessTexture", 6);
     basicShader_.setInt("uNormalMap", 7);
     basicShader_.setInt("uBRDFLUT", 8);
@@ -583,6 +1088,7 @@ bool ForwardTransparentPass::init(RenderContext &ctx)
     transparentShader_.setInt("uShadowMap", 1);
     transparentShader_.setInt("uPointShadowMaps", 2);
     transparentShader_.setInt("uSpotShadowMaps", 3);
+    transparentShader_.setInt("uAOTexture", 4);
     transparentShader_.setInt("uMetallicRoughnessTexture", 6);
     transparentShader_.setInt("uNormalMap", 7);
     transparentShader_.setInt("uBRDFLUT", 8);

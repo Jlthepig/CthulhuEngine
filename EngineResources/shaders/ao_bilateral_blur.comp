@@ -1,0 +1,73 @@
+#version 430 core
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(rg16f, binding = 0) uniform restrict writeonly image2D uOutputAO;
+
+uniform sampler2D uInputAO;
+uniform sampler2D uDepthTexture;
+uniform sampler2D uViewNormalTexture;
+
+uniform ivec2 uDirection; // (1, 0) horizontal, (0, 1) vertical
+uniform int uScreenWidth;
+uniform int uScreenHeight;
+uniform float uNearPlane;
+uniform float uFarPlane;
+
+const float WEIGHTS[5] = float[5](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+
+float linearizeDepth(float d)
+{
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uNearPlane * uFarPlane) / max(uFarPlane + uNearPlane - z * (uFarPlane - uNearPlane), 1e-5);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= uScreenWidth || pixel.y >= uScreenHeight)
+    {
+        return;
+    }
+
+    float centerDepthRaw = texelFetch(uDepthTexture, pixel, 0).r;
+    if (centerDepthRaw >= 1.0)
+    {
+        imageStore(uOutputAO, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+
+    float centerAO = texelFetch(uInputAO, pixel, 0).r;
+    float centerLinZ = linearizeDepth(centerDepthRaw);
+    vec3 centerNormal = texelFetch(uViewNormalTexture, pixel, 0).xyz;
+    float depthSigma = max(centerLinZ * 0.035, 0.02);
+
+    float aoSum = centerAO * WEIGHTS[0];
+    float weightSum = WEIGHTS[0];
+
+    for (int r = 1; r <= 4; ++r)
+    {
+        for (int s = -1; s <= 1; s += 2)
+        {
+            ivec2 samplePixel = clamp(pixel + uDirection * (r * s), ivec2(0), ivec2(uScreenWidth - 1, uScreenHeight - 1));
+            float sampleDepthRaw = texelFetch(uDepthTexture, samplePixel, 0).r;
+            if (sampleDepthRaw >= 1.0)
+            {
+                continue;
+            }
+
+            float sampleLinZ = linearizeDepth(sampleDepthRaw);
+            vec3 sampleNormal = texelFetch(uViewNormalTexture, samplePixel, 0).xyz;
+
+            float dz = (sampleLinZ - centerLinZ) / depthSigma;
+            float depthWeight = exp(-0.5 * dz * dz);
+            float normalWeight = pow(max(dot(centerNormal, sampleNormal), 0.0), 12.0);
+            float w = WEIGHTS[r] * depthWeight * normalWeight;
+
+            aoSum += texelFetch(uInputAO, samplePixel, 0).r * w;
+            weightSum += w;
+        }
+    }
+
+    float result = clamp(aoSum / max(weightSum, 1e-5), 0.0, 1.0);
+    imageStore(uOutputAO, pixel, vec4(result, 0.0, 0.0, 0.0));
+}

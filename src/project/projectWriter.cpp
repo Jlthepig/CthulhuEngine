@@ -88,6 +88,7 @@ bool ProjectWriter::write(const std::filesystem::path &path, const ProjectConfig
     file << "rendering.shadow.directional_resolution = " << config.rendering.directionalShadowResolution << '\n';
     file << "rendering.shadow.cascades = " << config.rendering.directionalShadowCascades << '\n';
     file << "rendering.shadow.local_resolution = " << config.rendering.localShadowResolution << '\n';
+    file << "rendering.ao_technique = " << aoTechniqueToToken(config.rendering.aoTechnique) << '\n';
     file << "rendering.ssao = " << effectQualityToToken(config.rendering.ssaoQuality) << '\n';
     file << "rendering.ssr = " << effectQualityToToken(config.rendering.ssrQuality) << '\n';
     file << "rendering.clear_color = " << config.rendering.clearColor[0] << ", " << config.rendering.clearColor[1]

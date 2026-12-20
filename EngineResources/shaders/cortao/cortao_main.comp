@@ -1,0 +1,63 @@
+#version 430 core
+
+#define CORTAO_GLSL 1
+#define CORTAO_PERSPECTIVE_PROJECTION 1
+#define CORTAO_16_BIT 0
+#define CORTAO_RAY_COUNT 16
+#define CORTAO_OCCLUDER_LOOKUP_TABLE 1
+#ifndef CORTAO_SAMPLE_COUNT
+#define CORTAO_SAMPLE_COUNT 12
+#endif
+
+#include "CORTAOMainPass.h"
+
+layout(std140, binding = 7) uniform CortaoMainUBO {
+    CORTAOMainPassParameters parameters;
+};
+
+uniform usampler2D uPackedDataBuffer;
+uniform sampler2D uNormalBuffer;
+uniform usampler3D uOccluderLUT;
+uniform float uAoIntensity;
+
+layout(r8, binding = 0) uniform restrict writeonly image2D uOutputAO;
+
+cortao_uint cortao_samplePackedData(cortao_float2 texCoords, cortao_float mipmap) {
+    return textureLod(uPackedDataBuffer, texCoords, mipmap).r;
+}
+
+cortao_half3 cortao_loadNormal(cortao_int2 pixelCoords) {
+    vec3 n = texelFetch(uNormalBuffer, pixelCoords, 0).xyz;
+    float lenSq = dot(n, n);
+    return lenSq > 1e-6 ? (n * inversesqrt(lenSq)) : vec3(0.0, 0.0, 1.0);
+}
+
+cortao_uint cortao_sampleOccluderLookupTable(cortao_float3 texCoords) {
+    return textureLod(uOccluderLUT, texCoords, 0.0).r;
+}
+
+void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal, cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
+    float tweaked = pow(clamp(occlusion, 0.0, 1.0), max(uAoIntensity, 0.01));
+    imageStore(uOutputAO, pixelCoords, vec4(tweaked, 0.0, 0.0, 0.0));
+}
+
+uvec2 deinterleave(uint index) {
+    uvec2 p = uvec2(index, index) >> uvec2(0u, 1u);
+    p &= 0x5555u;
+    p = (p ^ (p >> 1u)) & 0x3333u;
+    p = (p ^ (p >> 2u)) & 0x0f0fu;
+    p = (p ^ (p >> 4u)) & 0x00ffu;
+    return p;
+}
+
+layout(local_size_x = 16, local_size_y = 16) in;
+void main() {
+    uvec2 pixelCoords = gl_WorkGroupID.xy * gl_WorkGroupSize.xy + deinterleave(gl_LocalInvocationIndex);
+    uvec2 resolution = cortao_getResolution(parameters.packedResolution);
+    if (pixelCoords.x >= resolution.x || pixelCoords.y >= resolution.y) {
+        return;
+    }
+    // Pre-write 1.0 so sky pixels (which cortao_mainPass skips) never retain stale AO.
+    imageStore(uOutputAO, ivec2(pixelCoords), vec4(1.0, 0.0, 0.0, 0.0));
+    cortao_mainPass(pixelCoords, parameters);
+}

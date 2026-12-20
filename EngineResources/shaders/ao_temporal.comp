@@ -1,0 +1,94 @@
+#version 430 core
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(rg16f, binding = 0) uniform restrict writeonly image2D uOutputAO;
+
+uniform sampler2D uCurrentAO;
+uniform sampler2D uHistoryAO;
+uniform sampler2D uDepthTexture;
+
+uniform mat4 uInvViewProjection;
+uniform mat4 uPrevViewProjection;
+uniform int uScreenWidth;
+uniform int uScreenHeight;
+uniform int uHistoryValid;
+uniform float uNearPlane;
+uniform float uFarPlane;
+
+float linearizeDepth(float d)
+{
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uNearPlane * uFarPlane) / max(uFarPlane + uNearPlane - z * (uFarPlane - uNearPlane), 1e-5);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= uScreenWidth || pixel.y >= uScreenHeight)
+    {
+        return;
+    }
+
+    float depth = texelFetch(uDepthTexture, pixel, 0).r;
+    if (depth >= 1.0)
+    {
+        imageStore(uOutputAO, pixel, vec4(1.0, uFarPlane, 0.0, 0.0));
+        return;
+    }
+
+    float currLinZ = linearizeDepth(depth);
+    float currentAO = texelFetch(uCurrentAO, pixel, 0).r;
+    if (uHistoryValid == 0)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec2 screenSize = vec2(float(uScreenWidth), float(uScreenHeight));
+    vec2 uv = (vec2(pixel) + 0.5) / screenSize;
+
+    // Reproject current world position into previous frame's clip space
+    vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 worldPos = uInvViewProjection * ndc;
+    if (abs(worldPos.w) < 1e-6)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+    worldPos /= worldPos.w;
+
+    vec4 prevClip = uPrevViewProjection * worldPos;
+    if (prevClip.w <= 1e-5)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec2 prevUV = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
+    if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    // For perspective projection, prevClip.w == positive linear depth in the previous frame
+    float expectedPrevLinZ = prevClip.w;
+    vec2 hist = textureLod(uHistoryAO, prevUV, 0.0).rg;
+    float historyAO = hist.r;
+    float prevLinZ = hist.g;
+
+    // Depth-based disocclusion test (no noisy 3x3 single-frame clamping)
+    float relDepthDiff = abs(prevLinZ - expectedPrevLinZ) / max(expectedPrevLinZ, 0.05);
+    if (relDepthDiff > 0.05)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    // Smooth, unbiased temporal accumulation in 16-bit float
+    float motionPixels = length((prevUV - uv) * screenSize);
+    float alpha = mix(0.05, 0.18, clamp(motionPixels * 0.25, 0.0, 1.0));
+    float resolved = mix(historyAO, currentAO, alpha);
+
+    imageStore(uOutputAO, pixel, vec4(resolved, currLinZ, 0.0, 0.0));
+}

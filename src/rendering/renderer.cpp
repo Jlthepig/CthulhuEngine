@@ -46,6 +46,7 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
     pipeline.addPass(std::make_unique<ShadowPass>());
     pipeline.addPass(std::make_unique<DepthPrepass>());
     pipeline.addPass(std::make_unique<TileLightCullPass>());
+    pipeline.addPass(std::make_unique<AmbientOcclusionPass>());
     pipeline.addPass(std::make_unique<ForwardGeometryPass>());
     pipeline.addPass(std::make_unique<SkyboxPass>());
     pipeline.addPass(std::make_unique<ForwardTransparentPass>());

@@ -27,6 +27,9 @@ std::string validateProjectRendering(const ProjectRenderingSettings &settings)
     if (!isValidShadowResolution(settings.localShadowResolution))
         return "Local shadow resolution must be 256, 512, 1024, 2048, or 4096.";
 
+    if (static_cast<uint8_t>(settings.aoTechnique) > static_cast<uint8_t>(AmbientOcclusionTechnique::CORTAO))
+        return "Unsupported ambient occlusion technique.";
+
     if (static_cast<uint8_t>(settings.ssaoQuality) > static_cast<uint8_t>(EffectQuality::High))
         return "Unsupported SSAO quality setting.";
 
@@ -126,4 +129,26 @@ std::optional<EffectQuality> parseEffectQuality(std::string_view token) noexcept
         return EffectQuality::High;
     return std::nullopt;
 }
+
+std::string_view aoTechniqueToToken(AmbientOcclusionTechnique technique) noexcept
+{
+    switch (technique)
+    {
+        case AmbientOcclusionTechnique::CORTAO:
+            return "cortao";
+        case AmbientOcclusionTechnique::SSAO:
+        default:
+            return "ssao";
+    }
+}
+
+std::optional<AmbientOcclusionTechnique> parseAOTechnique(std::string_view token) noexcept
+{
+    if (token == "ssao")
+        return AmbientOcclusionTechnique::SSAO;
+    if (token == "cortao")
+        return AmbientOcclusionTechnique::CORTAO;
+    return std::nullopt;
+}
+
 } // namespace Cthulhu::Project

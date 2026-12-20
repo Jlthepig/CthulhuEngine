@@ -33,6 +33,12 @@ enum class EffectQuality : uint8_t
     High = 3
 };
 
+enum class AmbientOcclusionTechnique : uint8_t
+{
+    SSAO = 0,
+    CORTAO = 1
+};
+
 inline constexpr std::array<uint32_t, 5> shadowResolutionOptions{256, 512, 1024, 2048, 4096};
 inline constexpr std::array<uint32_t, 4> shadowCascadeOptions{1, 2, 3, 4};
 
@@ -47,6 +53,7 @@ struct ProjectRenderingSettings
 
     EffectQuality ssaoQuality = EffectQuality::Medium;
     EffectQuality ssrQuality = EffectQuality::Medium;
+    AmbientOcclusionTechnique aoTechnique = AmbientOcclusionTechnique::SSAO;
 
     std::array<float, 3> clearColor{0.2f, 0.3f, 0.3f};
 
@@ -64,4 +71,8 @@ struct ProjectRenderingSettings
 
 [[nodiscard]] std::string_view effectQualityToToken(EffectQuality quality) noexcept;
 [[nodiscard]] std::optional<EffectQuality> parseEffectQuality(std::string_view token) noexcept;
+
+[[nodiscard]] std::string_view aoTechniqueToToken(AmbientOcclusionTechnique technique) noexcept;
+[[nodiscard]] std::optional<AmbientOcclusionTechnique> parseAOTechnique(std::string_view token) noexcept;
+
 } // namespace Cthulhu::Project

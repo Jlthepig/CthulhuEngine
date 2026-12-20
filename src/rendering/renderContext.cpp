@@ -108,6 +108,8 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
 
+    activeAOTexture_ = defaultDataTexture_;
+
     glGenTextures(1, &defaultNormalTexture_);
     glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
     const unsigned char flatNormalPixel[4] = {128, 128, 255, 255};
@@ -313,6 +315,7 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
     sceneUniformsUploaded_ = false;
     uploadedTiledCullingState_ = false;
     resetMaterialBindCache();
+    activeAOTexture_ = defaultDataTexture_;
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -663,6 +666,8 @@ void RenderContext::bindPbrGlobalTextures()
     glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, pointShadowMap_.getDepthCubeMapArray());
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D_ARRAY, spotShadowMap_.getDepthMap());
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, activeAOTexture_ != 0 ? activeAOTexture_ : defaultDataTexture_);
 
     glActiveTexture(GL_TEXTURE8);
     glBindTexture(GL_TEXTURE_2D, brdfLUTTexture_);
@@ -971,6 +976,7 @@ void RenderContext::shutdown()
         glDeleteTextures(1, &defaultDataTexture_);
         defaultDataTexture_ = 0;
     }
+    activeAOTexture_ = 0;
     if (defaultNormalTexture_ != 0)
     {
         glDeleteTextures(1, &defaultNormalTexture_);

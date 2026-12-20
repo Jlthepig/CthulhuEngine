@@ -18,7 +18,7 @@ class Shader
 {
   public:
     bool load(const std::string &vertexPath, const std::string &fragmentPath);
-    bool loadCompute(const std::string &computePath);
+    bool loadCompute(const std::string &computePath, std::string_view definesPrefix = {});
     void use();
     void dispatch(GLuint groupsX, GLuint groupsY = 1, GLuint groupsZ = 1) const;
     void setInt(std::string_view name, int value);

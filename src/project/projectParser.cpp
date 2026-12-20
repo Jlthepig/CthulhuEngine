@@ -283,7 +283,7 @@ static bool parseColor3(std::string_view value, std::array<float, 3> &out)
 }
 
 static std::string_view parseRenderingRecord(ProjectRenderingSettings &rendering,
-                                             std::bitset<8> &seenFields,
+                                             std::bitset<9> &seenFields,
                                              bool &seenVersion,
                                              std::string_view key,
                                              std::string_view value)
@@ -354,6 +354,16 @@ static std::string_view parseRenderingRecord(ProjectRenderingSettings &rendering
         if (!parseUInt32(value, res) || !isValidShadowResolution(res))
             return "Invalid local shadow resolution.";
         rendering.localShadowResolution = res;
+        return {};
+    }
+    if (key == "ao_technique")
+    {
+        if (!mark(8))
+            return "Duplicate rendering.ao_technique.";
+        const auto parsed = parseAOTechnique(value);
+        if (!parsed)
+            return "Invalid ambient occlusion technique.";
+        rendering.aoTechnique = *parsed;
         return {};
     }
     if (key == "ssao")
@@ -463,7 +473,7 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
     bool seenInputVersion = false;
     std::bitset<inputControlCount> seenSlots;
     bool seenRenderingVersion = false;
-    std::bitset<8> seenRenderingFields;
+    std::bitset<9> seenRenderingFields;
 
     bool foundName = false;
     bool foundWindowWidth = false;

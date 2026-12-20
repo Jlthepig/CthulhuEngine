@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <gtc/type_ptr.hpp>
 
 #include "fileReader.hpp"
@@ -6,6 +7,57 @@
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
+namespace
+{
+std::string preprocessGlslIncludes(const std::string &source, const std::filesystem::path &baseDir, std::string_view definesPrefix, int depth = 0)
+{
+    if (depth > 8)
+    {
+        return source;
+    }
+
+    std::istringstream stream(source);
+    std::ostringstream out;
+    std::string line;
+    bool definesInjected = definesPrefix.empty();
+
+    while (std::getline(stream, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+
+        const std::size_t firstNonWs = line.find_first_not_of(" \t");
+        if (firstNonWs != std::string::npos && line.compare(firstNonWs, 8, "#include") == 0)
+        {
+            const std::size_t q1 = line.find_first_of("\"<", firstNonWs + 8);
+            const std::size_t q2 = (q1 != std::string::npos) ? line.find_first_of("\">", q1 + 1) : std::string::npos;
+            if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1)
+            {
+                const std::string incName = line.substr(q1 + 1, q2 - q1 - 1);
+                const std::filesystem::path incPath = (baseDir / incName).lexically_normal();
+                const std::string incSource = Cthulhu::Utils::FileReader::readFile(incPath.string());
+                if (!incSource.empty())
+                {
+                    out << preprocessGlslIncludes(incSource, incPath.parent_path(), {}, depth + 1) << '\n';
+                    continue;
+                }
+            }
+        }
+
+        out << line << '\n';
+
+        if (!definesInjected && firstNonWs != std::string::npos && line.compare(firstNonWs, 8, "#version") == 0)
+        {
+            out << definesPrefix << '\n';
+            definesInjected = true;
+        }
+    }
+
+    return out.str();
+}
+} // namespace
 
 namespace Cthulhu::Rendering
 {
@@ -118,7 +170,7 @@ bool Shader::load(const std::string &vertexPath, const std::string &fragmentPath
     return true;
 }
 
-bool Shader::loadCompute(const std::string &computePath)
+bool Shader::loadCompute(const std::string &computePath, std::string_view definesPrefix)
 {
     if (isLoaded)
     {
@@ -129,14 +181,18 @@ bool Shader::loadCompute(const std::string &computePath)
     }
 
     uniformCache.clear();
-    const std::string computeSource = Utils::FileReader::readFile(computePath);
-    if (computeSource.empty())
+    
+    const std::string rawSource = Utils::FileReader::readFile(computePath);
+    if (rawSource.empty())
     {
         Log::Print("COMPUTE SHADER SOURCE FILE IS EMPTY OR MISSING: " + computePath, "Shader", LogType::LOG_ERROR);
         return false;
     }
 
+    const std::filesystem::path shaderDir = std::filesystem::path(computePath).parent_path();
+    const std::string computeSource = preprocessGlslIncludes(rawSource, shaderDir, definesPrefix);
     const char *rawCompute = computeSource.c_str();
+
     const GLuint computeShader = glCreateShader(GL_COMPUTE_SHADER);
     glShaderSource(computeShader, 1, &rawCompute, nullptr);
     glCompileShader(computeShader);

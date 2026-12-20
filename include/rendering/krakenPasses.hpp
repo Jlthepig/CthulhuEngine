@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 #include <vector>
 
@@ -68,6 +69,54 @@ class TileLightCullPass final : public RenderPass
 
   private:
     Shader cullShader_{};
+};
+
+class AmbientOcclusionPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "AmbientOcclusionPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    bool ensureAoTargets(unsigned int width, unsigned int height);
+    bool ensureCortaoTargets(unsigned int width, unsigned int height);
+    bool ensureCortaoResources(RenderContext &ctx);
+    void destroyAoTargets();
+    void destroyCortaoTargets();
+
+    // Regular SSAO + bilateral blur
+    Shader ssaoShader_{};
+    Shader blurShader_{};
+    Shader aoTemporalShader_{};
+
+    // CORTAO (prepass + Low/Med/High sample permutations + 13-tap edge-aware filter)
+    Shader cortaoPrepassShader_{};
+    std::array<Shader, 3> cortaoMainShaders_{}; // 0=Low(6), 1=Med(12), 2=High(16)
+    Shader cortaoFilterShader_{};
+    bool cortaoShadersLoaded_ = false;
+
+    GLuint aoRawTexture_ = 0;
+    GLuint aoBlurTempTexture_ = 0;
+    GLuint aoFinalTexture_ = 0;
+    GLuint aoHistoryTexture_ = 0;
+    unsigned int aoWidth_ = 0;
+    unsigned int aoHeight_ = 0;
+    glm::mat4 prevViewProjection_{1.0f};
+    bool aoHistoryValid_ = false;
+    std::uint32_t cortaoFrameIndex_ = 0;
+
+    GLuint cortaoPackedDataTex_ = 0;
+    unsigned int cortaoPackedWidth_ = 0;
+    unsigned int cortaoPackedHeight_ = 0;
+    unsigned int cortaoMipCount_ = 0;
+
+    GLuint cortaoOccluderLutTex_ = 0;
+    GLuint cortaoParamsUBO_ = 0;
 };
 
 class ForwardGeometryPass final : public RenderPass

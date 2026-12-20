@@ -108,6 +108,7 @@ uniform int uUseTiledLighting;
 
 uniform samplerCubeArray uPointShadowMaps;
 uniform sampler2DArrayShadow uSpotShadowMaps;
+uniform sampler2D uAOTexture;
 
 const float PI = 3.14159265359;
 
@@ -566,7 +567,12 @@ void main() {
     vec3 ambient = vec3(0.0);
     int ambientSource = int(envSkyParams.z + 0.5);
     if (ambientSource != 2) {
-        vec3 F = fresnelSchlickRoughness(max(dot(N, V), 0.0), F0, roughness);
+        float NdotV = clamp(dot(N, V), 0.001, 0.999);
+        vec2 aoUv = gl_FragCoord.xy / vec2(max(screenWidth, 1), max(screenHeight, 1));
+        float ao = (uAlphaMode == 2) ? 1.0 : texture(uAOTexture, aoUv).r;
+        float specAO = clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+
+        vec3 F = fresnelSchlickRoughness(NdotV, F0, roughness);
         vec3 kS = F;
         vec3 kD = (1.0 - kS) * (1.0 - metallic);
         float skyAngle = envSkyParams.x;
@@ -580,9 +586,9 @@ void main() {
         const float MAX_REFLECTION_LOD = 4.0;
         vec3 prefilteredColor = textureLod(uPrefilterMap, rotatedR, roughness * MAX_REFLECTION_LOD).rgb;
         vec3 specularEnv = mix(flatAmbient, prefilteredColor, skyMix);
-        vec2 brdf = texture(uBRDFLUT, vec2(clamp(dot(N, V), 0.001, 0.999), roughness)).rg;
+        vec2 brdf = texture(uBRDFLUT, vec2(NdotV, roughness)).rg;
         vec3 specular = specularEnv * (F * brdf.x + brdf.y);
-        ambient = (kD * diffuse + specular) * ambientEnergy;
+        ambient = (kD * diffuse * ao + specular * specAO) * ambientEnergy;
     }
     
     // Fog Calculation

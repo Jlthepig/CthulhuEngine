@@ -216,6 +216,21 @@ class RenderContext
         return initialized_;
     }
 
+    void setActiveAOTexture(GLuint texture) noexcept
+    {
+        activeAOTexture_ = (texture != 0) ? texture : defaultDataTexture_;
+    }
+
+    [[nodiscard]] GLuint getActiveAOTexture() const noexcept
+    {
+        return activeAOTexture_;
+    }
+
+    [[nodiscard]] GLuint getDefaultWhiteTexture() const noexcept
+    {
+        return defaultDataTexture_;
+    }
+
   private:
     RenderConfig config_{};
 
@@ -249,6 +264,8 @@ class RenderContext
     GLuint brdfLUTTexture_ = 0;
     GLuint ltcMatTexture_ = 0;
     GLuint ltcMagTexture_ = 0;
+
+    GLuint activeAOTexture_ = 0;
 
     std::vector<PointLightGPU> pointLightStorage_{};
     std::size_t pointLightBufferCapacity_ = 0;
