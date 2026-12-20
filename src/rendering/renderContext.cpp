@@ -310,6 +310,9 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
 
     depthPrepassCompleted_ = false;
     tileCullingCompleted_ = false;
+    sceneUniformsUploaded_ = false;
+    uploadedTiledCullingState_ = false;
+    resetMaterialBindCache();
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -574,11 +577,27 @@ void RenderContext::setRenderingSettings(const Project::ProjectRenderingSettings
 {
     config_.rendering = settings;
     config_.clearColor = glm::vec4(settings.clearColor[0], settings.clearColor[1], settings.clearColor[2], 1.0f);
-    config_.shadowMapResolution = static_cast<int>(settings.directionalShadowResolution);
 }
 
 void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderView &view)
 {
+    if (sceneUniformsUploaded_)
+    {
+        if (uploadedTiledCullingState_ != tileCullingCompleted_)
+        {
+            const int32_t enabled = tileCullingCompleted_ ? 1 : 0;
+            glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
+            glBufferSubData(GL_UNIFORM_BUFFER,
+                            static_cast<GLintptr>(offsetof(SceneUniforms, tiledCullingEnabled)),
+                            static_cast<GLsizeiptr>(sizeof(int32_t)),
+                            &enabled);
+            glBindBuffer(GL_UNIFORM_BUFFER, 0);
+            uploadedTiledCullingState_ = tileCullingCompleted_;
+        }
+        return;
+    }
+
+
     SceneUniforms uboData{};
     uboData.view = view.view;
     uboData.projection = view.projection;
@@ -631,6 +650,9 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), &uboData);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
+
+    sceneUniformsUploaded_ = true;
+    uploadedTiledCullingState_ = tileCullingCompleted_;
 }
 
 void RenderContext::bindPbrGlobalTextures()
@@ -656,59 +678,101 @@ void RenderContext::bindPbrGlobalTextures()
     glActiveTexture(GL_TEXTURE0);
 }
 
+void RenderContext::resetMaterialBindCache() noexcept
+{
+    cachedMaterialShader_ = 0;
+    cachedMaterialPtr_ = nullptr;
+    cachedDefaultMaterial_ = false;
+    cachedBaseTex_ = 0;
+    cachedMrTex_ = 0;
+    cachedNormalTex_ = 0;
+}
+
 void RenderContext::bindDefaultMaterial(Shader &shader)
 {
+    const unsigned int sid = shader.getId();
+    if (cachedMaterialShader_ == sid && cachedDefaultMaterial_)
+    {
+        return;
+    }
+    cachedMaterialShader_ = sid;
+    cachedMaterialPtr_ = nullptr;
+    cachedDefaultMaterial_ = true;
+
     shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
     shader.setFloat("uMetallicFactor", 0.0f);
     shader.setFloat("uRoughnessFactor", 1.0f);
     shader.setInt("uAlphaMode", static_cast<int>(AlphaMode::Opaque));
     shader.setFloat("uAlphaCutoff", 0.5f);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
-    glActiveTexture(GL_TEXTURE6);
-    glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
-    glActiveTexture(GL_TEXTURE7);
-    glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+
+    if (cachedBaseTex_ != defaultDataTexture_)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        cachedBaseTex_ = defaultDataTexture_;
+    }
+    if (cachedMrTex_ != defaultDataTexture_)
+    {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        cachedMrTex_ = defaultDataTexture_;
+    }
+    if (cachedNormalTex_ != defaultNormalTexture_)
+    {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+        cachedNormalTex_ = defaultNormalTexture_;
+    }
 }
 
 void RenderContext::bindMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures)
 {
+    const unsigned int sid = shader.getId();
+    if (cachedMaterialShader_ == sid && cachedMaterialPtr_ == &material && !cachedDefaultMaterial_)
+    {
+        return;
+    }
+    cachedMaterialShader_ = sid;
+    cachedMaterialPtr_ = &material;
+    cachedDefaultMaterial_ = false;
+
     shader.setVec4("uBaseColorFactor", material.baseColorFactor);
     shader.setFloat("uMetallicFactor", material.metallicFactor);
     shader.setFloat("uRoughnessFactor", material.roughnessFactor);
     shader.setInt("uAlphaMode", static_cast<int>(material.alphaMode));
     shader.setFloat("uAlphaCutoff", material.alphaCutoff);
 
-    glActiveTexture(GL_TEXTURE0);
-    if (material.baseColorTextureIndex >= 0 && material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
+    const GLuint baseTex =
+        (material.baseColorTextureIndex >= 0 && material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
+            ? modelTextures[static_cast<std::size_t>(material.baseColorTextureIndex)].getID()
+            : defaultDataTexture_;
+    if (cachedBaseTex_ != baseTex)
     {
-        glBindTexture(GL_TEXTURE_2D, modelTextures[static_cast<std::size_t>(material.baseColorTextureIndex)].getID());
-    }
-    else
-    {
-        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
-    }
-
-    glActiveTexture(GL_TEXTURE6);
-    if (material.metallicRoughnessTextureIndex >= 0 &&
-        material.metallicRoughnessTextureIndex < static_cast<int>(modelTextures.size()))
-    {
-        glBindTexture(GL_TEXTURE_2D,
-                      modelTextures[static_cast<std::size_t>(material.metallicRoughnessTextureIndex)].getID());
-    }
-    else
-    {
-        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, baseTex);
+        cachedBaseTex_ = baseTex;
     }
 
-    glActiveTexture(GL_TEXTURE7);
-    if (material.normalTextureIndex >= 0 && material.normalTextureIndex < static_cast<int>(modelTextures.size()))
+    const GLuint mrTex = (material.metallicRoughnessTextureIndex >= 0 &&
+                          material.metallicRoughnessTextureIndex < static_cast<int>(modelTextures.size()))
+                             ? modelTextures[static_cast<std::size_t>(material.metallicRoughnessTextureIndex)].getID()
+                             : defaultDataTexture_;
+    if (cachedMrTex_ != mrTex)
     {
-        glBindTexture(GL_TEXTURE_2D, modelTextures[static_cast<std::size_t>(material.normalTextureIndex)].getID());
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, mrTex);
+        cachedMrTex_ = mrTex;
     }
-    else
+
+    const GLuint normalTex =
+        (material.normalTextureIndex >= 0 && material.normalTextureIndex < static_cast<int>(modelTextures.size()))
+            ? modelTextures[static_cast<std::size_t>(material.normalTextureIndex)].getID()
+            : defaultNormalTexture_;
+    if (cachedNormalTex_ != normalTex)
     {
-        glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, normalTex);
+        cachedNormalTex_ = normalTex;
     }
 }
 
@@ -802,20 +866,46 @@ void RenderContext::bindPrepassFramebuffer()
 
 void RenderContext::bindDefaultPrepassMaterial(Shader &shader)
 {
+    const unsigned int sid = shader.getId();
+    if (cachedMaterialShader_ == sid && cachedDefaultMaterial_)
+    {
+        return;
+    }
+    cachedMaterialShader_ = sid;
+    cachedMaterialPtr_ = nullptr;
+    cachedDefaultMaterial_ = true;
+
     shader.setFloat("uRoughnessFactor", 1.0f);
     shader.setInt("uAlphaMode", static_cast<int>(AlphaMode::Opaque));
     shader.setFloat("uAlphaCutoff", 0.5f);
     shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
-    glActiveTexture(GL_TEXTURE6);
-    glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
-    glActiveTexture(GL_TEXTURE7);
-    glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+    if (cachedMrTex_ != defaultDataTexture_)
+    {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        cachedMrTex_ = defaultDataTexture_;
+    }
+    if (cachedNormalTex_ != defaultNormalTexture_)
+    {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+        cachedNormalTex_ = defaultNormalTexture_;
+    }
 }
 
 void RenderContext::bindPrepassMaterial(Shader &shader,
                                         const Material &material,
                                         const std::vector<Texture> &modelTextures)
 {
+    const unsigned int sid = shader.getId();
+    if (cachedMaterialShader_ == sid && cachedMaterialPtr_ == &material && !cachedDefaultMaterial_)
+    {
+        return;
+    }
+    cachedMaterialShader_ = sid;
+    cachedMaterialPtr_ = &material;
+    cachedDefaultMaterial_ = false;
+
     shader.setFloat("uRoughnessFactor", material.roughnessFactor);
     shader.setInt("uAlphaMode", static_cast<int>(material.alphaMode));
     shader.setFloat("uAlphaCutoff", material.alphaCutoff);
@@ -823,39 +913,39 @@ void RenderContext::bindPrepassMaterial(Shader &shader,
 
     if (material.alphaMode == AlphaMode::Mask)
     {
-        glActiveTexture(GL_TEXTURE0);
-        if (material.baseColorTextureIndex >= 0 &&
-            material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
+        const GLuint baseTex =
+            (material.baseColorTextureIndex >= 0 &&
+             material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
+                ? modelTextures[static_cast<std::size_t>(material.baseColorTextureIndex)].getID()
+                : defaultDataTexture_;
+        if (cachedBaseTex_ != baseTex)
         {
-            glBindTexture(GL_TEXTURE_2D,
-                          modelTextures[static_cast<std::size_t>(material.baseColorTextureIndex)].getID());
-        }
-        else
-        {
-            glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, baseTex);
+            cachedBaseTex_ = baseTex;
         }
     }
 
-    glActiveTexture(GL_TEXTURE6);
-    if (material.metallicRoughnessTextureIndex >= 0 &&
-        material.metallicRoughnessTextureIndex < static_cast<int>(modelTextures.size()))
+    const GLuint mrTex = (material.metallicRoughnessTextureIndex >= 0 &&
+                          material.metallicRoughnessTextureIndex < static_cast<int>(modelTextures.size()))
+                             ? modelTextures[static_cast<std::size_t>(material.metallicRoughnessTextureIndex)].getID()
+                             : defaultDataTexture_;
+    if (cachedMrTex_ != mrTex)
     {
-        glBindTexture(GL_TEXTURE_2D,
-                      modelTextures[static_cast<std::size_t>(material.metallicRoughnessTextureIndex)].getID());
-    }
-    else
-    {
-        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, mrTex);
+        cachedMrTex_ = mrTex;
     }
 
-    glActiveTexture(GL_TEXTURE7);
-    if (material.normalTextureIndex >= 0 && material.normalTextureIndex < static_cast<int>(modelTextures.size()))
+    const GLuint normalTex =
+        (material.normalTextureIndex >= 0 && material.normalTextureIndex < static_cast<int>(modelTextures.size()))
+            ? modelTextures[static_cast<std::size_t>(material.normalTextureIndex)].getID()
+            : defaultNormalTexture_;
+    if (cachedNormalTex_ != normalTex)
     {
-        glBindTexture(GL_TEXTURE_2D, modelTextures[static_cast<std::size_t>(material.normalTextureIndex)].getID());
-    }
-    else
-    {
-        glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, normalTex);
+        cachedNormalTex_ = normalTex;
     }
 }
 
@@ -962,5 +1052,9 @@ void RenderContext::shutdown()
     pointShadowLimitWarningLogged_ = false;
     spotShadowLimitWarningLogged_ = false;
     initialized_ = false;
+
+    sceneUniformsUploaded_ = false;
+    uploadedTiledCullingState_ = false;
+    resetMaterialBindCache();
 }
 } // namespace Cthulhu::Rendering

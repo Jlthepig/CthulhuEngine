@@ -261,139 +261,6 @@ void Skybox::generateIrradianceMap()
     Log::Print("Irradiance map generated", "Skybox", LogType::LOG_SUCCESS);
 }
 
-void Skybox::renderCube()
-{
-    if (cubeVAO == 0)
-    {
-        float vertices[] = {// back face
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            // front face
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            // left face
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            // right face
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            // bottom face
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            -1.0f,
-                            // top face
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f,
-                            1.0f,
-                            -1.0f,
-                            1.0f,
-                            -1.0f,
-                            -1.0f,
-                            1.0f,
-                            1.0f};
-        glGenVertexArrays(1, &cubeVAO);
-        glGenBuffers(1, &cubeVBO);
-        glBindVertexArray(cubeVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, cubeVBO);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void *)0);
-        glBindVertexArray(0);
-    }
-
-    glBindVertexArray(cubeVAO);
-    glDrawArrays(GL_TRIANGLES, 0, 36);
-    glBindVertexArray(0);
-}
-
 void Skybox::generatePrefilterMap()
 {
     glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
@@ -461,7 +328,7 @@ void Skybox::generatePrefilterMap()
                                    mip);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-            renderCube(); // Call your existing cube drawing function
+            cubeMesh.draw();
         }
     }
        glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -508,8 +375,6 @@ void Skybox::destroy()
     glDeleteTextures(1, &prefilterMap);
     glDeleteFramebuffers(1, &captureFBO);
     glDeleteRenderbuffers(1, &captureRBO);
-    glDeleteVertexArrays(1, &cubeVAO);
-    glDeleteBuffers(1, &cubeVBO);
     cubeMesh.destroy();
     equirectShader.destroy();
     skyboxShader.destroy();
@@ -521,8 +386,6 @@ void Skybox::destroy()
     prefilterMap = 0;
     captureFBO = 0;
     captureRBO = 0;
-    cubeVAO = 0;
-    cubeVBO = 0;
     activeHdrPath.clear();
     reloadCount = 0;
     isLoaded = false;

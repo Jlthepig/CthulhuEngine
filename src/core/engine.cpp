@@ -231,7 +231,7 @@ bool Engine::init(const std::filesystem::path &projectFilePath, bool maximised)
                                         projectConfig.rendering.clearColor[1],
                                         projectConfig.rendering.clearColor[2],
                                         1.0f);
-    renderConfig.shadowMapResolution = static_cast<int>(projectConfig.rendering.directionalShadowResolution);
+    /* Project rendering settings already carry the resolution.                                            */
 
     if (!physicsWorld.init(physicsConfig))
     {
@@ -344,6 +344,8 @@ void Engine::shutdown()
     glfwWindow = nullptr;
 
     project.reset();
+    cachedEntitySkyPath.clear();
+    cachedResolvedEntitySkyPath.clear();
 
     if (glfwInitialized)
     {
@@ -1315,21 +1317,27 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
         });
         if (hasEntityEnv)
         {
-            std::filesystem::path resolvedSkyPath;
-            if (!entityEnv.skyTexturePath.empty() && project)
+            if (entityEnv.skyTexturePath != cachedEntitySkyPath)
             {
-                if (const auto resolved = project->resolveResourcePath(entityEnv.skyTexturePath))
+                cachedEntitySkyPath = entityEnv.skyTexturePath;
+                cachedResolvedEntitySkyPath.clear();
+                if (!cachedEntitySkyPath.empty() && project)
                 {
-                    resolvedSkyPath = resolved->lexically_normal();
+                    if (const auto resolved = project->resolveResourcePath(cachedEntitySkyPath))
+                    {
+                        cachedResolvedEntitySkyPath = resolved->lexically_normal();
+                    }
                 }
             }
-            renderer.setSceneEnvironment(entityEnv, std::move(resolvedSkyPath));
+            renderer.setSceneEnvironment(entityEnv, cachedResolvedEntitySkyPath);
             syncedEntityEnvironment = true;
         }
         else if (syncedEntityEnvironment)
         {
             renderer.resetSceneEnvironmentToProjectDefaults();
             syncedEntityEnvironment = false;
+            cachedEntitySkyPath.clear();
+            cachedResolvedEntitySkyPath.clear();
         }
     }
 

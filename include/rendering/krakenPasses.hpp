@@ -1,9 +1,14 @@
 #pragma once
 
+#include <cstddef>
+#include <utility>
+#include <vector>
+
 #include <glad.h>
 
 #include "grid.hpp"
 #include "renderPass.hpp"
+#include "sceneUniforms.hpp"
 #include "shader.hpp"
 #include "texture.hpp"
 
@@ -19,6 +24,20 @@ class ShadowPass final : public RenderPass
     bool init(RenderContext &ctx) override;
     void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
     void shutdown() override;
+
+  private:
+    struct CachedShadowCaster
+    {
+      const Renderable *renderable = nullptr;
+      Scene::AABB worldBounds{};
+      bool mirrored = false;
+      std::uint64_t geometryHash = 0;
+    };
+
+    std::vector<CachedShadowCaster> cachedCasters_{};
+    std::vector<std::size_t> intersectingIndices_{};
+    std::array<std::uint64_t, KRAKEN_MAX_POINT_SHADOWS> cachedPointHashes_{};
+    std::array<std::uint64_t, KRAKEN_MAX_SPOT_SHADOWS> cachedSpotHashes_{};
 };
 
 class DepthPrepass final : public RenderPass
@@ -141,6 +160,7 @@ class DebugLinePass final : public RenderPass
     Shader lineShader_{};
     GLuint lineVAO_ = 0;
     GLuint lineVBO_ = 0;
+    GLsizeiptr lineVboCapacity_ = 0;
 };
 
 class EditorOverlayPass final : public RenderPass
@@ -159,11 +179,22 @@ class EditorOverlayPass final : public RenderPass
     Shader overlayShader_{};
     GLuint overlayVAO_ = 0;
     GLuint overlayVBO_ = 0;
+    GLsizeiptr overlayVboCapacity_ = 0;
 
     Shader billboardShader_{};
     Texture lightGizmoAtlas_{};
     GLuint billboardVAO_ = 0;
     GLuint billboardVBO_ = 0;
+    GLsizeiptr billboardVboCapacity_ = 0;
+    struct BillboardVertex
+    {
+        glm::vec3 pos;
+        glm::vec2 uv;
+        glm::vec4 color;
+    };
+    std::vector<std::pair<float, std::size_t>> billboardOrder_{};
+    std::vector<BillboardVertex> billboardVertices_{};
+    std::vector<const Renderable *> outlineRenderables_{};
 
     void drawBillboardIcons(std::span<const BillboardIcon> icons, const RenderView &view);
 

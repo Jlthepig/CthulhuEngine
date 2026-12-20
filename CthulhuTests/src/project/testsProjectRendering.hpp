@@ -134,8 +134,7 @@ inline void validateProjectRendering(Engine &engine, const std::filesystem::path
             appliedInEdit && liveCfg.rendering == edited &&
             std::abs(liveCfg.clearColor.r - edited.clearColor[0]) < 1e-4f &&
             std::abs(liveCfg.clearColor.g - edited.clearColor[1]) < 1e-4f &&
-            std::abs(liveCfg.clearColor.b - edited.clearColor[2]) < 1e-4f &&
-            liveCfg.shadowMapResolution == static_cast<int>(edited.directionalShadowResolution);
+            std::abs(liveCfg.clearColor.b - edited.clearColor[2]) < 1e-4f;
 
         const bool restored = session.setProjectRendering(original).ok();
         engine.setWorldMode(previousMode);

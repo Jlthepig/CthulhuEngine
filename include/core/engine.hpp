@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -301,6 +302,8 @@ class Engine
     bool syncedEntitySpotLights = false;
     bool syncedEntityAreaLights = false;
     bool syncedEntityEnvironment = false;
+    std::string cachedEntitySkyPath;
+    std::filesystem::path cachedResolvedEntitySkyPath;
     int viewportX{};
     int viewportY{};
     int viewportWidth{};

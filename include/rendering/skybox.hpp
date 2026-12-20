@@ -50,8 +50,6 @@ class Skybox
     unsigned int captureRBO = 0;
     unsigned int irradianceMap = 0;
     unsigned int prefilterMap = 0;
-    unsigned int cubeVAO = 0;
-    unsigned int cubeVBO = 0;
 
     Mesh cubeMesh;
     Shader equirectShader;
@@ -63,7 +61,6 @@ class Skybox
     void convertToCubemap();
     void generateIrradianceMap();
     void generatePrefilterMap();
-    void renderCube();
 
     std::filesystem::path engineResourceRoot;
     std::filesystem::path activeHdrPath;

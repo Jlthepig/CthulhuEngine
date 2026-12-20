@@ -192,38 +192,39 @@ void Shader::use()
     glUseProgram(shaderProgram);
 }
 
-GLint Shader::getUniformLocation(const std::string &name)
+GLint Shader::getUniformLocation(std::string_view name)
 {
     auto it = uniformCache.find(name);
     if (it != uniformCache.end())
         return it->second;
 
-    GLint loc = glGetUniformLocation(shaderProgram, name.c_str());
-    uniformCache[name] = loc;
+    std::string key(name);
+    GLint loc = glGetUniformLocation(shaderProgram, key.c_str());
+    uniformCache.emplace(std::move(key), loc);
     return loc;
 }
 
-void Shader::setInt(const std::string &name, int value)
+void Shader::setInt(std::string_view name, int value)
 {
     glUniform1i(getUniformLocation(name), value);
 }
 
-void Shader::setMat4(const std::string &name, const glm::mat4 &matrix)
+void Shader::setMat4(std::string_view name, const glm::mat4 &matrix)
 {
     glUniformMatrix4fv(getUniformLocation(name), 1, GL_FALSE, glm::value_ptr(matrix));
 }
 
-void Shader::setVec3(const std::string &name, const glm::vec3 &value)
+void Shader::setVec3(std::string_view name, const glm::vec3 &value)
 {
     glUniform3fv(getUniformLocation(name), 1, glm::value_ptr(value));
 }
 
-void Shader::setVec4(const std::string &name, const glm::vec4 &value)
+void Shader::setVec4(std::string_view name, const glm::vec4 &value)
 {
     glUniform4fv(getUniformLocation(name), 1, glm::value_ptr(value));
 }
 
-void Shader::setFloat(const std::string &name, float value)
+void Shader::setFloat(std::string_view name, float value)
 {
     glUniform1f(getUniformLocation(name), value);
 }

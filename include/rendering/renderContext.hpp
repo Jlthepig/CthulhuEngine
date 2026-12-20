@@ -47,6 +47,7 @@ class RenderContext
     void bindDefaultMaterial(Shader &shader);
     void bindPrepassMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures);
     void bindDefaultPrepassMaterial(Shader &shader);
+    void resetMaterialBindCache() noexcept;
 
     void bindPrepassFramebuffer();
 
@@ -279,6 +280,15 @@ class RenderContext
     bool pointShadowLimitWarningLogged_ = false;
     bool spotShadowLimitWarningLogged_ = false;
     bool initialized_ = false;
+    bool sceneUniformsUploaded_ = false;
+    bool uploadedTiledCullingState_ = false;
+
+    unsigned int cachedMaterialShader_ = 0;
+    const Material *cachedMaterialPtr_ = nullptr;
+    bool cachedDefaultMaterial_ = false;
+    GLuint cachedBaseTex_ = 0;
+    GLuint cachedMrTex_ = 0;
+    GLuint cachedNormalTex_ = 0;
 
     bool ensurePrepassTarget(unsigned int width, unsigned int height);
     void destroyPrepassTarget();

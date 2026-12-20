@@ -231,13 +231,6 @@ vec3 evaluateDirectPBR(vec3 N, vec3 V, vec3 L, vec3 albedo, float metallic, floa
     return (kD * albedo / PI + specular) * radiance * NdotL;
 }
 
-const vec3 POINT_PCF_OFFSETS[20] = vec3[20](
-    vec3( 1.0,  1.0,  1.0), vec3( 1.0, -1.0,  1.0), vec3(-1.0, -1.0,  1.0), vec3(-1.0,  1.0,  1.0),
-    vec3( 1.0,  1.0, -1.0), vec3( 1.0, -1.0, -1.0), vec3(-1.0, -1.0, -1.0), vec3(-1.0,  1.0, -1.0),
-    vec3( 1.0,  1.0,  0.0), vec3( 1.0, -1.0,  0.0), vec3(-1.0, -1.0,  0.0), vec3(-1.0,  1.0,  0.0),
-    vec3( 1.0,  0.0,  1.0), vec3(-1.0,  0.0,  1.0), vec3( 1.0,  0.0, -1.0), vec3(-1.0,  0.0, -1.0),
-    vec3( 0.0,  1.0,  1.0), vec3( 0.0, -1.0,  1.0), vec3( 0.0, -1.0, -1.0), vec3( 0.0,  1.0, -1.0));
-
 float calculatePointShadow(int shadowSlot, vec3 fragPos, vec3 lightPos, float lightRadius, vec3 Ng) {
     if (shadowSlot < 0 || shadowSlot >= pointShadowCount) {
         return 0.0;
@@ -258,15 +251,27 @@ float calculatePointShadow(int shadowSlot, vec3 fragPos, vec3 lightPos, float li
     float viewDist = length(viewPos - fragPos);
     float diskRadius = (0.012 + (viewDist / max(farPlane, 1.0)) * 0.035);
     float bias = max(0.015 * (1.0 - NdotL), 0.005) + currentDepth * 0.004;
+
+    // Build an orthonormal basis perpendicular to fragToLight and rotate an 8-tap Poisson disk
+    vec3 dir = fragToLight / max(currentDepth, 0.0001);
+    vec3 upVec = abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent = normalize(cross(upVec, dir));
+    vec3 bitangent = cross(dir, tangent);
+    float angle = interleavedGradientNoise(gl_FragCoord.xy) * 6.2831853;
+    float c = cos(angle);
+    float s = sin(angle);
+    mat2 rot = mat2(c, -s, s, c);
+
     float shadow = 0.0;
-    for (int i = 0; i < 20; ++i) {
-        vec3 sampleDir = fragToLight + POINT_PCF_OFFSETS[i] * diskRadius;
+    for (int i = 0; i < 8; ++i) {
+        vec2 o = (rot * POISSON_DISK[i * 2]) * diskRadius;
+        vec3 sampleDir = fragToLight + tangent * o.x + bitangent * o.y;
         float closestDepth = texture(uPointShadowMaps, vec4(sampleDir, float(shadowSlot))).r * farPlane;
         if (currentDepth - bias > closestDepth) {
             shadow += 1.0;
         }
     }
-    return shadow / 20.0;
+    return shadow * 0.125;
 }
 
 float calculateSpotShadow(int shadowSlot, vec3 fragPos, vec3 Ng, vec3 L) {
@@ -308,6 +313,9 @@ vec3 shadePointLight(uint idx, vec3 N, vec3 Ng, vec3 V, vec3 albedo, float metal
         return vec3(0.0);
     }
     vec3 L = lightOffset / max(dist, 0.0001);
+    if (dot(N, L) <= 0.0) {
+        return vec3(0.0);
+    }
     float dOverR = dist / radius;
     float window = clamp(1.0 - dOverR * dOverR * dOverR * dOverR, 0.0, 1.0);
     float attenuation = (window * window) /
@@ -327,6 +335,9 @@ vec3 shadeSpotLight(uint idx, vec3 N, vec3 Ng, vec3 V, vec3 albedo, float metall
         return vec3(0.0);
     }
     vec3 L = lightOffset / max(dist, 0.0001);
+    if (dot(N, L) <= 0.0) {
+        return vec3(0.0);
+    }
     vec3 spotDir = normalize(spotLights[idx].directionInnerCos.xyz);
     float cosTheta = dot(-L, spotDir);
     float innerCos = spotLights[idx].directionInnerCos.w;
@@ -487,25 +498,17 @@ void main() {
         Ng = -Ng;
     }
 
-    // 3. Directional Light
-    {
+        // 3. Directional Light
+    if (lightIntensity > 0.0) {
         vec3 L = normalize(-lightDir);
-        float shadow = calculateCascadedShadow(FragPos, Ng, L);
-        vec3 radiance = lightColor * lightIntensity * (1.0 - shadow);
-        Lo += evaluateDirectPBR(N, V, L, albedo, metallic, roughness, F0, radiance);
+        if (dot(N, L) > 0.0) {
+            float shadow = calculateCascadedShadow(FragPos, Ng, L);
+            vec3 radiance = lightColor * lightIntensity * (1.0 - shadow);
+            Lo += evaluateDirectPBR(N, V, L, albedo, metallic, roughness, F0, radiance);
+        }
     }
 
-    // 4. Local Lights (Kraken Tiled Forward+ Point & Spot)
-    float ltcNdotV = clamp(dot(N, V), 0.0, 1.0);
-    vec2 ltcUv = vec2(roughness, sqrt(1.0 - ltcNdotV)) * LTC_LUT_SCALE + LTC_LUT_BIAS;
-    vec4 ltcT1 = texture(uLTCMat, ltcUv);
-    vec4 ltcT2 = texture(uLTCMag, ltcUv);
-    mat3 ltcMinv = mat3(
-        vec3(ltcT1.x, 0.0, ltcT1.y),
-        vec3(    0.0, 1.0,     0.0),
-        vec3(ltcT1.z, 0.0, ltcT1.w)
-    );
-
+    // 4. Local Lights (Kraken Tiled Forward+ Point, Spot & Area)
     if (uUseTiledLighting != 0 && tiledCullingEnabled != 0 && tileCountX > 0 && tileCountY > 0) {
         uvec2 tileCoord = min(uvec2(gl_FragCoord.xy) / uvec2(TILE_SIZE), uvec2(uint(tileCountX - 1), uint(tileCountY - 1)));
         uint tileIndex = tileCoord.y * uint(tileCountX) + tileCoord.x;
@@ -521,8 +524,19 @@ void main() {
         }
 
         uint tileAreaCount = min(tileAreaLights[tileIndex].count, MAX_LIGHTS_PER_TILE);
-        for (uint i = 0u; i < tileAreaCount; ++i) {
-            Lo += shadeAreaLight(tileAreaLights[tileIndex].indices[i], N, V, albedo, metallic, roughness, F0, ltcMinv, ltcT2);
+        if (tileAreaCount > 0u) {
+            float ltcNdotV = clamp(dot(N, V), 0.0, 1.0);
+            vec2 ltcUv = vec2(roughness, sqrt(1.0 - ltcNdotV)) * LTC_LUT_SCALE + LTC_LUT_BIAS;
+            vec4 ltcT1 = texture(uLTCMat, ltcUv);
+            vec4 ltcT2 = texture(uLTCMag, ltcUv);
+            mat3 ltcMinv = mat3(
+                vec3(ltcT1.x, 0.0, ltcT1.y),
+                vec3(    0.0, 1.0,     0.0),
+                vec3(ltcT1.z, 0.0, ltcT1.w)
+            );
+            for (uint i = 0u; i < tileAreaCount; ++i) {
+                Lo += shadeAreaLight(tileAreaLights[tileIndex].indices[i], N, V, albedo, metallic, roughness, F0, ltcMinv, ltcT2);
+            }
         }
     } else {
         for (uint i = 0u; i < uint(max(pointLightCount, 0)); ++i) {
@@ -531,8 +545,20 @@ void main() {
         for (uint i = 0u; i < uint(max(spotLightCount, 0)); ++i) {
             Lo += shadeSpotLight(i, N, Ng, V, albedo, metallic, roughness, F0);
         }
-        for (uint i = 0u; i < uint(max(areaLightCount, 0)); ++i) {
-            Lo += shadeAreaLight(i, N, V, albedo, metallic, roughness, F0, ltcMinv, ltcT2);
+        uint totalArea = uint(max(areaLightCount, 0));
+        if (totalArea > 0u) {
+            float ltcNdotV = clamp(dot(N, V), 0.0, 1.0);
+            vec2 ltcUv = vec2(roughness, sqrt(1.0 - ltcNdotV)) * LTC_LUT_SCALE + LTC_LUT_BIAS;
+            vec4 ltcT1 = texture(uLTCMat, ltcUv);
+            vec4 ltcT2 = texture(uLTCMag, ltcUv);
+            mat3 ltcMinv = mat3(
+                vec3(ltcT1.x, 0.0, ltcT1.y),
+                vec3(    0.0, 1.0,     0.0),
+                vec3(ltcT1.z, 0.0, ltcT1.w)
+            );
+            for (uint i = 0u; i < totalArea; ++i) {
+                Lo += shadeAreaLight(i, N, V, albedo, metallic, roughness, F0, ltcMinv, ltcT2);
+            }
         }
     }
 

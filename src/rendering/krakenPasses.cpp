@@ -7,6 +7,7 @@
 
 #include <ext/matrix_transform.hpp>
 
+#include "ext/matrix_clip_space.hpp"
 #include "log_utils.hpp"
 #include "model.hpp"
 #include "renderContext.hpp"
@@ -21,20 +22,89 @@ static_assert(std::is_standard_layout_v<OverlayVertex>);
 
 // <<<< ShadowPass >>>>
 
+namespace
+{
+constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ull;
+constexpr std::uint64_t kFnvPrime = 1099511628211ull;
+
+inline std::uint64_t hashBytes(std::uint64_t seed, const void *data, std::size_t size) noexcept
+{
+    const auto *bytes = static_cast<const unsigned char *>(data);
+    std::uint64_t h = seed;
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        h ^= static_cast<std::uint64_t>(bytes[i]);
+        h *= kFnvPrime;
+    }
+    return h;
+}
+
+template <typename T> inline std::uint64_t hashValue(std::uint64_t seed, const T &value) noexcept
+{
+    return hashBytes(seed, &value, sizeof(T));
+}
+
+inline bool aabbIntersectsSphere(const Scene::AABB &box, const glm::vec3 &center, float radius) noexcept
+{
+    const glm::vec3 closest = glm::clamp(center, box.min, box.max);
+    const glm::vec3 diff = center - closest;
+    return glm::dot(diff, diff) <= radius * radius;
+}
+} // namespace
 
 bool ShadowPass::init(RenderContext &)
 {
+    cachedPointHashes_.fill(0);
+    cachedSpotHashes_.fill(0);
     return true;
 }
 
 void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
-    const auto drawShadowCaster = [](const Renderable &renderable, Shader &depthShader) {
+    // 1. Precompute world AABB, mirrored flag, and geometry hash once per renderable
+    cachedCasters_.clear();
+    cachedCasters_.reserve(scene.renderables.size());
+    for (const auto &renderable : scene.renderables)
+    {
         if (!renderable.model)
         {
-            return;
+            continue;
         }
-        glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
+        CachedShadowCaster caster{};
+        caster.renderable = &renderable;
+        caster.worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
+        caster.mirrored = glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f;
+
+        std::uint64_t h = kFnvOffsetBasis;
+        const auto modelPtr = reinterpret_cast<std::uintptr_t>(renderable.model);
+        h = hashValue(h, modelPtr);
+        h = hashBytes(h, &renderable.modelMatrix, sizeof(glm::mat4));
+        caster.geometryHash = h;
+        cachedCasters_.push_back(caster);
+    }
+
+    bool cullEnabled = true;
+    bool frontFaceCW = false;
+    const auto resetRasterState = [&]() {
+        if (!cullEnabled)
+        {
+            glEnable(GL_CULL_FACE);
+            cullEnabled = true;
+        }
+        if (frontFaceCW)
+        {
+            glFrontFace(GL_CCW);
+            frontFaceCW = false;
+        }
+    };
+
+    const auto drawShadowCaster = [&](const CachedShadowCaster &caster, Shader &depthShader) {
+        const Renderable &renderable = *caster.renderable;
+        if (caster.mirrored != frontFaceCW)
+        {
+            glFrontFace(caster.mirrored ? GL_CW : GL_CCW);
+            frontFaceCW = caster.mirrored;
+        }
         depthShader.setMat4("model", renderable.modelMatrix);
         const auto &materials = renderable.model->materials;
         for (auto &mesh : renderable.model->meshes)
@@ -49,44 +119,98 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
                 }
                 doubleSided = mat.doubleSided;
             }
-            if (doubleSided)
-                glDisable(GL_CULL_FACE);
-            else
-                glEnable(GL_CULL_FACE);
+            const bool wantCull = !doubleSided;
+            if (wantCull != cullEnabled)
+            {
+                if (wantCull)
+                    glEnable(GL_CULL_FACE);
+                else
+                    glDisable(GL_CULL_FACE);
+                cullEnabled = wantCull;
+            }
             mesh.draw();
         }
     };
 
+    // 2. Directional Cascaded Shadow Maps (frustum-culled per cascade)
     auto &shadowMap = ctx.shadowMap();
     shadowMap.updateCascades(view, scene.sunLight.direction);
     if (scene.sunLight.castShadows && scene.sunLight.intensity > 0.0f)
     {
-        const unsigned int cascades = shadowMap.getCascadeCount();
-        for (unsigned int cascade = 0; cascade < cascades; ++cascade)
-        {
-            shadowMap.beginCascade(cascade);
-            for (const auto &renderable : scene.renderables)
-            {
-                drawShadowCaster(renderable, shadowMap.getDepthShader());
-            }
-        }
         glEnable(GL_CULL_FACE);
         glFrontFace(GL_CCW);
+        cullEnabled = true;
+        frontFaceCW = false;
+
+        const unsigned int cascades = shadowMap.getCascadeCount();
+        const auto &cascadeMatrices = shadowMap.getCascadeMatrices();
+        for (unsigned int cascade = 0; cascade < cascades; ++cascade)
+        {
+            Scene::Frustum cascadeFrustum{};
+            cascadeFrustum.extractFromMatrix(cascadeMatrices[cascade]);
+
+            shadowMap.beginCascade(cascade);
+            for (const auto &caster : cachedCasters_)
+            {
+                if (!cascadeFrustum.testAABB(caster.worldBounds.min, caster.worldBounds.max))
+                {
+                    continue;
+                }
+                drawShadowCaster(caster, shadowMap.getDepthShader());
+            }
+        }
+        resetRasterState();
         shadowMap.endPass();
     }
 
+    // 3. Point Light Shadows (sphere + face frustum-culled + static slot caching)
     auto &pointShadowMap = ctx.pointShadowMap();
     const auto pointShadowIndices = ctx.pointShadowLightIndices();
+    for (std::size_t slot = pointShadowIndices.size(); slot < KRAKEN_MAX_POINT_SHADOWS; ++slot)
+    {
+        cachedPointHashes_[slot] = 0;
+    }
+
     for (std::size_t slot = 0; slot < pointShadowIndices.size(); ++slot)
     {
         const std::size_t lightIndex = pointShadowIndices[slot];
         if (lightIndex >= scene.pointLights.size())
         {
+            cachedPointHashes_[slot] = 0;
             continue;
         }
+
         const PointLight &light = scene.pointLights[lightIndex];
         const glm::vec3 lightPos = light.position;
         const float farPlane = std::max(light.radius, 0.5f);
+
+        intersectingIndices_.clear();
+        std::uint64_t slotHash = kFnvOffsetBasis;
+        slotHash = hashValue(slotHash, pointShadowMap.getResolution());
+        slotHash = hashValue(slotHash, pointShadowMap.getAllocatedCubeCount());
+        slotHash = hashValue(slotHash, pointShadowMap.getDepthCubeMapArray());
+        slotHash = hashValue(slotHash, lightPos);
+        slotHash = hashValue(slotHash, farPlane);
+
+        for (std::size_t cIdx = 0; cIdx < cachedCasters_.size(); ++cIdx)
+        {
+            if (aabbIntersectsSphere(cachedCasters_[cIdx].worldBounds, lightPos, farPlane))
+            {
+                intersectingIndices_.push_back(cIdx);
+                slotHash = hashValue(slotHash, cachedCasters_[cIdx].geometryHash);
+            }
+        }
+        if (slotHash == 0)
+        {
+            slotHash = 1;
+        }
+
+        if (cachedPointHashes_[slot] == slotHash)
+        {
+            continue;
+        }
+
+        const glm::mat4 faceProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, farPlane);
         const glm::mat4 captureViews[6] = {
             glm::lookAt(lightPos, lightPos + glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
             glm::lookAt(lightPos, lightPos + glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
@@ -96,44 +220,104 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
             glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
         };
 
+        glEnable(GL_CULL_FACE);
+        glFrontFace(GL_CCW);
+        cullEnabled = true;
+        frontFaceCW = false;
+
         pointShadowMap.beginPass(slot, lightPos, 0.1f, farPlane);
         for (int face = 0; face < 6; ++face)
         {
+            Scene::Frustum faceFrustum{};
+            faceFrustum.extractFromMatrix(faceProj * captureViews[face]);
+
             pointShadowMap.bindFace(face, captureViews[face]);
-            for (const auto &renderable : scene.renderables)
+            for (const std::size_t cIdx : intersectingIndices_)
             {
-                drawShadowCaster(renderable, pointShadowMap.getDepthShader());
+                const auto &caster = cachedCasters_[cIdx];
+                if (!faceFrustum.testAABB(caster.worldBounds.min, caster.worldBounds.max))
+                {
+                    continue;
+                }
+                drawShadowCaster(caster, pointShadowMap.getDepthShader());
             }
         }
-        glEnable(GL_CULL_FACE);
-        glFrontFace(GL_CCW);
+        resetRasterState();
         pointShadowMap.endPass();
+        cachedPointHashes_[slot] = slotHash;
     }
 
+    // 4. Spot Light Shadows (frustum-culled + static slot caching)
     auto &spotShadowMap = ctx.spotShadowMap();
     const auto spotShadowIndices = ctx.spotShadowLightIndices();
+    for (std::size_t slot = spotShadowIndices.size(); slot < KRAKEN_MAX_SPOT_SHADOWS; ++slot)
+    {
+        cachedSpotHashes_[slot] = 0;
+    }
+
     for (std::size_t slot = 0; slot < spotShadowIndices.size(); ++slot)
     {
         const std::size_t lightIndex = spotShadowIndices[slot];
         if (lightIndex >= scene.spotLights.size())
         {
+            cachedSpotHashes_[slot] = 0;
             continue;
         }
+
         const SpotLight &light = scene.spotLights[lightIndex];
         spotShadowMap.updateLightMatrix(slot, light);
-        spotShadowMap.beginPass(slot);
-        for (const auto &renderable : scene.renderables)
+        const glm::mat4 &lightMat = spotShadowMap.getLightMatrices()[slot];
+
+        Scene::Frustum spotFrustum{};
+        spotFrustum.extractFromMatrix(lightMat);
+
+        intersectingIndices_.clear();
+        std::uint64_t slotHash = kFnvOffsetBasis;
+        slotHash = hashValue(slotHash, spotShadowMap.getResolution());
+        slotHash = hashValue(slotHash, spotShadowMap.getAllocatedCount());
+        slotHash = hashValue(slotHash, spotShadowMap.getDepthMap());
+        slotHash = hashBytes(slotHash, &lightMat, sizeof(glm::mat4));
+
+        for (std::size_t cIdx = 0; cIdx < cachedCasters_.size(); ++cIdx)
         {
-            drawShadowCaster(renderable, spotShadowMap.getDepthShader());
+            if (spotFrustum.testAABB(cachedCasters_[cIdx].worldBounds.min, cachedCasters_[cIdx].worldBounds.max))
+            {
+                intersectingIndices_.push_back(cIdx);
+                slotHash = hashValue(slotHash, cachedCasters_[cIdx].geometryHash);
+            }
         }
+        if (slotHash == 0)
+        {
+            slotHash = 1;
+        }
+
+        if (cachedSpotHashes_[slot] == slotHash)
+        {
+            continue;
+        }
+
         glEnable(GL_CULL_FACE);
         glFrontFace(GL_CCW);
+        cullEnabled = true;
+        frontFaceCW = false;
+
+        spotShadowMap.beginPass(slot);
+        for (const std::size_t cIdx : intersectingIndices_)
+        {
+            drawShadowCaster(cachedCasters_[cIdx], spotShadowMap.getDepthShader());
+        }
+        resetRasterState();
         spotShadowMap.endPass();
+        cachedSpotHashes_[slot] = slotHash;
     }
 }
 
 void ShadowPass::shutdown()
 {
+    cachedCasters_.clear();
+    intersectingIndices_.clear();
+    cachedPointHashes_.fill(0);
+    cachedSpotHashes_.fill(0);
 }
 
 // <<<< DepthPrepass >>>>
@@ -169,6 +353,7 @@ void DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const R
 
     prepassShader_.use();
     ctx.uploadSceneUniforms(scene, view);
+    ctx.resetMaterialBindCache();
 
     if (scene.queues)
     {
@@ -309,6 +494,7 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
     ctx.uploadSceneUniforms(scene, view);
     basicShader_.setInt("uUseTiledLighting", ctx.tileCullingCompleted() ? 1 : 0);
     ctx.bindPbrGlobalTextures();
+    ctx.resetMaterialBindCache();
 
     glDisable(GL_BLEND);
 
@@ -427,6 +613,7 @@ void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scen
     ctx.uploadSceneUniforms(scene, view);
     transparentShader_.setInt("uUseTiledLighting", 0);
     ctx.bindPbrGlobalTextures();
+    ctx.resetMaterialBindCache();
 
     for (const auto &item : scene.queues->transparent)
     {
@@ -611,6 +798,7 @@ bool DebugLinePass::init(RenderContext &ctx)
     glBindVertexArray(lineVAO_);
     glBindBuffer(GL_ARRAY_BUFFER, lineVBO_);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(DebugVertex) * 1000), nullptr, GL_DYNAMIC_DRAW);
+    lineVboCapacity_ = static_cast<GLsizeiptr>(sizeof(DebugVertex) * 1000);
 
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(DebugVertex)), nullptr);
@@ -664,8 +852,15 @@ void DebugLinePass::execute(RenderContext &, const RenderScene &scene, const Ren
             glBindVertexArray(lineVAO_);
             glBindBuffer(GL_ARRAY_BUFFER, lineVBO_);
             const auto bytes = static_cast<GLsizeiptr>(debugLines.size() * sizeof(DebugVertex));
-            glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_DYNAMIC_DRAW);
-            glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, debugLines.data());
+            if (bytes > lineVboCapacity_)
+            {
+                glBufferData(GL_ARRAY_BUFFER, bytes, debugLines.data(), GL_DYNAMIC_DRAW);
+                lineVboCapacity_ = bytes;
+            }
+            else
+            {
+                glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, debugLines.data());
+            }
 
             glLineWidth(3.0f);
             glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(debugLines.size()));
@@ -691,6 +886,7 @@ void DebugLinePass::shutdown()
         glDeleteBuffers(1, &lineVBO_);
         lineVBO_ = 0;
     }
+    lineVboCapacity_ = 0;
 }
 
 // <<<< EditorOverlayPass >>>>
@@ -768,29 +964,24 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
         return;
     }
 
-    struct BillboardVertex
-    {
-        glm::vec3 pos;
-        glm::vec2 uv;
-        glm::vec4 color;
-    };
-
     const glm::vec3 camRight{view.view[0][0], view.view[1][0], view.view[2][0]};
     const glm::vec3 camUp{view.view[0][1], view.view[1][1], view.view[2][1]};
 
-    std::vector<std::pair<float, std::size_t>> order;
-    order.reserve(icons.size());
+    billboardOrder_.clear();
+    billboardOrder_.reserve(icons.size());
     for (std::size_t i = 0; i < icons.size(); ++i)
     {
         const glm::vec3 d = icons[i].position - view.cameraPosition;
-        order.emplace_back(glm::dot(d, d), i);
+        billboardOrder_.emplace_back(glm::dot(d, d), i);
     }
-    std::sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    std::sort(billboardOrder_.begin(),
+              billboardOrder_.end(),
+              [](const auto &a, const auto &b) { return a.first > b.first; });
 
-    std::vector<BillboardVertex> vertices;
-    vertices.reserve(icons.size() * 6);
+    billboardVertices_.clear();
+    billboardVertices_.reserve(icons.size() * 6);
 
-    for (const auto &[distSq, idx] : order)
+    for (const auto &[distSq, idx] : billboardOrder_)
     {
         const auto &icon = icons[idx];
         const float dist = std::sqrt(std::max(distSq, 0.0f));
@@ -807,12 +998,12 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
         const glm::vec3 tr = icon.position + r + u;
         const glm::vec3 tl = icon.position - r + u;
 
-        vertices.push_back({bl, {u0, 0.0f}, icon.color});
-        vertices.push_back({br, {u1, 0.0f}, icon.color});
-        vertices.push_back({tr, {u1, 1.0f}, icon.color});
-        vertices.push_back({bl, {u0, 0.0f}, icon.color});
-        vertices.push_back({tr, {u1, 1.0f}, icon.color});
-        vertices.push_back({tl, {u0, 1.0f}, icon.color});
+        billboardVertices_.push_back({bl, {u0, 0.0f}, icon.color});
+        billboardVertices_.push_back({br, {u1, 0.0f}, icon.color});
+        billboardVertices_.push_back({tr, {u1, 1.0f}, icon.color});
+        billboardVertices_.push_back({bl, {u0, 0.0f}, icon.color});
+        billboardVertices_.push_back({tr, {u1, 1.0f}, icon.color});
+        billboardVertices_.push_back({tl, {u0, 1.0f}, icon.color});
     }
 
     glEnable(GL_DEPTH_TEST);
@@ -830,11 +1021,18 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
 
     glBindVertexArray(billboardVAO_);
     glBindBuffer(GL_ARRAY_BUFFER, billboardVBO_);
-    const auto bytes = static_cast<GLsizeiptr>(vertices.size() * sizeof(BillboardVertex));
-    glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, vertices.data());
+    const auto bytes = static_cast<GLsizeiptr>(billboardVertices_.size() * sizeof(BillboardVertex));
+    if (bytes > billboardVboCapacity_)
+    {
+        glBufferData(GL_ARRAY_BUFFER, bytes, billboardVertices_.data(), GL_STREAM_DRAW);
+        billboardVboCapacity_ = bytes;
+    }
+    else
+    {
+        glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, billboardVertices_.data());
+    }
 
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(billboardVertices_.size()));
 
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -846,7 +1044,25 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
 
 void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView &view)
 {
+    outlineRenderables_.clear();
     if (scene.outlineTargets.empty() || outlineShader_.getId() == 0 || view.width == 0 || view.height == 0)
+    {
+        return;
+    }
+
+    for (const auto &renderable : scene.renderables)
+    {
+        if (!renderable.model)
+        {
+            continue;
+        }
+        if (std::find(scene.outlineTargets.begin(), scene.outlineTargets.end(), renderable.entityId) !=
+            scene.outlineTargets.end())
+        {
+            outlineRenderables_.push_back(&renderable);
+        }
+    }
+    if (outlineRenderables_.empty())
     {
         return;
     }
@@ -865,22 +1081,12 @@ void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView 
     outlineShader_.setVec3("outlineColor", glm::vec3(1.0f, 0.45f, 0.0f));
 
     const auto drawSelected = [&]() {
-        for (const auto &renderable : scene.renderables)
+        for (const Renderable *renderable : outlineRenderables_)
         {
-            if (!renderable.model)
-            {
-                continue;
-            }
-            if (std::find(scene.outlineTargets.begin(), scene.outlineTargets.end(), renderable.entityId) ==
-                scene.outlineTargets.end())
-            {
-                continue;
-            }
+            glFrontFace(glm::determinant(glm::mat3(renderable->modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
+            outlineShader_.setMat4("mvp", view.viewProjection * renderable->modelMatrix);
 
-            glFrontFace(glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
-            outlineShader_.setMat4("mvp", view.viewProjection * renderable.modelMatrix);
-
-            for (auto &mesh : renderable.model->meshes)
+            for (auto &mesh : renderable->model->meshes)
             {
                 mesh.draw();
             }
@@ -960,8 +1166,15 @@ void EditorOverlayPass::drawOverlayTriangles(std::span<const OverlayVertex> vert
     glBindBuffer(GL_ARRAY_BUFFER, overlayVBO_);
 
     const auto bytes = static_cast<GLsizeiptr>(vertices.size_bytes());
-    glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, vertices.data());
+    if (bytes > overlayVboCapacity_)
+    {
+        glBufferData(GL_ARRAY_BUFFER, bytes, vertices.data(), GL_STREAM_DRAW);
+        overlayVboCapacity_ = bytes;
+    }
+    else
+    {
+        glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, vertices.data());
+    }
 
     const auto transparentTriangle = [&](std::size_t first) {
         return vertices[first].color.a < 1.0f || vertices[first + 1].color.a < 1.0f ||
@@ -1032,6 +1245,11 @@ void EditorOverlayPass::shutdown()
         glDeleteBuffers(1, &billboardVBO_);
         billboardVBO_ = 0;
     }
+    overlayVboCapacity_ = 0;
+    billboardVboCapacity_ = 0;
+    billboardOrder_.clear();
+    billboardVertices_.clear();
+    outlineRenderables_.clear();
 }
 
 // <<<< PresentPass >>>>
