@@ -17,6 +17,7 @@
 #include "shader.hpp"
 #include "shadowMap.hpp"
 #include "skybox.hpp"
+#include "spotShadowMap.hpp"
 #include "texture.hpp"
 
 namespace Cthulhu::Rendering
@@ -89,9 +90,29 @@ class RenderContext
         return shadowMap_;
     }
 
+    [[nodiscard]] const ShadowMap &shadowMap() const noexcept
+    {
+        return shadowMap_;
+    }
+
     [[nodiscard]] PointLightShadowMap &pointShadowMap() noexcept
     {
         return pointShadowMap_;
+    }
+
+    [[nodiscard]] const PointLightShadowMap &pointShadowMap() const noexcept
+    {
+        return pointShadowMap_;
+    }
+
+    [[nodiscard]] SpotLightShadowMap &spotShadowMap() noexcept
+    {
+        return spotShadowMap_;
+    }
+
+    [[nodiscard]] const SpotLightShadowMap &spotShadowMap() const noexcept
+    {
+        return spotShadowMap_;
     }
 
     [[nodiscard]] Skybox &skybox() noexcept
@@ -122,6 +143,21 @@ class RenderContext
     [[nodiscard]] std::size_t activeSpotLightCount() const noexcept
     {
         return activeSpotLightCount_;
+    }
+
+    [[nodiscard]] std::size_t activeSpotShadowCount() const noexcept
+    {
+        return activeSpotShadowCount_;
+    }
+
+    [[nodiscard]] std::span<const std::size_t> pointShadowLightIndices() const noexcept
+    {
+        return pointShadowLightIndices_;
+    }
+
+    [[nodiscard]] std::span<const std::size_t> spotShadowLightIndices() const noexcept
+    {
+        return spotShadowLightIndices_;
     }
 
     [[nodiscard]] unsigned int tileCountX() const noexcept
@@ -186,6 +222,7 @@ class RenderContext
     Framebuffer outputFramebuffer_{};
     ShadowMap shadowMap_{};
     PointLightShadowMap pointShadowMap_{};
+    SpotLightShadowMap spotShadowMap_{};
 
     Skybox skybox_{};
     std::filesystem::path defaultSkyHdrPath_{};
@@ -217,11 +254,14 @@ class RenderContext
     std::size_t maxPointLightCount_ = 0;
     std::size_t activePointLightCount_ = 0;
     std::size_t activePointShadowCount_ = 0;
+    std::vector<std::size_t> pointShadowLightIndices_{};
 
     std::vector<SpotLightGPU> spotLightStorage_{};
     std::size_t spotLightBufferCapacity_ = 0;
     std::size_t maxSpotLightCount_ = 0;
     std::size_t activeSpotLightCount_ = 0;
+    std::size_t activeSpotShadowCount_ = 0;
+    std::vector<std::size_t> spotShadowLightIndices_{};
 
     std::vector<AreaLightGPU> areaLightStorage_{};
     std::size_t areaLightBufferCapacity_ = 0;
@@ -237,6 +277,7 @@ class RenderContext
     bool spotLightLimitWarningLogged_ = false;
     bool areaLightLimitWarningLogged_ = false;
     bool pointShadowLimitWarningLogged_ = false;
+    bool spotShadowLimitWarningLogged_ = false;
     bool initialized_ = false;
 
     bool ensurePrepassTarget(unsigned int width, unsigned int height);

@@ -116,12 +116,13 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    shadowMap_.init(static_cast<unsigned int>(config_.shadowMapResolution),
-                    static_cast<unsigned int>(config_.shadowMapResolution),
+    shadowMap_.init(config_.rendering.directionalShadowResolution,
+                    config_.rendering.directionalShadowCascades,
                     config_.engineResourceRoot);
-    pointShadowMap_.init(static_cast<unsigned int>(config_.shadowMapResolution),
-                         static_cast<unsigned int>(config_.shadowMapResolution),
+    pointShadowMap_.init(config_.rendering.localShadowResolution,
+                         config_.rendering.localShadowResolution,
                          config_.engineResourceRoot);
+    spotShadowMap_.init(config_.rendering.localShadowResolution, config_.engineResourceRoot);
 
     generateBrdfLUT();
     loadLtcLuts();
@@ -302,6 +303,9 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
         return false;
     }
 
+    shadowMap_.configure(config_.rendering.directionalShadowResolution, config_.rendering.directionalShadowCascades);
+    pointShadowMap_.configure(config_.rendering.localShadowResolution);
+    spotShadowMap_.configure(config_.rendering.localShadowResolution);
     syncSkybox(scene.environment.skyTexturePath, scene.resolvedSkyPath);
 
     depthPrepassCompleted_ = false;
@@ -316,17 +320,6 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
     activePointLightCount_ = uploadPointLights(scene.pointLights);
     activeSpotLightCount_ = uploadSpotLights(scene.spotLights);
     activeAreaLightCount_ = uploadAreaLights(scene.areaLights);
-
-    constexpr std::size_t maxLegacyPointShadowCasters = 8;
-    const std::size_t requestedShadows = std::min(activePointLightCount_, maxLegacyPointShadowCasters);
-    activePointShadowCount_ = pointShadowMap_.ensureCapacity(requestedShadows);
-    if (activePointShadowCount_ < activePointLightCount_ && !pointShadowLimitWarningLogged_)
-    {
-        Log::Print("POINT SHADOW ARRAY CAPACITY EXCEEDED; REMAINING POINT LIGHTS WILL BE UNSHADOWED",
-                   "RenderContext",
-                   LogType::LOG_WARNING);
-        pointShadowLimitWarningLogged_ = true;
-    }
 
     return true;
 }
@@ -344,14 +337,40 @@ std::size_t RenderContext::uploadPointLights(std::span<const PointLight> pointLi
         pointLightLimitWarningLogged_ = true;
     }
 
+    pointShadowLightIndices_.clear();
+    std::size_t requestedPointShadows = 0;
+    for (std::size_t i = 0; i < activeCount; ++i)
+    {
+        if (pointLights[i].castShadows && pointLights[i].intensity > 0.0f)
+        {
+            ++requestedPointShadows;
+        }
+    }
+
+    const std::size_t cappedPointShadows = std::min(requestedPointShadows, KRAKEN_MAX_POINT_SHADOWS);
+    activePointShadowCount_ = pointShadowMap_.ensureCapacity(cappedPointShadows);
+    if (requestedPointShadows > activePointShadowCount_ && !pointShadowLimitWarningLogged_)
+    {
+        Log::Print("POINT SHADOW ARRAY CAPACITY EXCEEDED; REMAINING POINT LIGHTS WILL BE UNSHADOWED",
+                   "RenderContext",
+                   LogType::LOG_WARNING);
+        pointShadowLimitWarningLogged_ = true;
+    }
+
     pointLightStorage_.resize(activeCount);
     for (std::size_t i = 0; i < activeCount; ++i)
     {
         const PointLight &light = pointLights[i];
         const float effectiveRadius = light.radius > 0.01f ? light.radius : 10.0f;
+        float shadowSlot = -1.0f;
+        if (light.castShadows && light.intensity > 0.0f && pointShadowLightIndices_.size() < activePointShadowCount_)
+        {
+            shadowSlot = static_cast<float>(pointShadowLightIndices_.size());
+            pointShadowLightIndices_.push_back(i);
+        }
         pointLightStorage_[i].position = glm::vec4(light.position, effectiveRadius);
         pointLightStorage_[i].colorIntensity = glm::vec4(light.color, light.intensity);
-        pointLightStorage_[i].attenuation = glm::vec4(light.constant, light.linear, light.quadratic, 0.0f);
+        pointLightStorage_[i].attenuation = glm::vec4(light.constant, light.linear, light.quadratic, shadowSlot);
     }
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, pointLightsSSBO_);
@@ -386,6 +405,26 @@ std::size_t RenderContext::uploadSpotLights(std::span<const SpotLight> spotLight
         spotLightLimitWarningLogged_ = true;
     }
 
+    spotShadowLightIndices_.clear();
+    std::size_t requestedSpotShadows = 0;
+    for (std::size_t i = 0; i < activeCount; ++i)
+    {
+        if (spotLights[i].castShadows && spotLights[i].intensity > 0.0f)
+        {
+            ++requestedSpotShadows;
+        }
+    }
+
+    const std::size_t cappedSpotShadows = std::min(requestedSpotShadows, KRAKEN_MAX_SPOT_SHADOWS);
+    activeSpotShadowCount_ = spotShadowMap_.ensureCapacity(cappedSpotShadows);
+    if (requestedSpotShadows > activeSpotShadowCount_ && !spotShadowLimitWarningLogged_)
+    {
+        Log::Print("SPOT SHADOW ARRAY CAPACITY EXCEEDED; REMAINING SPOT LIGHTS WILL BE UNSHADOWED",
+                   "RenderContext",
+                   LogType::LOG_WARNING);
+        spotShadowLimitWarningLogged_ = true;
+    }
+
     spotLightStorage_.resize(activeCount);
     for (std::size_t i = 0; i < activeCount; ++i)
     {
@@ -398,10 +437,17 @@ std::size_t RenderContext::uploadSpotLights(std::span<const SpotLight> spotLight
         const float innerCos = std::cos(glm::radians(innerDeg));
         const float outerCos = std::cos(glm::radians(outerDeg));
 
+        float shadowSlot = -1.0f;
+        if (light.castShadows && light.intensity > 0.0f && spotShadowLightIndices_.size() < activeSpotShadowCount_)
+        {
+            shadowSlot = static_cast<float>(spotShadowLightIndices_.size());
+            spotShadowLightIndices_.push_back(i);
+        }
+
         spotLightStorage_[i].positionRange = glm::vec4(light.position, range);
         spotLightStorage_[i].directionInnerCos = glm::vec4(dir, innerCos);
         spotLightStorage_[i].colorIntensity = glm::vec4(light.color, light.intensity);
-        spotLightStorage_[i].outerCosShadowPad = glm::vec4(outerCos, -1.0f, 0.0f, 0.0f);
+        spotLightStorage_[i].outerCosShadowPad = glm::vec4(outerCos, shadowSlot, 0.0f, 0.0f);
     }
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, spotLightsSSBO_);
@@ -563,6 +609,25 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
                                      static_cast<float>(scene.environment.ambientSource),
                                      std::max(scene.environment.backgroundEnergy, 0.0f));
 
+    const auto &csmMatrices = shadowMap_.getCascadeMatrices();
+    for (unsigned int i = 0; i < MAX_SHADOW_CASCADES; ++i)
+    {
+        uboData.cascadeMatrices[i] = csmMatrices[i];
+    }
+    uboData.cascadeSplits = shadowMap_.getCascadeSplits();
+    uboData.cascadeTexelSizes = shadowMap_.getCascadeTexelSizes();
+    const bool dirShadowsOn = scene.sunLight.castShadows && scene.sunLight.intensity > 0.0f;
+    uboData.shadowParams = glm::vec4(static_cast<float>(shadowMap_.getCascadeCount()),
+                                     dirShadowsOn ? 1.0f : 0.0f,
+                                     shadowMap_.getShadowFarDistance(),
+                                     static_cast<float>(activeSpotShadowCount_));
+
+    const auto &spotMatrices = spotShadowMap_.getLightMatrices();
+    for (std::size_t i = 0; i < KRAKEN_MAX_SPOT_SHADOWS; ++i)
+    {
+        uboData.spotShadowMatrices[i] = spotMatrices[i];
+    }
+
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), &uboData);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
@@ -571,9 +636,11 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
 void RenderContext::bindPbrGlobalTextures()
 {
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, shadowMap_.getDepthMap());
+    glBindTexture(GL_TEXTURE_2D_ARRAY, shadowMap_.getDepthMap());
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, pointShadowMap_.getDepthCubeMapArray());
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, spotShadowMap_.getDepthMap());
 
     glActiveTexture(GL_TEXTURE8);
     glBindTexture(GL_TEXTURE_2D, brdfLUTTexture_);
@@ -802,6 +869,7 @@ void RenderContext::shutdown()
     outputFramebuffer_.destroy();
     shadowMap_.destroy();
     pointShadowMap_.destroy();
+    spotShadowMap_.destroy();
 
     if (sceneUBO_ != 0)
     {
@@ -869,11 +937,14 @@ void RenderContext::shutdown()
     maxPointLightCount_ = 0;
     activePointLightCount_ = 0;
     activePointShadowCount_ = 0;
+    pointShadowLightIndices_.clear();
 
     spotLightStorage_.clear();
     spotLightBufferCapacity_ = 0;
     maxSpotLightCount_ = 0;
     activeSpotLightCount_ = 0;
+    activeSpotShadowCount_ = 0;
+    spotShadowLightIndices_.clear();
 
     areaLightStorage_.clear();
     areaLightBufferCapacity_ = 0;
@@ -889,6 +960,7 @@ void RenderContext::shutdown()
     pointLightLimitWarningLogged_ = false;
     spotLightLimitWarningLogged_ = false;
     pointShadowLimitWarningLogged_ = false;
+    spotShadowLimitWarningLogged_ = false;
     initialized_ = false;
 }
 } // namespace Cthulhu::Rendering

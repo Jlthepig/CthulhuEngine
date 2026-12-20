@@ -9,7 +9,6 @@ invariant gl_Position;
 out vec2 TexCoord;
 out vec3 FragPos;
 out mat3 TBN;
-out vec4 FragPosLightSpace;
 
 layout(std140, binding = 0) uniform SceneData {
     mat4 view;
@@ -35,11 +34,14 @@ layout(std140, binding = 0) uniform SceneData {
     int areaLightCount;
     vec4 ambientColorEnergy;
     vec4 envSkyParams;
-    
+    mat4 cascadeMatrices[4];
+    vec4 cascadeSplits;
+    vec4 cascadeTexelSizes;
+    vec4 shadowParams;
+    mat4 spotShadowMatrices[8];
 };
 
 uniform mat4 model;
-uniform mat4 lightSpaceMatrix;
 uniform mat4 uNormalMatrix;
 uniform float uModelHandedness;
 
@@ -68,6 +70,4 @@ void main()
     vec3 B = cross(N, T) * tangentHandedness * uModelHandedness;
 
     TBN = mat3(T, B, N);
-
-    FragPosLightSpace = lightSpaceMatrix * vec4(FragPos, 1.0);
 }

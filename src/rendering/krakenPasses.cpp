@@ -39,29 +39,54 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
         const auto &materials = renderable.model->materials;
         for (auto &mesh : renderable.model->meshes)
         {
-            if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()) &&
-                materials[static_cast<std::size_t>(mesh.materialIndex)].alphaMode == AlphaMode::Blend)
+            bool doubleSided = false;
+            if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()))
             {
-                continue;
+                const auto &mat = materials[static_cast<std::size_t>(mesh.materialIndex)];
+                if (mat.alphaMode == AlphaMode::Blend)
+                {
+                    continue;
+                }
+                doubleSided = mat.doubleSided;
             }
+            if (doubleSided)
+                glDisable(GL_CULL_FACE);
+            else
+                glEnable(GL_CULL_FACE);
             mesh.draw();
         }
     };
 
     auto &shadowMap = ctx.shadowMap();
-    shadowMap.beginPass();
-    for (const auto &renderable : scene.renderables)
+    shadowMap.updateCascades(view, scene.sunLight.direction);
+    if (scene.sunLight.castShadows && scene.sunLight.intensity > 0.0f)
     {
-        drawShadowCaster(renderable, shadowMap.getDepthShader());
+        const unsigned int cascades = shadowMap.getCascadeCount();
+        for (unsigned int cascade = 0; cascade < cascades; ++cascade)
+        {
+            shadowMap.beginCascade(cascade);
+            for (const auto &renderable : scene.renderables)
+            {
+                drawShadowCaster(renderable, shadowMap.getDepthShader());
+            }
+        }
+        glEnable(GL_CULL_FACE);
+        glFrontFace(GL_CCW);
+        shadowMap.endPass();
     }
-    glFrontFace(GL_CCW);
-    shadowMap.endPass();
 
     auto &pointShadowMap = ctx.pointShadowMap();
-    const std::size_t shadowCasters = std::min(ctx.activePointShadowCount(), scene.pointLights.size());
-    for (std::size_t i = 0; i < shadowCasters; ++i)
+    const auto pointShadowIndices = ctx.pointShadowLightIndices();
+    for (std::size_t slot = 0; slot < pointShadowIndices.size(); ++slot)
     {
-        const glm::vec3 lightPos = scene.pointLights[i].position;
+        const std::size_t lightIndex = pointShadowIndices[slot];
+        if (lightIndex >= scene.pointLights.size())
+        {
+            continue;
+        }
+        const PointLight &light = scene.pointLights[lightIndex];
+        const glm::vec3 lightPos = light.position;
+        const float farPlane = std::max(light.radius, 0.5f);
         const glm::mat4 captureViews[6] = {
             glm::lookAt(lightPos, lightPos + glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
             glm::lookAt(lightPos, lightPos + glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
@@ -71,7 +96,7 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
             glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
         };
 
-        pointShadowMap.beginPass(i, lightPos, view.nearPlane, view.farPlane);
+        pointShadowMap.beginPass(slot, lightPos, 0.1f, farPlane);
         for (int face = 0; face < 6; ++face)
         {
             pointShadowMap.bindFace(face, captureViews[face]);
@@ -80,8 +105,30 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
                 drawShadowCaster(renderable, pointShadowMap.getDepthShader());
             }
         }
+        glEnable(GL_CULL_FACE);
         glFrontFace(GL_CCW);
         pointShadowMap.endPass();
+    }
+
+    auto &spotShadowMap = ctx.spotShadowMap();
+    const auto spotShadowIndices = ctx.spotShadowLightIndices();
+    for (std::size_t slot = 0; slot < spotShadowIndices.size(); ++slot)
+    {
+        const std::size_t lightIndex = spotShadowIndices[slot];
+        if (lightIndex >= scene.spotLights.size())
+        {
+            continue;
+        }
+        const SpotLight &light = scene.spotLights[lightIndex];
+        spotShadowMap.updateLightMatrix(slot, light);
+        spotShadowMap.beginPass(slot);
+        for (const auto &renderable : scene.renderables)
+        {
+            drawShadowCaster(renderable, spotShadowMap.getDepthShader());
+        }
+        glEnable(GL_CULL_FACE);
+        glFrontFace(GL_CCW);
+        spotShadowMap.endPass();
     }
 }
 
@@ -226,6 +273,7 @@ bool ForwardGeometryPass::init(RenderContext &ctx)
     basicShader_.setInt("uTexture", 0);
     basicShader_.setInt("uShadowMap", 1);
     basicShader_.setInt("uPointShadowMaps", 2);
+    basicShader_.setInt("uSpotShadowMaps", 3);
     basicShader_.setInt("uMetallicRoughnessTexture", 6);
     basicShader_.setInt("uNormalMap", 7);
     basicShader_.setInt("uBRDFLUT", 8);
@@ -259,7 +307,6 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
 
     basicShader_.use();
     ctx.uploadSceneUniforms(scene, view);
-    basicShader_.setMat4("lightSpaceMatrix", ctx.shadowMap().getLightSpaceMatrix());
     basicShader_.setInt("uUseTiledLighting", ctx.tileCullingCompleted() ? 1 : 0);
     ctx.bindPbrGlobalTextures();
 
@@ -349,6 +396,7 @@ bool ForwardTransparentPass::init(RenderContext &ctx)
     transparentShader_.setInt("uTexture", 0);
     transparentShader_.setInt("uShadowMap", 1);
     transparentShader_.setInt("uPointShadowMaps", 2);
+    transparentShader_.setInt("uSpotShadowMaps", 3);
     transparentShader_.setInt("uMetallicRoughnessTexture", 6);
     transparentShader_.setInt("uNormalMap", 7);
     transparentShader_.setInt("uBRDFLUT", 8);
@@ -377,7 +425,6 @@ void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scen
 
     transparentShader_.use();
     ctx.uploadSceneUniforms(scene, view);
-    transparentShader_.setMat4("lightSpaceMatrix", ctx.shadowMap().getLightSpaceMatrix());
     transparentShader_.setInt("uUseTiledLighting", 0);
     ctx.bindPbrGlobalTextures();
 

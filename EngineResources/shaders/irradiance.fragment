@@ -35,7 +35,8 @@ void main()
             vec3 sampleVec = tangentSample.x * right + tangentSample.y * up + tangentSample.z * normal;
 
             // Accumulate light, weighted by the cosine term (cos(theta))
-            irradiance += texture(environmentMap, sampleVec).rgb * cos(theta) * sin(theta);
+            vec3 envSample = min(texture(environmentMap, sampleVec).rgb, vec3(16.0));
+            irradiance += envSample * cos(theta) * sin(theta);
             nrSamples++;
         }
     }

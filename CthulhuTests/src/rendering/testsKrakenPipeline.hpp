@@ -845,5 +845,147 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
               typeCheck && iblOk,
               "KP16 Authorable Skybox & dynamic IBL reload, irradiance rebuild, and default fallback");
     }
+
+    // KP17: 4b.11 Cascaded Shadow Maps — GL_TEXTURE_2D_ARRAY depth32f + hardware PCF compare,
+    // strictly increasing PSSM splits, rotation-invariant texel sizes, live Project Settings rebuild, and castShadows toggle.
+    {
+        auto &renderer = engine.getRenderer();
+        const auto &liveCtx = renderer.getContext();
+        const auto savedSettings = renderer.getConfig().rendering;
+        engine.refreshSceneTransforms();
+        engine.render();
+        const auto &sm = liveCtx.shadowMap();
+        GLint texFmt = 0, texW = 0, texH = 0, texDepth = 0, cmpMode = 0;
+        glBindTexture(GL_TEXTURE_2D_ARRAY, sm.getDepthMap());
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_INTERNAL_FORMAT, &texFmt);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &texW);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &texH);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH, &texDepth);
+        glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, &cmpMode);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        const bool texOk = texFmt == GL_DEPTH_COMPONENT32F &&
+                           texW == static_cast<GLint>(savedSettings.directionalShadowResolution) &&
+                           texH == static_cast<GLint>(savedSettings.directionalShadowResolution) &&
+                           texDepth == static_cast<GLint>(savedSettings.directionalShadowCascades) &&
+                           cmpMode == GL_COMPARE_REF_TO_TEXTURE;
+        const glm::vec4 splits = sm.getCascadeSplits();
+        const glm::vec4 texelSizesBefore = sm.getCascadeTexelSizes();
+        bool splitsMonotonic = splits.x > 0.0f && texelSizesBefore.x > 0.0f;
+        for (unsigned int i = 1; i < sm.getCascadeCount(); ++i)
+        {
+            if (!(splits[static_cast<glm::length_t>(i)] > splits[static_cast<glm::length_t>(i - 1)]) ||
+                !(texelSizesBefore[static_cast<glm::length_t>(i)] > 0.0f))
+            {
+                splitsMonotonic = false;
+            }
+        }
+        bool rotationStable = true;
+        if (auto *cam = engine.getCamera())
+        {
+            cam->processMouse(120.0f, -40.0f);
+            engine.render();
+            const glm::vec4 texelSizesAfter = sm.getCascadeTexelSizes();
+            for (unsigned int i = 0; i < sm.getCascadeCount(); ++i)
+            {
+                if (std::fabs(texelSizesAfter[static_cast<glm::length_t>(i)] -
+                              texelSizesBefore[static_cast<glm::length_t>(i)]) > 1e-4f)
+                {
+                    rotationStable = false;
+                }
+            }
+            cam->processMouse(-120.0f, 40.0f);
+        }
+        auto resizedSettings = savedSettings;
+        resizedSettings.directionalShadowResolution = 1024;
+        resizedSettings.directionalShadowCascades = 3;
+        renderer.setRenderingSettings(resizedSettings);
+        engine.render();
+        GLint newW = 0, newDepth = 0;
+        glBindTexture(GL_TEXTURE_2D_ARRAY, sm.getDepthMap());
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &newW);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH, &newDepth);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        const bool reconfiguredOk = newW == 1024 && newDepth == 3 && sm.getCascadeCount() == 3;
+        Rendering::DirectionalLight unshadowedSun{};
+        unshadowedSun.castShadows = false;
+        renderer.setDirectionalLight(unshadowedSun);
+        engine.render();
+        renderer.setRenderingSettings(savedSettings);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r,
+              texOk && splitsMonotonic && rotationStable && reconfiguredOk,
+              "KP17 Cascaded Shadow Maps array texture, PSSM splits, rotation stability, and live Project Settings resize");
+    }
+
+    // KP18: Spot & Point shadow polish (castShadows filtering, 8-light budget cap, SpotLightShadowMap array, live resize)
+    {
+        auto &renderer = engine.getRenderer();
+        auto &ctx = renderer.getContext();
+        const auto savedSettings = ctx.getConfig().rendering;
+        auto localSettings = savedSettings;
+        localSettings.localShadowResolution = 512;
+        renderer.setRenderingSettings(localSettings);
+
+        std::vector<Rendering::PointLight> pts;
+        for (int i = 0; i < 12; ++i)
+        {
+            Rendering::PointLight pl{};
+            pl.position = glm::vec3(static_cast<float>(i) * 1.5f, 2.0f, 0.0f);
+            pl.intensity = 4.0f;
+            pl.radius = 8.0f;
+            pl.castShadows = (i % 2 == 0); // 6 shadowing, 6 non-shadowing
+            pts.push_back(pl);
+        }
+        std::vector<Rendering::SpotLight> spots;
+        for (int i = 0; i < 10; ++i)
+        {
+            Rendering::SpotLight sl{};
+            sl.position = glm::vec3(static_cast<float>(i) * 1.5f, 4.0f, 2.0f);
+            sl.direction = glm::vec3(0.0f, -1.0f, 0.0f);
+            sl.intensity = 6.0f;
+            sl.range = 12.0f;
+            sl.castShadows = true; // 10 requested -> capped at 8
+            spots.push_back(sl);
+        }
+
+        renderer.setPointLights(pts);
+        renderer.setSpotLights(spots);
+        engine.render();
+
+        const bool filterAndCapOk = ctx.activePointShadowCount() == 6 &&
+                                    ctx.pointShadowLightIndices().size() == 6 &&
+                                    ctx.activeSpotShadowCount() == Rendering::KRAKEN_MAX_SPOT_SHADOWS &&
+                                    ctx.spotShadowLightIndices().size() == Rendering::KRAKEN_MAX_SPOT_SHADOWS;
+
+        const auto &psm = ctx.pointShadowMap();
+        const auto &ssm = ctx.spotShadowMap();
+        GLint spotW = 0, spotDepth = 0, spotCmpMode = 0;
+        glBindTexture(GL_TEXTURE_2D_ARRAY, ssm.getDepthMap());
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &spotW);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH, &spotDepth);
+        glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, &spotCmpMode);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+
+        const bool texturesOk = psm.getResolution() == 512 &&
+                                ssm.getResolution() == 512 &&
+                                spotW == 512 &&
+                                spotDepth == static_cast<GLint>(Rendering::KRAKEN_MAX_SPOT_SHADOWS) &&
+                                spotCmpMode == GL_COMPARE_REF_TO_TEXTURE;
+
+        localSettings.localShadowResolution = 1024;
+        renderer.setRenderingSettings(localSettings);
+        engine.render();
+        GLint resizedSpotW = 0;
+        glBindTexture(GL_TEXTURE_2D_ARRAY, ssm.getDepthMap());
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &resizedSpotW);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        const bool resizeOk = psm.getResolution() == 1024 && ssm.getResolution() == 1024 && resizedSpotW == 1024;
+
+        renderer.setRenderingSettings(savedSettings);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r,
+              filterAndCapOk && texturesOk && resizeOk,
+              "KP18 Spot & Point shadow castShadows filtering, 8-light budget cap, hardware PCF array, and live resize");
+    }
 }
 } // namespace Cthulhu::Validation

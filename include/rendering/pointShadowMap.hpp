@@ -11,15 +11,26 @@ class PointLightShadowMap
 {
   public:
     void init(unsigned int width, unsigned int height, const std::filesystem::path &engineResourceRoot);
+    void configure(unsigned int resolution);
     std::size_t ensureCapacity(std::size_t requestedCubeCount);
     void beginPass(std::size_t cubeIndex, glm::vec3 lightPos, float nearPlane, float farPlane);
     void bindFace(int face, const glm::mat4 &viewMatrix);
     void endPass();
     void destroy();
 
-    unsigned int getDepthCubeMapArray() const
+    [[nodiscard]] unsigned int getDepthCubeMapArray() const noexcept
     {
         return depthCubeMapArray;
+    }
+
+    [[nodiscard]] unsigned int getResolution() const noexcept
+    {
+        return shadowWidth;
+    }
+
+    [[nodiscard]] std::size_t getAllocatedCubeCount() const noexcept
+    {
+        return allocatedCubeCount;
     }
 
     Shader &getDepthShader()

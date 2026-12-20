@@ -43,6 +43,29 @@ void PointLightShadowMap::init(unsigned int width, unsigned int height, const st
                      Utils::pathToUtf8(engineResourceRoot / "shaders/point_depth.fragment"));
 }
 
+void PointLightShadowMap::configure(unsigned int resolution)
+{
+    const unsigned int clamped = std::clamp(resolution, 256u, 4096u);
+    if (clamped == shadowWidth && clamped == shadowHeight)
+    {
+        return;
+    }
+
+    shadowWidth = clamped;
+    shadowHeight = clamped;
+
+    if (rbo != 0)
+    {
+        glBindRenderbuffer(GL_RENDERBUFFER, rbo);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, static_cast<GLsizei>(shadowWidth),
+                              static_cast<GLsizei>(shadowHeight));
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    }
+
+    allocatedCubeCount = 0;
+    failedCubeCount = 0;
+}
+
 std::size_t PointLightShadowMap::ensureCapacity(std::size_t requestedCubeCount)
 {
     const std::size_t targetCubeCount = std::min(requestedCubeCount, maxCubeCount);
@@ -101,7 +124,10 @@ void PointLightShadowMap::beginPass(std::size_t cubeIndex, glm::vec3 lightPos, f
 {
     currentCubeIndex = cubeIndex;
     glBindFramebuffer(GL_FRAMEBUFFER, depthMapFBO);
-    glViewport(0, 0, shadowWidth, shadowHeight);
+    glViewport(0, 0, static_cast<GLsizei>(shadowWidth), static_cast<GLsizei>(shadowHeight));
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
     glClearColor(1.0f, 1.0f, 1.0f, 1.0f); // cleared = max distance = no shadow
 
     depthShader.use();

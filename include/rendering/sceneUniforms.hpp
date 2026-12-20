@@ -11,6 +11,8 @@ namespace Cthulhu::Rendering
 {
 inline constexpr uint32_t KRAKEN_TILE_SIZE = 16;
 inline constexpr uint32_t KRAKEN_MAX_LIGHTS_PER_TILE = 128;
+inline constexpr std::size_t KRAKEN_MAX_POINT_SHADOWS = 8;
+inline constexpr std::size_t KRAKEN_MAX_SPOT_SHADOWS = 8;
 
 struct alignas(16) PointLightGPU
 {
@@ -80,7 +82,14 @@ struct SceneUniforms
     // SceneEnvironment Ambient & Sky
     a16 glm::vec4 ambientColorEnergy; // rgb = ambientColor, w = ambientEnergy
     a16 glm::vec4 envSkyParams;       // x = skyRotationRad, y = ambientSkyMix, z = ambientSource, w = backgroundEnergy
+
+    // Cascaded Shadow Maps (4b.11)
+    a16 glm::mat4 cascadeMatrices[4];
+    a16 glm::vec4 cascadeSplits;     // view-space far distance of cascades 0..3
+    a16 glm::vec4 cascadeTexelSizes; // world-space texel size of cascades 0..3
+    a16 glm::vec4 shadowParams;      // x = cascadeCount, y = dirCastShadows (0/1), z = shadowFar, w = spotShadowCount
+    a16 glm::mat4 spotShadowMatrices[KRAKEN_MAX_SPOT_SHADOWS];
 };
 
-static_assert(sizeof(SceneUniforms) == 272, "SceneUniforms must match the std140 shader layout");
+static_assert(sizeof(SceneUniforms) == 1088, "SceneUniforms must match the std140 shader layout");
 } // namespace Cthulhu::Rendering

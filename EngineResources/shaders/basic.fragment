@@ -4,7 +4,6 @@ out vec4 FragColor;
 in vec2 TexCoord;
 in vec3 FragPos;
 in mat3 TBN;
-in vec4 FragPosLightSpace;
 
 const uint TILE_SIZE = 16u;
 const uint MAX_LIGHTS_PER_TILE = 128u;
@@ -57,6 +56,11 @@ layout(std140, binding = 0) uniform SceneData {
     int areaLightCount;
     vec4 ambientColorEnergy; // rgb = ambientColor, w = ambientEnergy
     vec4 envSkyParams;       // x = skyRotationRadians, y = ambientSkyMix, z = ambientSource, w = backgroundEnergy
+    mat4 cascadeMatrices[4];
+    vec4 cascadeSplits;
+    vec4 cascadeTexelSizes;
+    vec4 shadowParams;       // x = cascadeCount, y = dirCastShadows, z = shadowFar, w = spotShadowCount
+    mat4 spotShadowMatrices[8];
 };
 
 layout(std430, binding = 1) readonly buffer PointLightBuffer {
@@ -87,7 +91,7 @@ layout(std430, binding = 6) readonly buffer TileAreaLightBuffer {
 uniform sampler2D uTexture;
 uniform sampler2D uMetallicRoughnessTexture;
 uniform sampler2D uNormalMap;
-uniform sampler2D uShadowMap;
+uniform sampler2DArrayShadow uShadowMap;
 
 uniform samplerCube uIrradianceMap;
 uniform sampler2D uBRDFLUT;
@@ -103,6 +107,7 @@ uniform float uAlphaCutoff;
 uniform int uUseTiledLighting;
 
 uniform samplerCubeArray uPointShadowMaps;
+uniform sampler2DArrayShadow uSpotShadowMaps;
 
 const float PI = 3.14159265359;
 
@@ -137,21 +142,79 @@ vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
     return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
-float calculateShadow(vec4 fragPosLightSpace, vec3 norm, vec3 lightDir) {
-    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-    projCoords = projCoords * 0.5 + 0.5;
-    if (projCoords.z > 1.0) return 0.0;
-    
-    float shadow = 0.0;
-    vec2 texelSize = 1.0 / textureSize(uShadowMap, 0);
-    for (int x = -1; x <= 1; x++) {
-        for (int y = -1; y <= 1; y++) {
-            float pcfDepth = texture(uShadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
-            float bias = max(0.05 * (1.0 - dot(norm, lightDir)), 0.005);
-            shadow += projCoords.z - bias > pcfDepth ? 1.0 : 0.0;
+const vec2 POISSON_DISK[16] = vec2[16](
+    vec2(-0.94201624, -0.39906216), vec2( 0.94558609, -0.76890725),
+    vec2(-0.09418410, -0.92938870), vec2( 0.34495938,  0.29387760),
+    vec2(-0.91588581,  0.45771432), vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543,  0.27676845), vec2( 0.97484398,  0.75648379),
+    vec2( 0.44323325, -0.97511554), vec2( 0.53742981, -0.47373420),
+    vec2(-0.26496911, -0.41893023), vec2( 0.79197514,  0.19090188),
+    vec2(-0.24188840,  0.99706507), vec2(-0.81409955,  0.91437590),
+    vec2( 0.19984126,  0.78641367), vec2( 0.14383161, -0.14100790));
+
+float interleavedGradientNoise(vec2 pixel) {
+    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+    return fract(magic.z * fract(dot(pixel, magic.xy)));
+}
+
+float sampleCascadePCF(int layer, vec3 fragPos, vec3 Ng, vec3 L, float angle) {
+    float NdotL = clamp(dot(Ng, L), 0.0, 1.0);
+    float slopeScale = sqrt(max(1.0 - NdotL * NdotL, 0.0));
+    float texelWorld = cascadeTexelSizes[layer];
+    vec3 biasedPos = fragPos + Ng * (texelWorld * (1.25 + 2.25 * slopeScale));
+    vec4 lsPos = cascadeMatrices[layer] * vec4(biasedPos, 1.0);
+    vec3 proj = (lsPos.xyz / lsPos.w) * 0.5 + 0.5;
+    if (proj.z > 1.0 || proj.z < 0.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) {
+        return 0.0;
+    }
+    vec2 texelUV = 1.0 / vec2(textureSize(uShadowMap, 0).xy);
+    vec2 radiusUV = texelUV * 1.75;
+    float c = cos(angle);
+    float s = sin(angle);
+    mat2 rot = mat2(c, -s, s, c);
+    float depthRef = proj.z - 0.0005;
+    float lit = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        vec2 offset = (rot * POISSON_DISK[i]) * radiusUV;
+        lit += texture(uShadowMap, vec4(proj.xy + offset, float(layer), depthRef));
+    }
+    return 1.0 - (lit / 16.0);
+}
+
+float calculateCascadedShadow(vec3 fragPos, vec3 Ng, vec3 L) {
+    if (shadowParams.y < 0.5) {
+        return 0.0;
+    }
+    int cascadeCount = clamp(int(shadowParams.x + 0.5), 1, 4);
+    float viewDepth = -(view * vec4(fragPos, 1.0)).z;
+    float shadowFar = max(shadowParams.z, 1.0);
+    if (viewDepth <= 0.0 || viewDepth >= shadowFar) {
+        return 0.0;
+    }
+    int layer = cascadeCount - 1;
+    for (int i = 0; i < cascadeCount; ++i) {
+        if (viewDepth <= cascadeSplits[i]) {
+            layer = i;
+            break;
         }
     }
-    return shadow / 9.0;
+    float angle = interleavedGradientNoise(gl_FragCoord.xy) * 6.2831853;
+    float shadow = sampleCascadePCF(layer, fragPos, Ng, L, angle);
+    if (layer + 1 < cascadeCount) {
+        float prevSplit = (layer == 0) ? 0.0 : cascadeSplits[layer - 1];
+        float curSplit = cascadeSplits[layer];
+        float blendBand = (curSplit - prevSplit) * 0.12;
+        if (blendBand > 0.001 && viewDepth > curSplit - blendBand) {
+            float t = clamp((viewDepth - (curSplit - blendBand)) / blendBand, 0.0, 1.0);
+            float nextShadow = sampleCascadePCF(layer + 1, fragPos, Ng, L, angle);
+            shadow = mix(shadow, nextShadow, t);
+        }
+    }
+    float fadeStart = shadowFar * 0.9;
+    if (viewDepth > fadeStart) {
+        shadow *= 1.0 - clamp((viewDepth - fadeStart) / max(shadowFar - fadeStart, 0.001), 0.0, 1.0);
+    }
+    return shadow;
 }
 
 vec3 evaluateDirectPBR(vec3 N, vec3 V, vec3 L, vec3 albedo, float metallic, float roughness, vec3 F0, vec3 radiance) {
@@ -168,7 +231,76 @@ vec3 evaluateDirectPBR(vec3 N, vec3 V, vec3 L, vec3 albedo, float metallic, floa
     return (kD * albedo / PI + specular) * radiance * NdotL;
 }
 
-vec3 shadePointLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, float roughness, vec3 F0) {
+const vec3 POINT_PCF_OFFSETS[20] = vec3[20](
+    vec3( 1.0,  1.0,  1.0), vec3( 1.0, -1.0,  1.0), vec3(-1.0, -1.0,  1.0), vec3(-1.0,  1.0,  1.0),
+    vec3( 1.0,  1.0, -1.0), vec3( 1.0, -1.0, -1.0), vec3(-1.0, -1.0, -1.0), vec3(-1.0,  1.0, -1.0),
+    vec3( 1.0,  1.0,  0.0), vec3( 1.0, -1.0,  0.0), vec3(-1.0, -1.0,  0.0), vec3(-1.0,  1.0,  0.0),
+    vec3( 1.0,  0.0,  1.0), vec3(-1.0,  0.0,  1.0), vec3( 1.0,  0.0, -1.0), vec3(-1.0,  0.0, -1.0),
+    vec3( 0.0,  1.0,  1.0), vec3( 0.0, -1.0,  1.0), vec3( 0.0, -1.0, -1.0), vec3( 0.0,  1.0, -1.0));
+
+float calculatePointShadow(int shadowSlot, vec3 fragPos, vec3 lightPos, float lightRadius, vec3 Ng) {
+    if (shadowSlot < 0 || shadowSlot >= pointShadowCount) {
+        return 0.0;
+    }
+    vec3 toLight = lightPos - fragPos;
+    float dist = length(toLight);
+    if (dist <= 0.0001 || dist >= lightRadius) {
+        return 0.0;
+    }
+    vec3 L = toLight / dist;
+    float NdotL = clamp(dot(Ng, L), 0.0, 1.0);
+    float slopeScale = sqrt(max(1.0 - NdotL * NdotL, 0.0));
+    float normalBias = 0.015 + 0.035 * slopeScale;
+    vec3 biasedPos = fragPos + Ng * normalBias;
+    vec3 fragToLight = biasedPos - lightPos;
+    float currentDepth = length(fragToLight);
+    float farPlane = max(lightRadius, 0.5);
+    float viewDist = length(viewPos - fragPos);
+    float diskRadius = (0.012 + (viewDist / max(farPlane, 1.0)) * 0.035);
+    float bias = max(0.015 * (1.0 - NdotL), 0.005) + currentDepth * 0.004;
+    float shadow = 0.0;
+    for (int i = 0; i < 20; ++i) {
+        vec3 sampleDir = fragToLight + POINT_PCF_OFFSETS[i] * diskRadius;
+        float closestDepth = texture(uPointShadowMaps, vec4(sampleDir, float(shadowSlot))).r * farPlane;
+        if (currentDepth - bias > closestDepth) {
+            shadow += 1.0;
+        }
+    }
+    return shadow / 20.0;
+}
+
+float calculateSpotShadow(int shadowSlot, vec3 fragPos, vec3 Ng, vec3 L) {
+    int spotShadowCount = int(shadowParams.w + 0.5);
+    if (shadowSlot < 0 || shadowSlot >= spotShadowCount || shadowSlot >= 8) {
+        return 0.0;
+    }
+    float NdotL = clamp(dot(Ng, L), 0.0, 1.0);
+    float slopeScale = sqrt(max(1.0 - NdotL * NdotL, 0.0));
+    vec3 biasedPos = fragPos + Ng * (0.012 + 0.03 * slopeScale);
+    vec4 lsPos = spotShadowMatrices[shadowSlot] * vec4(biasedPos, 1.0);
+    if (lsPos.w <= 0.0001) {
+        return 0.0;
+    }
+    vec3 proj = (lsPos.xyz / lsPos.w) * 0.5 + 0.5;
+    if (proj.z > 1.0 || proj.z < 0.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) {
+        return 0.0;
+    }
+    vec2 texelUV = 1.0 / vec2(textureSize(uSpotShadowMaps, 0).xy);
+    vec2 radiusUV = texelUV * 1.75;
+    float angle = interleavedGradientNoise(gl_FragCoord.xy) * 6.2831853;
+    float c = cos(angle);
+    float s = sin(angle);
+    mat2 rot = mat2(c, -s, s, c);
+    float depthRef = proj.z - 0.0005;
+    float lit = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        vec2 offset = (rot * POISSON_DISK[i]) * radiusUV;
+        lit += texture(uSpotShadowMaps, vec4(proj.xy + offset, float(shadowSlot), depthRef));
+    }
+    return 1.0 - (lit / 16.0);
+}
+
+vec3 shadePointLight(uint idx, vec3 N, vec3 Ng, vec3 V, vec3 albedo, float metallic, float roughness, vec3 F0) {
     vec3 lightOffset = pointLights[idx].position.xyz - FragPos;
     float dist = length(lightOffset);
     float radius = max(pointLights[idx].position.w, 0.001);
@@ -181,19 +313,13 @@ vec3 shadePointLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, floa
     float attenuation = (window * window) /
                         (pointLights[idx].attenuation.x + pointLights[idx].attenuation.y * dist +
                          pointLights[idx].attenuation.z * (dist * dist));
-    float pshadow = 0.0;
-    if (int(idx) < pointShadowCount) {
-        vec3 fragToLight = FragPos - pointLights[idx].position.xyz;
-        float currentDepth = length(fragToLight);
-        float closestDepth = texture(uPointShadowMaps, vec4(normalize(fragToLight), float(idx))).r * pointShadowFarPlane;
-        float bias = currentDepth * 0.01;
-        pshadow = currentDepth - bias > closestDepth ? 1.0 : 0.0;
-    }
+    int shadowSlot = int(floor(pointLights[idx].attenuation.w + 0.5));
+    float pshadow = calculatePointShadow(shadowSlot, FragPos, pointLights[idx].position.xyz, radius, Ng);
     vec3 radiance = pointLights[idx].colorIntensity.rgb * pointLights[idx].colorIntensity.w * attenuation * (1.0 - pshadow);
     return evaluateDirectPBR(N, V, L, albedo, metallic, roughness, F0, radiance);
 }
 
-vec3 shadeSpotLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, float roughness, vec3 F0) {
+vec3 shadeSpotLight(uint idx, vec3 N, vec3 Ng, vec3 V, vec3 albedo, float metallic, float roughness, vec3 F0) {
     vec3 lightOffset = spotLights[idx].positionRange.xyz - FragPos;
     float dist = length(lightOffset);
     float range = max(spotLights[idx].positionRange.w, 0.001);
@@ -213,7 +339,9 @@ vec3 shadeSpotLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, float
     float dOverR = dist / range;
     float window = clamp(1.0 - dOverR * dOverR * dOverR * dOverR, 0.0, 1.0);
     float attenuation = (window * window) / (1.0 + 0.09 * dist + 0.032 * dist * dist);
-    vec3 radiance = spotLights[idx].colorIntensity.rgb * spotLights[idx].colorIntensity.w * attenuation * spotCone;
+    int shadowSlot = int(floor(spotLights[idx].outerCosShadowPad.y + 0.5));
+    float sshadow = calculateSpotShadow(shadowSlot, FragPos, Ng, L);
+    vec3 radiance = spotLights[idx].colorIntensity.rgb * spotLights[idx].colorIntensity.w * attenuation * spotCone * (1.0 - sshadow);
     return evaluateDirectPBR(N, V, L, albedo, metallic, roughness, F0, radiance);
 }
 
@@ -249,11 +377,15 @@ float evaluateLTC(vec3 N, vec3 V, vec3 P, mat3 Minv, vec3 points[4], bool twoSid
 
     mat3 basisInv = Minv * transpose(mat3(T1, T2, N));
 
+    vec3 p0 = basisInv * (points[0] - P);
+    vec3 p1 = basisInv * (points[1] - P);
+    vec3 p2 = basisInv * (points[2] - P);
+    vec3 p3 = basisInv * (points[3] - P);
     vec3 L[4];
-    L[0] = normalize(basisInv * (points[0] - P));
-    L[1] = normalize(basisInv * (points[1] - P));
-    L[2] = normalize(basisInv * (points[2] - P));
-    L[3] = normalize(basisInv * (points[3] - P));
+    L[0] = p0 / max(length(p0), 1e-6);
+    L[1] = p1 / max(length(p1), 1e-6);
+    L[2] = p2 / max(length(p2), 1e-6);
+    L[3] = p3 / max(length(p3), 1e-6);
 
     vec3 vsum = vec3(0.0);
     vsum += integrateEdgeVec(L[0], L[1]);
@@ -266,10 +398,10 @@ float evaluateLTC(vec3 N, vec3 V, vec3 P, mat3 Minv, vec3 points[4], bool twoSid
         return 0.0;
     }
 
-    float z = (behind ? vsum.z : -vsum.z) / len;
-    vec2 uv = vec2(z * 0.5 + 0.5, len);
+    float z = clamp((behind ? vsum.z : -vsum.z) / len, -1.0, 1.0);
+    vec2 uv = clamp(vec2(z * 0.5 + 0.5, len), 0.0, 1.0);
     uv = uv * LTC_LUT_SCALE + LTC_LUT_BIAS;
-    float scale = texture(uLTCMag, uv).w;
+    float scale = max(texture(uLTCMag, uv).w, 0.0);
 
     return max(len * scale, 0.0);
 }
@@ -297,7 +429,7 @@ vec3 shadeAreaLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, float
     float specIntegral = evaluateLTC(N, V, FragPos, ltcMinv, points, twoSided);
     float diffIntegral = evaluateLTC(N, V, FragPos, mat3(1.0), points, twoSided);
 
-    vec3 specTint = F0 * ltcT2.x + (vec3(1.0) - F0) * ltcT2.y;
+    vec3 specTint = max(F0 * max(ltcT2.x, 0.0) + (vec3(1.0) - F0) * max(ltcT2.y, 0.0), vec3(0.0));
     vec3 specular = specTint * specIntegral;
     vec3 diffuse = albedo * (1.0 - metallic) * diffIntegral;
 
@@ -306,7 +438,8 @@ vec3 shadeAreaLight(uint idx, vec3 N, vec3 V, vec3 albedo, float metallic, float
     float rangeFade = window * window;
 
     vec3 radiance = area.colorIntensity.rgb * area.colorIntensity.w * rangeFade;
-    return (diffuse + specular) * radiance;
+    vec3 result = (diffuse + specular) * radiance;
+    return any(isnan(result)) || any(isinf(result)) ? vec3(0.0) : max(result, vec3(0.0));
 }
 
 vec3 rotateY(float angle, vec3 v) {
@@ -349,10 +482,15 @@ void main() {
 
     vec3 Lo = vec3(0.0);
 
+    vec3 Ng = normalize(TBN[2]);
+    if (!gl_FrontFacing) {
+        Ng = -Ng;
+    }
+
     // 3. Directional Light
     {
         vec3 L = normalize(-lightDir);
-        float shadow = calculateShadow(FragPosLightSpace, N, L);
+        float shadow = calculateCascadedShadow(FragPos, Ng, L);
         vec3 radiance = lightColor * lightIntensity * (1.0 - shadow);
         Lo += evaluateDirectPBR(N, V, L, albedo, metallic, roughness, F0, radiance);
     }
@@ -374,12 +512,12 @@ void main() {
 
         uint tilePointCount = min(tilePointLights[tileIndex].count, MAX_LIGHTS_PER_TILE);
         for (uint i = 0u; i < tilePointCount; ++i) {
-            Lo += shadePointLight(tilePointLights[tileIndex].indices[i], N, V, albedo, metallic, roughness, F0);
+            Lo += shadePointLight(tilePointLights[tileIndex].indices[i], N, Ng, V, albedo, metallic, roughness, F0);
         }
 
         uint tileSpotCount = min(tileSpotLights[tileIndex].count, MAX_LIGHTS_PER_TILE);
         for (uint i = 0u; i < tileSpotCount; ++i) {
-            Lo += shadeSpotLight(tileSpotLights[tileIndex].indices[i], N, V, albedo, metallic, roughness, F0);
+            Lo += shadeSpotLight(tileSpotLights[tileIndex].indices[i], N, Ng, V, albedo, metallic, roughness, F0);
         }
 
         uint tileAreaCount = min(tileAreaLights[tileIndex].count, MAX_LIGHTS_PER_TILE);
@@ -388,10 +526,10 @@ void main() {
         }
     } else {
         for (uint i = 0u; i < uint(max(pointLightCount, 0)); ++i) {
-            Lo += shadePointLight(i, N, V, albedo, metallic, roughness, F0);
+            Lo += shadePointLight(i, N, Ng, V, albedo, metallic, roughness, F0);
         }
         for (uint i = 0u; i < uint(max(spotLightCount, 0)); ++i) {
-            Lo += shadeSpotLight(i, N, V, albedo, metallic, roughness, F0);
+            Lo += shadeSpotLight(i, N, Ng, V, albedo, metallic, roughness, F0);
         }
         for (uint i = 0u; i < uint(max(areaLightCount, 0)); ++i) {
             Lo += shadeAreaLight(i, N, V, albedo, metallic, roughness, F0, ltcMinv, ltcT2);
@@ -416,7 +554,7 @@ void main() {
         const float MAX_REFLECTION_LOD = 4.0;
         vec3 prefilteredColor = textureLod(uPrefilterMap, rotatedR, roughness * MAX_REFLECTION_LOD).rgb;
         vec3 specularEnv = mix(flatAmbient, prefilteredColor, skyMix);
-        vec2 brdf = texture(uBRDFLUT, vec2(max(dot(N, V), 0.0), roughness)).rg;
+        vec2 brdf = texture(uBRDFLUT, vec2(clamp(dot(N, V), 0.001, 0.999), roughness)).rg;
         vec3 specular = specularEnv * (F * brdf.x + brdf.y);
         ambient = (kD * diffuse + specular) * ambientEnergy;
     }

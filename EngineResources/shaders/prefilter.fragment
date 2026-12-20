@@ -86,11 +86,12 @@ void main()
 
             float mipLevel = roughness == 0.0 ? 0.0 : 0.5 * log2(saSample / saTexel); 
             
-            prefilteredColor += textureLod(environmentMap, L, mipLevel).rgb * NdotL;
+            vec3 envSample = min(textureLod(environmentMap, L, mipLevel).rgb, vec3(16.0));
+            prefilteredColor += envSample * NdotL;
             totalWeight      += NdotL;
         }
     }
 
-    prefilteredColor = prefilteredColor / totalWeight;
+    prefilteredColor = prefilteredColor / max(totalWeight, 0.0001);
     FragColor = vec4(prefilteredColor, 1.0);
 }

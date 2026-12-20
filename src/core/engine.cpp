@@ -1201,6 +1201,7 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
             entitySun.direction = len > 1e-4f ? (fwd / len) : glm::vec3(-0.2f, -1.0f, -0.3f);
             entitySun.color = light.color;
             entitySun.intensity = light.intensity;
+            entitySun.castShadows = light.castShadows;
             hasEntityDir = true;
         });
         if (hasEntityDir)
@@ -1230,6 +1231,7 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
             pl.color = light.color;
             pl.intensity = light.intensity;
             pl.radius = light.radius;
+            pl.castShadows = light.castShadows;
             framePointLights.push_back(pl);
         });
         if (hasEntityPoint)
