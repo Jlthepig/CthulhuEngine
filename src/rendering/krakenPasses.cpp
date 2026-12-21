@@ -10,6 +10,7 @@
 #include <ext/matrix_clip_space.hpp>
 
 #include "log_utils.hpp"
+#include "materialAsset.hpp"
 #include "model.hpp"
 #include "renderContext.hpp"
 #include "cortaoParameters.hpp"
@@ -81,6 +82,13 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
         const auto modelPtr = reinterpret_cast<std::uintptr_t>(renderable.model);
         h = hashValue(h, modelPtr);
         h = hashBytes(h, &renderable.modelMatrix, sizeof(glm::mat4));
+        if (renderable.materialOverride)
+        {
+            const uint8_t alphaByte = static_cast<uint8_t>(renderable.materialOverride->alphaMode);
+            const uint8_t sidedByte = renderable.materialOverride->doubleSided ? 1u : 0u;
+            h = hashValue(h, alphaByte);
+            h = hashValue(h, sidedByte);
+        }
         caster.geometryHash = h;
         cachedCasters_.push_back(caster);
     }
@@ -112,7 +120,15 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
         for (auto &mesh : renderable.model->meshes)
         {
             bool doubleSided = false;
-            if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()))
+            if (renderable.materialOverride)
+            {
+                if (renderable.materialOverride->alphaMode == AlphaMode::Blend)
+                {
+                    continue;
+                }
+                doubleSided = renderable.materialOverride->doubleSided;
+            }
+            else if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()))
             {
                 const auto &mat = materials[static_cast<std::size_t>(mesh.materialIndex)];
                 if (mat.alphaMode == AlphaMode::Blend)
@@ -378,8 +394,12 @@ void DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const R
             prepassShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
 
             auto &modelMesh = renderable.model->meshes[item.meshIndex];
-            if (modelMesh.materialIndex >= 0 &&
-                modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+            if (renderable.materialOverride)
+            {
+                ctx.bindPrepassMaterialAsset(prepassShader_, *renderable.materialOverride, scene.project);
+            }
+            else if (modelMesh.materialIndex >= 0 &&
+                     modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
             {
                 ctx.bindPrepassMaterial(prepassShader_,
                                         renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
@@ -971,6 +991,7 @@ bool ForwardGeometryPass::init(RenderContext &ctx)
     basicShader_.setInt("uPrefilterMap", 10);
     basicShader_.setInt("uLTCMat", 11);
     basicShader_.setInt("uLTCMag", 12);
+    basicShader_.setInt("uEmissiveMap", 13);
     return true;
 }
 
@@ -1024,8 +1045,12 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
             basicShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
 
             auto &modelMesh = renderable.model->meshes[item.meshIndex];
-            if (modelMesh.materialIndex >= 0 &&
-                modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+            if (renderable.materialOverride)
+            {
+                ctx.bindMaterialAsset(basicShader_, *renderable.materialOverride, scene.project);
+            }
+            else if (modelMesh.materialIndex >= 0 &&
+                     modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
             {
                 ctx.bindMaterial(basicShader_,
                                  renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
@@ -1096,6 +1121,7 @@ bool ForwardTransparentPass::init(RenderContext &ctx)
     transparentShader_.setInt("uPrefilterMap", 10);
     transparentShader_.setInt("uLTCMat", 11);
     transparentShader_.setInt("uLTCMag", 12);
+    transparentShader_.setInt("uEmissiveMap", 13);
     return true;
 }
 
@@ -1140,8 +1166,12 @@ void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scen
         transparentShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
 
         auto &modelMesh = renderable.model->meshes[item.meshIndex];
-        if (modelMesh.materialIndex >= 0 &&
-            modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+        if (renderable.materialOverride)
+        {
+            ctx.bindMaterialAsset(transparentShader_, *renderable.materialOverride, scene.project);
+        }
+        else if (modelMesh.materialIndex >= 0 &&
+                 modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
         {
             ctx.bindMaterial(transparentShader_,
                              renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],

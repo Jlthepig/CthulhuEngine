@@ -259,6 +259,7 @@ bool Engine::init(const std::filesystem::path &projectFilePath, bool maximised)
         return false;
     }
     rendererInitialized = true;
+    renderer.setProject(&*project);
 
     int fbW, fbH;
     glfwGetFramebufferSize(glfwWindow, &fbW, &fbH);
@@ -1182,8 +1183,10 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
             }
 
             const auto *identity = e.try_get<Scene::EntityIdentityComponent>();
+            const Assets::MaterialAsset *materialOverride = assetManager.getMaterialAsset(meshRuntime.material);
 
             frameRenderables.push_back({model,
+                                        materialOverride,
                                         transform.cachedModelMatrix,
                                         transform.cachedNormalMatrix,
                                         model->boundsMin,

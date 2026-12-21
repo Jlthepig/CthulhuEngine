@@ -13,6 +13,11 @@ namespace Cthulhu::Scene
 class Scene;
 }
 
+namespace Cthulhu::Project
+{
+    class Project;
+}
+
 namespace Cthulhu::Rendering
 {
 class Renderer
@@ -109,8 +114,23 @@ class Renderer
         return context;
     }
 
+    void setProject(const Project::Project *activeProject) noexcept
+    {
+        if (project != activeProject)
+        {
+            project = activeProject;
+            context.invalidateMaterialTextureCache();
+        }
+    }
+
+    void invalidateMaterialTextureCache() noexcept
+    {
+        context.invalidateMaterialTextureCache();
+    }
+
   private:
     GLFWwindow *window = nullptr;
+    const Project::Project *project = nullptr;
     Cthulhu::Scene::Scene *scene = nullptr;
     Scene::Camera *camera = nullptr;
 

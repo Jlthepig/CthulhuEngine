@@ -69,11 +69,13 @@ struct TransformComponent
 struct MeshComponent
 {
     std::string modelPath{""};
+    std::string materialPath{""};
 };
 
 struct MeshRuntimeComponent
 {
     Assets::ModelHandle model{};
+    Assets::MaterialAssetHandle material{};
 };
 
 enum class PhysicsBodyType : uint8_t

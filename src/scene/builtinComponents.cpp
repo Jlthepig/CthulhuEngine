@@ -43,6 +43,11 @@ ComponentDescriptor describeMesh()
     model.assetType = Assets::AssetType::Model;
     d.fields.push_back(std::move(model));
 
+    auto material = makeField<MeshComponent, &MeshComponent::materialPath>("materialPath", FieldType::AssetRef);
+    material.assetType = Assets::AssetType::Material;
+    material.displayName = "Material Override";
+    d.fields.push_back(std::move(material));
+
     return d;
 }
 

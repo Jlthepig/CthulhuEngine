@@ -6,7 +6,9 @@
 #include <limits>
 
 #include "log_utils.hpp"
+#include "materialAsset.hpp"
 #include "pathEncoding.hpp"
+#include "project.hpp"
 
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
@@ -303,6 +305,12 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
     {
         Log::Print("FAILED TO RESIZE FRAMEBUFFERS", "RenderContext", LogType::LOG_ERROR);
         return false;
+    }
+
+    if (materialTextureCacheDirty_)
+    {
+        clearMaterialTextureCache();
+        materialTextureCacheDirty_ = false;
     }
 
     shadowMap_.configure(config_.rendering.directionalShadowResolution, config_.rendering.directionalShadowCascades);
@@ -687,10 +695,12 @@ void RenderContext::resetMaterialBindCache() noexcept
 {
     cachedMaterialShader_ = 0;
     cachedMaterialPtr_ = nullptr;
+    cachedMaterialAssetPtr_ = nullptr;
     cachedDefaultMaterial_ = false;
     cachedBaseTex_ = 0;
     cachedMrTex_ = 0;
     cachedNormalTex_ = 0;
+    cachedEmissiveTex_ = 0;
 }
 
 void RenderContext::bindDefaultMaterial(Shader &shader)
@@ -702,6 +712,7 @@ void RenderContext::bindDefaultMaterial(Shader &shader)
     }
     cachedMaterialShader_ = sid;
     cachedMaterialPtr_ = nullptr;
+    cachedMaterialAssetPtr_ = nullptr;
     cachedDefaultMaterial_ = true;
 
     shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
@@ -709,6 +720,9 @@ void RenderContext::bindDefaultMaterial(Shader &shader)
     shader.setFloat("uRoughnessFactor", 1.0f);
     shader.setInt("uAlphaMode", static_cast<int>(AlphaMode::Opaque));
     shader.setFloat("uAlphaCutoff", 0.5f);
+    shader.setVec2("uUvTiling", glm::vec2(1.0f));
+    shader.setFloat("uAoStrength", 0.0f);
+    shader.setVec3("uEmissiveFactor", glm::vec3(0.0f));
 
     if (cachedBaseTex_ != defaultDataTexture_)
     {
@@ -728,6 +742,12 @@ void RenderContext::bindDefaultMaterial(Shader &shader)
         glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
         cachedNormalTex_ = defaultNormalTexture_;
     }
+    if (cachedEmissiveTex_ != defaultDataTexture_)
+    {
+        glActiveTexture(GL_TEXTURE13);
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        cachedEmissiveTex_ = defaultDataTexture_;
+    }
 }
 
 void RenderContext::bindMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures)
@@ -739,6 +759,7 @@ void RenderContext::bindMaterial(Shader &shader, const Material &material, const
     }
     cachedMaterialShader_ = sid;
     cachedMaterialPtr_ = &material;
+    cachedMaterialAssetPtr_ = nullptr;
     cachedDefaultMaterial_ = false;
 
     shader.setVec4("uBaseColorFactor", material.baseColorFactor);
@@ -746,6 +767,9 @@ void RenderContext::bindMaterial(Shader &shader, const Material &material, const
     shader.setFloat("uRoughnessFactor", material.roughnessFactor);
     shader.setInt("uAlphaMode", static_cast<int>(material.alphaMode));
     shader.setFloat("uAlphaCutoff", material.alphaCutoff);
+    shader.setVec2("uUvTiling", glm::vec2(1.0f));
+    shader.setFloat("uAoStrength", 0.0f);
+    shader.setVec3("uEmissiveFactor", glm::vec3(0.0f));
 
     const GLuint baseTex =
         (material.baseColorTextureIndex >= 0 && material.baseColorTextureIndex < static_cast<int>(modelTextures.size()))
@@ -778,6 +802,12 @@ void RenderContext::bindMaterial(Shader &shader, const Material &material, const
         glActiveTexture(GL_TEXTURE7);
         glBindTexture(GL_TEXTURE_2D, normalTex);
         cachedNormalTex_ = normalTex;
+    }
+    if (cachedEmissiveTex_ != defaultDataTexture_)
+    {
+        glActiveTexture(GL_TEXTURE13);
+        glBindTexture(GL_TEXTURE_2D, defaultDataTexture_);
+        cachedEmissiveTex_ = defaultDataTexture_;
     }
 }
 
@@ -878,12 +908,15 @@ void RenderContext::bindDefaultPrepassMaterial(Shader &shader)
     }
     cachedMaterialShader_ = sid;
     cachedMaterialPtr_ = nullptr;
+    cachedMaterialAssetPtr_ = nullptr;
     cachedDefaultMaterial_ = true;
 
+    shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
     shader.setFloat("uRoughnessFactor", 1.0f);
     shader.setInt("uAlphaMode", static_cast<int>(AlphaMode::Opaque));
     shader.setFloat("uAlphaCutoff", 0.5f);
-    shader.setVec4("uBaseColorFactor", glm::vec4(1.0f));
+    shader.setVec2("uUvTiling", glm::vec2(1.0f));
+
     if (cachedMrTex_ != defaultDataTexture_)
     {
         glActiveTexture(GL_TEXTURE6);
@@ -909,12 +942,14 @@ void RenderContext::bindPrepassMaterial(Shader &shader,
     }
     cachedMaterialShader_ = sid;
     cachedMaterialPtr_ = &material;
+    cachedMaterialAssetPtr_ = nullptr;
     cachedDefaultMaterial_ = false;
 
+    shader.setVec4("uBaseColorFactor", material.baseColorFactor);
     shader.setFloat("uRoughnessFactor", material.roughnessFactor);
     shader.setInt("uAlphaMode", static_cast<int>(material.alphaMode));
     shader.setFloat("uAlphaCutoff", material.alphaCutoff);
-    shader.setVec4("uBaseColorFactor", material.baseColorFactor);
+    shader.setVec2("uUvTiling", glm::vec2(1.0f));
 
     if (material.alphaMode == AlphaMode::Mask)
     {
@@ -946,6 +981,171 @@ void RenderContext::bindPrepassMaterial(Shader &shader,
         (material.normalTextureIndex >= 0 && material.normalTextureIndex < static_cast<int>(modelTextures.size()))
             ? modelTextures[static_cast<std::size_t>(material.normalTextureIndex)].getID()
             : defaultNormalTexture_;
+    if (cachedNormalTex_ != normalTex)
+    {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, normalTex);
+        cachedNormalTex_ = normalTex;
+    }
+}
+
+void RenderContext::clearMaterialTextureCache()
+{
+    materialTextureCache_.clear();
+}
+
+GLuint RenderContext::resolveMaterialTexture(const std::string &resourcePath,
+                                             bool isSRGB,
+                                             const Project::Project *project,
+                                             GLuint fallback)
+{
+    if (resourcePath.empty() || !project)
+        return fallback;
+
+    const std::string cacheKey = (isSRGB ? "srgb|" : "lin|") + resourcePath;
+    if (const auto it = materialTextureCache_.find(cacheKey); it != materialTextureCache_.end())
+        return it->second.loaded ? it->second.texture.getID() : fallback;
+
+    CachedMaterialTexture entry{};
+    if (const auto file = project->resolveResourcePath(resourcePath))
+    {
+        entry.loaded = entry.texture.loadFromFile(*file, isSRGB);
+    }
+
+    const GLuint id = entry.loaded ? entry.texture.getID() : fallback;
+    materialTextureCache_.emplace(cacheKey, std::move(entry));
+    return id;
+}
+
+GLuint RenderContext::resolveMaterialOrmTexture(const Assets::MaterialAsset &asset, const Project::Project *project)
+{
+    const bool hasSeparate =
+        !asset.aoTexture.empty() || !asset.roughnessTexture.empty() || !asset.metallicTexture.empty();
+    if (!hasSeparate)
+    {
+        return resolveMaterialTexture(asset.ormTexture, false, project, defaultDataTexture_);
+    }
+
+    if (!project)
+        return defaultDataTexture_;
+
+    const std::string cacheKey =
+        "pack|" + asset.ormTexture + "|" + asset.aoTexture + "|" + asset.roughnessTexture + "|" + asset.metallicTexture;
+    if (const auto it = materialTextureCache_.find(cacheKey); it != materialTextureCache_.end())
+        return it->second.loaded ? it->second.texture.getID() : defaultDataTexture_;
+
+    const auto resolveOrEmpty = [project](const std::string &res) -> std::filesystem::path {
+        if (res.empty())
+            return {};
+        const auto resolved = project->resolveResourcePath(res);
+        return resolved ? *resolved : std::filesystem::path{};
+    };
+
+    CachedMaterialTexture entry{};
+    entry.loaded = entry.texture.loadPackedORM(resolveOrEmpty(asset.ormTexture),
+                                               resolveOrEmpty(asset.aoTexture),
+                                               resolveOrEmpty(asset.roughnessTexture),
+                                               resolveOrEmpty(asset.metallicTexture));
+
+    const GLuint id = entry.loaded ? entry.texture.getID() : defaultDataTexture_;
+    materialTextureCache_.emplace(cacheKey, std::move(entry));
+    return id;
+}
+
+void RenderContext::bindMaterialAsset(Shader &shader,
+                                      const Assets::MaterialAsset &asset,
+                                      const Project::Project *project)
+{
+    const unsigned int sid = shader.getId();
+    if (cachedMaterialShader_ == sid && cachedMaterialAssetPtr_ == &asset && !cachedDefaultMaterial_)
+        return;
+
+    cachedMaterialShader_ = sid;
+    cachedMaterialPtr_ = nullptr;
+    cachedMaterialAssetPtr_ = &asset;
+    cachedDefaultMaterial_ = false;
+
+    shader.setVec4("uBaseColorFactor", asset.baseColorFactor);
+    shader.setFloat("uMetallicFactor", asset.metallicFactor);
+    shader.setFloat("uRoughnessFactor", asset.roughnessFactor);
+    shader.setInt("uAlphaMode", static_cast<int>(asset.alphaMode));
+    shader.setFloat("uAlphaCutoff", asset.alphaCutoff);
+    shader.setVec2("uUvTiling", asset.uvTiling);
+    shader.setFloat("uAoStrength", asset.aoStrength);
+    shader.setVec3("uEmissiveFactor", asset.emissiveColor * asset.emissiveIntensity);
+
+    const GLuint baseTex = resolveMaterialTexture(asset.albedoTexture, true, project, defaultDataTexture_);
+    if (cachedBaseTex_ != baseTex)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, baseTex);
+        cachedBaseTex_ = baseTex;
+    }
+
+    const GLuint mrTex = resolveMaterialOrmTexture(asset, project);
+    if (cachedMrTex_ != mrTex)
+    {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, mrTex);
+        cachedMrTex_ = mrTex;
+    }
+
+    const GLuint normalTex = resolveMaterialTexture(asset.normalTexture, false, project, defaultNormalTexture_);
+    if (cachedNormalTex_ != normalTex)
+    {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, normalTex);
+        cachedNormalTex_ = normalTex;
+    }
+
+    const GLuint emissiveTex = resolveMaterialTexture(asset.emissiveTexture, true, project, defaultDataTexture_);
+    if (cachedEmissiveTex_ != emissiveTex)
+    {
+        glActiveTexture(GL_TEXTURE13);
+        glBindTexture(GL_TEXTURE_2D, emissiveTex);
+        cachedEmissiveTex_ = emissiveTex;
+    }
+}
+
+void RenderContext::bindPrepassMaterialAsset(Shader &shader,
+                                             const Assets::MaterialAsset &asset,
+                                             const Project::Project *project)
+{
+    const unsigned int sid = shader.getId();
+    if (cachedMaterialShader_ == sid && cachedMaterialAssetPtr_ == &asset && !cachedDefaultMaterial_)
+        return;
+
+    cachedMaterialShader_ = sid;
+    cachedMaterialPtr_ = nullptr;
+    cachedMaterialAssetPtr_ = &asset;
+    cachedDefaultMaterial_ = false;
+
+    shader.setFloat("uRoughnessFactor", asset.roughnessFactor);
+    shader.setInt("uAlphaMode", static_cast<int>(asset.alphaMode));
+    shader.setFloat("uAlphaCutoff", asset.alphaCutoff);
+    shader.setVec4("uBaseColorFactor", asset.baseColorFactor);
+    shader.setVec2("uUvTiling", asset.uvTiling);
+
+    if (asset.alphaMode == AlphaMode::Mask)
+    {
+        const GLuint baseTex = resolveMaterialTexture(asset.albedoTexture, true, project, defaultDataTexture_);
+        if (cachedBaseTex_ != baseTex)
+        {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, baseTex);
+            cachedBaseTex_ = baseTex;
+        }
+    }
+
+    const GLuint mrTex = resolveMaterialOrmTexture(asset, project);
+    if (cachedMrTex_ != mrTex)
+    {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, mrTex);
+        cachedMrTex_ = mrTex;
+    }
+
+    const GLuint normalTex = resolveMaterialTexture(asset.normalTexture, false, project, defaultNormalTexture_);
     if (cachedNormalTex_ != normalTex)
     {
         glActiveTexture(GL_TEXTURE7);

@@ -426,6 +426,7 @@ Result Session::refreshAssets()
     {
         return Result::failed("Could not refresh project assets. See the log.");
     }
+    engine.getRenderer().invalidateMaterialTextureCache();
 
     events.push_back({ChangeType::AssetRegistryRefreshed});
     return Result::applied();
@@ -445,6 +446,8 @@ AssetResult Session::importAsset(const std::filesystem::path &sourceFile, std::s
     {
         return {Result::failed("IMPORT FAILED: " + std::string(destination)), {}};
     }
+
+    engine.getRenderer().invalidateMaterialTextureCache();
 
     ChangeEvent event;
     event.type = ChangeType::AssetImported;
@@ -618,6 +621,8 @@ Result Session::moveAsset(Assets::AssetId id, std::string_view destination)
     {
         return Result::failed("MOVE FAILED: " + oldPath);
     }
+
+    engine.getRenderer().invalidateMaterialTextureCache();
 
     ChangeEvent event;
     event.type = ChangeType::AssetMoved;
@@ -794,6 +799,8 @@ Result Session::deleteAsset(Assets::AssetId id)
         return Result::failed("DELETE FAILED");
     }
 
+    engine.getRenderer().invalidateMaterialTextureCache();
+
     resetHistoryAfterAssetChange();
 
     ChangeEvent event;
@@ -962,6 +969,85 @@ Result Session::saveWeaponDefinition(Assets::AssetId id, const Assets::WeaponDef
     event.assetId = id;
     events.push_back(std::move(event));
 
+    return Result::applied();
+}
+
+AssetResult Session::createMaterialAsset(std::string_view resourcePath, const Assets::MaterialAsset &material)
+{
+    if (refuseEdit())
+    {
+        return {Result::failed("CANNOT EDIT DURING PLAY OR A TRANSFORM PREVIEW"), {}};
+    }
+
+    syncScene();
+    const auto id = engine.getAssetManager().createMaterialAsset(resourcePath, material);
+    if (!id)
+    {
+        return {Result::failed("CREATE MATERIAL FAILED: " + std::string(resourcePath)), {}};
+    }
+
+    ChangeEvent event;
+    event.type = ChangeType::AssetCreated;
+    event.assetId = *id;
+    events.push_back(std::move(event));
+
+    return {Result::applied(), *id};
+}
+
+Result Session::saveMaterialAsset(Assets::AssetId id, const Assets::MaterialAsset &material)
+{
+    if (refuseEdit())
+    {
+        return Result::failed("CANNOT EDIT DURING PLAY OR A TRANSFORM PREVIEW");
+    }
+
+    syncScene();
+    auto &assets = engine.getAssetManager();
+
+    const auto *record = assets.getRegistry().findById(id);
+    if (!record)
+    {
+        return Result::failed("UNKNOWN ASSET");
+    }
+
+    const std::string path = record->path;
+    if (!assets.saveMaterialAsset(id, material))
+    {
+        return Result::failed("SAVE MATERIAL FAILED: " + path);
+    }
+
+    ChangeEvent event;
+    event.type = ChangeType::AssetSaved;
+    event.assetId = id;
+    events.push_back(std::move(event));
+
+    return Result::applied();
+}
+
+Result Session::extractModelMaterials(Assets::AssetId id)
+{
+    if (refuseEdit())
+    {
+        return Result::failed("CANNOT EDIT DURING PLAY OR A TRANSFORM PREVIEW");
+    }
+
+    syncScene();
+    auto &assets = engine.getAssetManager();
+
+    const auto *record = assets.getRegistry().findById(id);
+    if (!record || record->type != Assets::AssetType::Model || record->missing)
+    {
+        return Result::failed("MODEL ASSET IS UNAVAILABLE");
+    }
+
+    const std::size_t count = assets.extractModelMaterials(id);
+    if (count == 0)
+    {
+        return Result::failed("NO MATERIALS FOUND IN MODEL");
+    }
+
+    engine.getRenderer().invalidateMaterialTextureCache();
+    events.push_back({ChangeType::AssetRegistryRefreshed, {}, {}, id});
     return Result::applied();
 }
 

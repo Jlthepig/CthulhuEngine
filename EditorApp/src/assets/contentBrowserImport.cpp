@@ -33,8 +33,9 @@ void ContentBrowserPanel::importAsset(Context &ctx, Engine &engine, Scribe::Sess
     const std::string folder = currentFolder;
 
     constexpr Core::Platform::FileDialogFilter filters[] = {
-        {"Supported assets", "*.glb;*.wav;*.mp3;*.flac;*.scene;*.hdr;*.png;*.jpg;*.jpeg"},
+        {"Supported assets", "*.glb;*.wav;*.mp3;*.flac;*.scene;*.hdr;*.png;*.jpg;*.jpeg;*.material"},
         {"Models (*.glb)", "*.glb"},
+        {"Materials (*.material)", "*.material"},
         {"Textures (*.hdr;*.png;*.jpg;*.jpeg)", "*.hdr;*.png;*.jpg;*.jpeg"},
         {"Audio (*.wav;*.mp3;*.flac)", "*.wav;*.mp3;*.flac"},
         {"Scenes (*.scene)", "*.scene"}};

@@ -126,6 +126,7 @@ void Renderer::render(unsigned int width,
     frameScene.renderables = renderables;
     frameScene.queues = &frameQueues_;
     frameScene.environment = sceneEnvironment;
+    frameScene.project = project;
     frameScene.resolvedSkyPath = resolvedSkyPath;
     frameScene.sunLight = sunLight;
     frameScene.pointLights = pointLights;
@@ -158,6 +159,7 @@ void Renderer::shutdown()
     window = nullptr;
     camera = nullptr;
     scene = nullptr;
+    project = nullptr;
 
     Log::Print("Renderer shutdown successfully", "ENGINE", LogType::LOG_SUCCESS);
 }

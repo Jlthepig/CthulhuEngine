@@ -11,6 +11,7 @@
 #include "scene/testsDescriptors.hpp"
 #include "assets/testsAssets.hpp"
 #include "assets/testsWeaponDefinition.hpp"
+#include "assets/testsMaterialAsset.hpp"
 #include "runtime/testsPlayMode.hpp"
 #include "runtime/testsRuntimeApi.hpp"
 #include "scene/testsSceneFormat.hpp"
@@ -71,6 +72,9 @@ inline int run(Engine& engine)
 
 	validateWeaponDefinitions(engine, r);
 	checkRefInvariant(engine, r, "after weapon definitions");
+
+	validateMaterialAssets(engine, r);
+	checkRefInvariant(engine, r, "after material assets");
 
 	validateImportSettings(engine, r);
     checkRefInvariant(engine, r, "after import settings");

@@ -80,12 +80,17 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
                 return;
             }
 
+            const Assets::MaterialAssetHandle materialHandle =
+                mesh.materialPath.empty() ? Assets::MaterialAssetHandle{}
+                                          : assetManager.acquireMaterialAsset(mesh.materialPath);
+
             if (const auto *oldRuntime = entity.try_get<MeshRuntimeComponent>())
             {
                 assetManager.releaseModel(oldRuntime->model);
+                assetManager.releaseMaterialAsset(oldRuntime->material);
             }
 
-            entity.set(MeshRuntimeComponent{handle});
+            entity.set(MeshRuntimeComponent{handle, materialHandle});
         });
 
     world.observer<MeshComponent>("MeshRuntimeRemoveObserver")
@@ -95,7 +100,9 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
     world.observer<MeshRuntimeComponent>("MeshRuntimeCleanupObserver")
         .event(flecs::OnRemove)
         .each([engineContext](flecs::entity, MeshRuntimeComponent &runtime) {
-            engineContext->getAssetManager().releaseModel(runtime.model);
+            auto &assetManager = engineContext->getAssetManager();
+            assetManager.releaseModel(runtime.model);
+            assetManager.releaseMaterialAsset(runtime.material);
         });
 
     // << physics >>

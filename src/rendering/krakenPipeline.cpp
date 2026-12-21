@@ -1,4 +1,5 @@
 #include "krakenPipeline.hpp"
+#include "materialAsset.hpp"
 #include "model.hpp"
 
 #include <algorithm>
@@ -75,7 +76,12 @@ void buildRenderQueues(std::span<const Renderable> renderables, const RenderView
             AlphaMode alphaMode = AlphaMode::Opaque;
             bool doubleSided = false;
 
-            if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()))
+            if (renderable.materialOverride)
+            {
+                alphaMode = renderable.materialOverride->alphaMode;
+                doubleSided = renderable.materialOverride->doubleSided;
+            }
+            else if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()))
             {
                 const auto &mat = materials[static_cast<std::size_t>(mesh.materialIndex)];
                 alphaMode = mat.alphaMode;

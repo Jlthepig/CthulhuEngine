@@ -16,6 +16,7 @@ namespace Cthulhu::Assets
 {
 
 struct WeaponDefinition;
+struct MaterialAsset;
 template <typename T> struct AssetHandle
 {
     uint32_t index{};
@@ -30,6 +31,7 @@ template <typename T> struct AssetHandle
 };
 
 using WeaponDefinitionHandle = AssetHandle<WeaponDefinition>;
+using MaterialAssetHandle = AssetHandle<MaterialAsset>;
 using ModelHandle = AssetHandle<Rendering::Model>;
 using AudioClipHandle = AssetHandle<Core::AudioClipData>;
 } // namespace Cthulhu::Assets

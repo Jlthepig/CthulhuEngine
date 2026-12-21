@@ -11,6 +11,11 @@ Scribe::AssetResult createWeaponAsset(Scribe::Session &session, std::string_view
 {
     return session.createWeaponDefinition(resourcePath);
 }
+
+Scribe::AssetResult createMaterialAsset(Scribe::Session &session, std::string_view resourcePath)
+{
+    return session.createMaterialAsset(resourcePath);
+}
 } // namespace
 
 AssetEditorRegistry::AssetEditorRegistry()
@@ -65,6 +70,17 @@ AssetEditorRegistry::AssetEditorRegistry()
         .defaultBaseName = "NewTexture",
         .icon = "eye",
         .accentColor = octogui::Color::fromRGBA8(110, 178, 245),
+    });
+
+    registerType({
+        .type = Assets::AssetType::Material,
+        .displayName = "Material",
+        .pluralName = "Materials",
+        .extension = ".material",
+        .defaultBaseName = "NewMaterial",
+        .icon = "mesh",
+        .accentColor = octogui::Color::fromRGBA8(235, 108, 128),
+        .createAsset = &createMaterialAsset,
     });
 }
 

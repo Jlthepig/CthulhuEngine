@@ -730,6 +730,8 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
     {
         Material material;
 
+        material.name = std::string(source.name);
+
         material.baseColorFactor = glm::vec4(source.pbrData.baseColorFactor[0],
                                              source.pbrData.baseColorFactor[1],
                                              source.pbrData.baseColorFactor[2],
@@ -782,4 +784,164 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
 
     return model;
 };
+
+std::optional<ExtractedGltfMaterials> ModelLoader::extractGltfMaterials(const std::string &path)
+{
+    const auto native = Utils::pathFromUtf8(path);
+    if (!native)
+        return std::nullopt;
+
+    auto data = fastgltf::GltfDataBuffer::FromPath(*native);
+    if (data.error() != fastgltf::Error::None)
+        return std::nullopt;
+
+    fastgltf::Parser parser(fastgltf::Extensions::KHR_materials_unlit | fastgltf::Extensions::KHR_texture_transform |
+                            fastgltf::Extensions::KHR_materials_specular | fastgltf::Extensions::KHR_materials_ior |
+                            fastgltf::Extensions::KHR_materials_emissive_strength |
+                            fastgltf::Extensions::KHR_materials_sheen |
+                            fastgltf::Extensions::KHR_materials_transmission |
+                            fastgltf::Extensions::KHR_materials_volume | fastgltf::Extensions::KHR_materials_clearcoat);
+    auto asset = parser.loadGltfBinary(data.get(), native->parent_path());
+    if (asset.error() != fastgltf::Error::None)
+        return std::nullopt;
+
+    const fastgltf::Asset &gltf = asset.get();
+    ExtractedGltfMaterials result{};
+    std::unordered_map<std::size_t, int> gltfImageToExtracted;
+
+    const auto detectExtension = [](fastgltf::MimeType mime, std::span<const std::byte> bytes) -> std::string {
+        if (mime == fastgltf::MimeType::PNG)
+            return ".png";
+        if (mime == fastgltf::MimeType::JPEG)
+            return ".jpg";
+        if (bytes.size() >= 8 && static_cast<unsigned char>(bytes[0]) == 0x89 &&
+            static_cast<unsigned char>(bytes[1]) == 0x50 && static_cast<unsigned char>(bytes[2]) == 0x4E &&
+            static_cast<unsigned char>(bytes[3]) == 0x47)
+            return ".png";
+        if (bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xFF &&
+            static_cast<unsigned char>(bytes[1]) == 0xD8 && static_cast<unsigned char>(bytes[2]) == 0xFF)
+            return ".jpg";
+        return {};
+    };
+
+    const auto extractTextureImage = [&](std::size_t textureIndex, std::string_view suffix) -> int {
+        if (textureIndex >= gltf.textures.size())
+            return -1;
+        const auto &texture = gltf.textures[textureIndex];
+        if (!texture.imageIndex.has_value() || *texture.imageIndex >= gltf.images.size())
+            return -1;
+
+        const std::size_t imageIndex = *texture.imageIndex;
+        if (const auto found = gltfImageToExtracted.find(imageIndex); found != gltfImageToExtracted.end())
+            return found->second;
+
+        const auto &image = gltf.images[imageIndex];
+        std::span<const std::byte> bytes;
+        fastgltf::MimeType mime = fastgltf::MimeType::None;
+
+        if (const auto *view = std::get_if<fastgltf::sources::BufferView>(&image.data))
+        {
+            bytes = getBufferViewBytes(gltf, view->bufferViewIndex);
+            mime = view->mimeType;
+        }
+        else
+        {
+            bytes = getResidentBytes(image.data);
+            std::visit(
+                [&](const auto &src) {
+                    using T = std::decay_t<decltype(src)>;
+                    if constexpr (std::is_same_v<T, fastgltf::sources::Array> ||
+                                  std::is_same_v<T, fastgltf::sources::Vector> ||
+                                  std::is_same_v<T, fastgltf::sources::ByteView>)
+                    {
+                        mime = src.mimeType;
+                    }
+                },
+                image.data);
+        }
+
+        if (bytes.empty())
+            return -1;
+
+        const std::string ext = detectExtension(mime, bytes);
+        if (ext.empty())
+            return -1;
+
+        ExtractedGltfImage extracted{};
+        extracted.suffix = std::string(suffix);
+        extracted.extension = ext;
+        extracted.bytes.assign(bytes.begin(), bytes.end());
+
+        const int outIndex = static_cast<int>(result.images.size());
+        result.images.push_back(std::move(extracted));
+        gltfImageToExtracted.emplace(imageIndex, outIndex);
+        return outIndex;
+    };
+
+    for (const auto &source : gltf.materials)
+    {
+        ExtractedGltfMaterial item{};
+        item.name = std::string(source.name);
+
+        auto &mat = item.material;
+        mat.baseColorFactor = glm::vec4(std::max(0.0f, static_cast<float>(source.pbrData.baseColorFactor[0])),
+                                        std::max(0.0f, static_cast<float>(source.pbrData.baseColorFactor[1])),
+                                        std::max(0.0f, static_cast<float>(source.pbrData.baseColorFactor[2])),
+                                        std::clamp(static_cast<float>(source.pbrData.baseColorFactor[3]), 0.0f, 1.0f));
+        mat.metallicFactor = std::clamp(static_cast<float>(source.pbrData.metallicFactor), 0.0f, 1.0f);
+        mat.roughnessFactor = std::clamp(static_cast<float>(source.pbrData.roughnessFactor), 0.0f, 1.0f);
+
+        mat.emissiveColor = glm::vec3(std::max(0.0f, static_cast<float>(source.emissiveFactor[0])),
+                                      std::max(0.0f, static_cast<float>(source.emissiveFactor[1])),
+                                      std::max(0.0f, static_cast<float>(source.emissiveFactor[2])));
+        const bool hasEmissive = mat.emissiveColor.r > 0.0f || mat.emissiveColor.g > 0.0f ||
+                                 mat.emissiveColor.b > 0.0f || source.emissiveTexture.has_value();
+        mat.emissiveIntensity = hasEmissive ? std::max(0.0f, static_cast<float>(source.emissiveStrength)) : 0.0f;
+
+        switch (source.alphaMode)
+        {
+            case fastgltf::AlphaMode::Opaque:
+                mat.alphaMode = AlphaMode::Opaque;
+                break;
+            case fastgltf::AlphaMode::Mask:
+                mat.alphaMode = AlphaMode::Mask;
+                break;
+            case fastgltf::AlphaMode::Blend:
+                mat.alphaMode = AlphaMode::Blend;
+                break;
+        }
+        mat.alphaCutoff = std::clamp(static_cast<float>(source.alphaCutoff), 0.0f, 1.0f);
+        mat.doubleSided = source.doubleSided;
+
+        if (source.pbrData.baseColorTexture.has_value())
+            item.albedoImage = extractTextureImage(source.pbrData.baseColorTexture->textureIndex, "albedo");
+
+        if (source.normalTexture.has_value())
+            item.normalImage = extractTextureImage(source.normalTexture->textureIndex, "normal");
+
+        if (source.pbrData.metallicRoughnessTexture.has_value())
+            item.ormImage = extractTextureImage(source.pbrData.metallicRoughnessTexture->textureIndex, "orm");
+
+        if (source.occlusionTexture.has_value())
+        {
+            const int occImg = extractTextureImage(source.occlusionTexture->textureIndex, "ao");
+            mat.aoStrength = std::clamp(static_cast<float>(source.occlusionTexture->strength), 0.0f, 1.0f);
+            if (occImg != item.ormImage)
+                item.aoImage = occImg;
+        }
+        else if (item.ormImage >= 0)
+        {
+            // glTF metallicRoughnessTexture without occlusionTexture leaves R undefined; disable AO read.
+            mat.aoStrength = 0.0f;
+        }
+
+        if (source.emissiveTexture.has_value())
+            item.emissiveImage = extractTextureImage(source.emissiveTexture->textureIndex, "emissive");
+
+        result.materials.push_back(std::move(item));
+    }
+
+    return result;
+}
+
 } // namespace Cthulhu::Rendering

@@ -13,6 +13,7 @@
 #include "assetRegistry.hpp"
 #include "assetSlotTable.hpp"
 #include "assetType.hpp"
+#include "materialAsset.hpp"
 #include "model.hpp"
 #include "weaponDefinition.hpp"
 
@@ -49,6 +50,10 @@ class AssetManager
 
     [[nodiscard]] std::optional<AssetId> createWeaponDefinition(std::string_view resourcePath, const WeaponDefinition &definition = {});
     [[nodiscard]] bool saveWeaponDefinition(AssetId id, const WeaponDefinition &definition);
+
+    [[nodiscard]] std::optional<AssetId> createMaterialAsset(std::string_view resourcePath, const MaterialAsset &material = {});
+    [[nodiscard]] bool saveMaterialAsset(AssetId id, const MaterialAsset &material);
+    [[nodiscard]] std::size_t extractModelMaterials(AssetId id);
 
     [[nodiscard]] AssetRegistry &getRegistry() noexcept
     {
@@ -88,6 +93,16 @@ class AssetManager
     [[nodiscard]] std::size_t getLoadedWeaponDefinitionCount() const noexcept;
     std::size_t collectUnusedWeaponDefinitions();
 
+    [[nodiscard]] MaterialAssetHandle loadMaterialAsset(std::string_view resourcePath);
+    [[nodiscard]] MaterialAssetHandle acquireMaterialAsset(std::string_view resourcePath);
+    void releaseMaterialAsset(MaterialAssetHandle handle);
+
+    [[nodiscard]] const MaterialAsset *getMaterialAsset(MaterialAssetHandle handle) const;
+    [[nodiscard]] uint32_t getMaterialAssetRefCount(MaterialAssetHandle handle) const;
+    [[nodiscard]] uint32_t getTotalMaterialAssetRefCount() const noexcept;
+    [[nodiscard]] std::size_t getLoadedMaterialAssetCount() const noexcept;
+    std::size_t collectUnusedMaterialAssets();
+
     std::size_t collectUnusedAssets();
 
     void releaseModel(ModelHandle handle);
@@ -114,6 +129,10 @@ class AssetManager
     std::vector<Core::AudioClipData *> audioClips;
     AssetSlotTable weaponTable;
     std::vector<std::unique_ptr<WeaponDefinition>> weaponDefinitions;
+    AssetSlotTable materialTable;
+    std::vector<std::unique_ptr<MaterialAsset>> materials;
+
+    std::size_t extractImportedModelMaterials(const std::filesystem::path &modelFile, std::string_view modelResourcePath);
 
     [[nodiscard]] std::optional<std::string> makeAssetKey(std::string_view resourcePath, AssetType expected) const;
 };

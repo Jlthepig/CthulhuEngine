@@ -46,6 +46,11 @@ AssetType getAssetType(std::string_view resourcePath)
         return AssetType::Texture;
     }
 
+    if (extension == ".material")
+    {
+        return AssetType::Material;
+    }
+
     return AssetType::Unknown;
 }
 
@@ -63,6 +68,8 @@ std::string_view assetTypeName(AssetType type)
             return "Weapon";
         case AssetType::Texture:
             return "Texture";
+        case AssetType::Material:
+            return "Material";
         case AssetType::Unknown:
         default:
             return "Unknown";

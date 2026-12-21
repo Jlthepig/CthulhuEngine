@@ -109,6 +109,10 @@ uniform int uUseTiledLighting;
 uniform samplerCubeArray uPointShadowMaps;
 uniform sampler2DArrayShadow uSpotShadowMaps;
 uniform sampler2D uAOTexture;
+uniform sampler2D uEmissiveMap;
+uniform vec2 uUvTiling;
+uniform float uAoStrength;
+uniform vec3 uEmissiveFactor;
 
 const float PI = 3.14159265359;
 
@@ -463,7 +467,9 @@ vec3 rotateY(float angle, vec3 v) {
 // Main logic
 void main() {
 
-    vec4 baseSample = texture(uTexture, TexCoord) * uBaseColorFactor;
+    vec2 uv = TexCoord * uUvTiling;
+
+    vec4 baseSample = texture(uTexture, uv) * uBaseColorFactor;
     if (uAlphaMode == 1 && baseSample.a < uAlphaCutoff)
     {
         discard;
@@ -471,7 +477,7 @@ void main() {
     vec3 albedo = baseSample.rgb;
 
     // Normal Mapping Calculation
-    vec3 normalMap = texture(uNormalMap, TexCoord).rgb;
+    vec3 normalMap = texture(uNormalMap, uv).rgb;
     normalMap = normalMap * 2.0 - 1.0; 
     vec3 N = normalize(TBN * normalMap); 
     if (!gl_FrontFacing)
@@ -482,10 +488,10 @@ void main() {
     // Pulled directly from UBO
     vec3 V = normalize(viewPos - FragPos);
 
-    vec4 MetallicRoughness = texture(uMetallicRoughnessTexture, TexCoord);
-
-    float roughness = MetallicRoughness.g * uRoughnessFactor;
-    float metallic =  MetallicRoughness.b * uMetallicFactor;
+    vec4 ormSample = texture(uMetallicRoughnessTexture, uv);
+    float materialAO = mix(1.0, ormSample.r, clamp(uAoStrength, 0.0, 1.0));
+    float roughness = ormSample.g * uRoughnessFactor;
+    float metallic = ormSample.b * uMetallicFactor;
     roughness = max(roughness, 0.04);
 
     // 2. F0
@@ -569,7 +575,8 @@ void main() {
     if (ambientSource != 2) {
         float NdotV = clamp(dot(N, V), 0.001, 0.999);
         vec2 aoUv = gl_FragCoord.xy / vec2(max(screenWidth, 1), max(screenHeight, 1));
-        float ao = (uAlphaMode == 2) ? 1.0 : texture(uAOTexture, aoUv).r;
+        float screenAO = (uAlphaMode == 2) ? 1.0 : texture(uAOTexture, aoUv).r;
+        float ao = screenAO * materialAO;
         float specAO = clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
 
         vec3 F = fresnelSchlickRoughness(NdotV, F0, roughness);
@@ -597,7 +604,8 @@ void main() {
     float heightFog = exp(-max(FragPos.y, 0.0) * fogHeightFalloff);
     float fogFactor = clamp(distanceFog * heightFog, 0.0, 1.0);
 
-    vec3 color = ambient + Lo;
+    vec3 emissive = texture(uEmissiveMap, uv).rgb * uEmissiveFactor;
+    vec3 color = ambient + Lo + emissive;
 
     color = mix(color, fogColor, fogFactor);
 

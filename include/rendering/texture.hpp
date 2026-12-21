@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <filesystem>
 
 namespace Cthulhu::Rendering
 {
@@ -17,7 +18,12 @@ class Texture
     Texture &operator=(Texture &&other) noexcept;
 
     void load(const std::string &path);
+    bool loadFromFile(const std::filesystem::path &path, bool isSRGB = true);
     bool loadFromMemory(const unsigned char *data, int length, bool isSRGB = true);
+    bool loadPackedORM(const std::filesystem::path &ormPath,
+                       const std::filesystem::path &aoPath,
+                       const std::filesystem::path &roughnessPath,
+                       const std::filesystem::path &metallicPath);
     void bind(unsigned int slot);
     void destroy();
     unsigned int getID() const;

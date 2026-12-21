@@ -47,6 +47,12 @@ class RenderContext
     void bindDefaultMaterial(Shader &shader);
     void bindPrepassMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures);
     void bindDefaultPrepassMaterial(Shader &shader);
+    void bindMaterialAsset(Shader &shader, const Assets::MaterialAsset &asset, const Project::Project *project);
+    void bindPrepassMaterialAsset(Shader &shader, const Assets::MaterialAsset &asset, const Project::Project *project);
+    void invalidateMaterialTextureCache() noexcept
+    {
+        materialTextureCacheDirty_ = true;
+    }
     void resetMaterialBindCache() noexcept;
 
     void bindPrepassFramebuffer();
@@ -306,6 +312,24 @@ class RenderContext
     GLuint cachedBaseTex_ = 0;
     GLuint cachedMrTex_ = 0;
     GLuint cachedNormalTex_ = 0;
+
+    const Assets::MaterialAsset *cachedMaterialAssetPtr_ = nullptr;
+    GLuint cachedEmissiveTex_ = 0;
+
+    struct CachedMaterialTexture
+    {
+        Texture texture{};
+        bool loaded = false;
+    };
+    std::unordered_map<std::string, CachedMaterialTexture> materialTextureCache_{};
+    bool materialTextureCacheDirty_ = false;
+
+    GLuint resolveMaterialTexture(const std::string &resourcePath,
+                                  bool isSRGB,
+                                  const Project::Project *project,
+                                  GLuint fallback);
+    GLuint resolveMaterialOrmTexture(const Assets::MaterialAsset &asset, const Project::Project *project);
+    void clearMaterialTextureCache();
 
     bool ensurePrepassTarget(unsigned int width, unsigned int height);
     void destroyPrepassTarget();

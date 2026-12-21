@@ -42,10 +42,45 @@ class PlaceModelCommand final : public Command
             return Result::failed("MODEL FILE IS UNAVAILABLE: " + record->path);
         }
 
-        const Scene::MeshComponent mesh{record->path};
-        if (!assets.loadModel(mesh.modelPath).isValid())
+                Scene::MeshComponent mesh{record->path};
+        const auto modelHandle = assets.loadModel(mesh.modelPath);
+        const auto *loadedModel = assets.getModel(modelHandle);
+        if (!loadedModel)
         {
             return Result::failed("COULD NOT LOAD MODEL: " + mesh.modelPath);
+        }
+
+        if (loadedModel->materials.size() == 1)
+        {
+            const std::size_t slash = record->path.find_last_of('/');
+            const std::string folder =
+                (slash == std::string::npos) ? "res://" : record->path.substr(0, slash + 1);
+            const std::string modelStem = Utils::pathToUtf8(file->stem());
+
+            std::string cleanName = loadedModel->materials[0].name;
+            for (char &c : cleanName)
+            {
+                const auto byte = static_cast<unsigned char>(c);
+                if (byte < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
+                    c == '>' || c == '|')
+                    c = '_';
+            }
+            while (!cleanName.empty() && (std::isspace(static_cast<unsigned char>(cleanName.front())) || cleanName.front() == '.'))
+                cleanName.erase(cleanName.begin());
+            while (!cleanName.empty() && (std::isspace(static_cast<unsigned char>(cleanName.back())) || cleanName.back() == '.'))
+                cleanName.pop_back();
+
+            const std::string sidecarPath =
+                !cleanName.empty()
+                    ? (cleanName == modelStem ? (folder + modelStem + ".material")
+                                              : (folder + modelStem + "_" + cleanName + ".material"))
+                    : (folder + modelStem + "_Material.material");
+
+            if (const auto *matRec = assets.getRegistry().findByPath(sidecarPath);
+                matRec && matRec->type == Assets::AssetType::Material && !matRec->missing)
+            {
+                mesh.materialPath = matRec->path;
+            }
         }
 
         auto entity = context.scene.createEntityWithId(id, Utils::pathToUtf8(file->stem()));

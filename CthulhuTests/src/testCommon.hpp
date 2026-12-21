@@ -67,11 +67,20 @@ inline void checkRefInvariant(Engine& engine, Results& r, const std::string& lab
 	const int meshUsers = scene ? scene->getWorld().count<CS::MeshRuntimeComponent>() : 0;
 	const int audioUsers = scene ? scene->getWorld().count<CS::AudioSourceRuntimeComponent>() : 0;
 	const int weaponUsers = scene ? scene->getWorld().count<CS::WeaponRuntimeComponent>() : 0;
+	int materialUsers = 0;
+	if (scene)
+	{
+		scene->getWorld().each([&](const CS::MeshRuntimeComponent& runtime) {
+			if (runtime.material.isValid())
+				++materialUsers;
+		});
+	}
 
 	auto& assets = engine.getAssetManager();
 	check(r, assets.getTotalModelRefCount() == static_cast<uint32_t>(meshUsers) &&
 			 assets.getTotalAudioClipRefCount() == static_cast<uint32_t>(audioUsers) &&
-			 assets.getTotalWeaponDefinitionRefCount() == static_cast<uint32_t>(weaponUsers),
+			 assets.getTotalWeaponDefinitionRefCount() == static_cast<uint32_t>(weaponUsers) &&
+			 assets.getTotalMaterialAssetRefCount() == static_cast<uint32_t>(materialUsers),
 		  "F1 asset refs == runtime users (" + label + ")");
 }
 } // namespace Cthulhu::Validation

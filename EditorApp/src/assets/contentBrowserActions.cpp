@@ -23,6 +23,7 @@ constexpr u64 MoveAsset = 3;
 constexpr u64 OpenScene = 4;
 constexpr u64 EditAsset = 5;
 constexpr u64 RenameAsset = 6;
+constexpr u64 ExtractMaterials = 7;
 constexpr u64 CreateSubmenu = 100;
 constexpr u64 ImportAssetAction = 101;
 constexpr u64 CreateTypeBase = 1000;
@@ -210,6 +211,14 @@ bool ContentBrowserPanel::updateActions(Context &ctx,
             if (canEdit && !entry.folder && !entry.missing && assetEditorRegistry().canEdit(entry.type))
                 assetOpenRequest = entry.assetId;
         }
+        else if (choice.action == ExtractMaterials)
+        {
+            if (canEdit && !entry.folder && !entry.missing && entry.type == Assets::AssetType::Model)
+            {
+                const auto result = session.extractModelMaterials(entry.assetId);
+                showError(result.ok() ? "" : result.error);
+            }
+        }
         else if (choice.action == OpenLocation)
         {
             showFolder(ctx, entry.folder ? std::string_view(entry.path) : entry.parent());
@@ -373,6 +382,8 @@ bool ContentBrowserPanel::updateActions(Context &ctx,
             items.push_back({OpenScene, "Open Scene", canEdit && !entry.missing});
         else if (editable)
             items.push_back({EditAsset, "Edit", canEdit && !entry.missing});
+        if (!entry.folder && entry.type == Assets::AssetType::Model)
+            items.push_back({ExtractMaterials, "Extract Materials", canEdit && !entry.missing});
         items.push_back({OpenLocation, entry.folder ? "Open" : "Show in folder", true});
         if (!entry.folder)
         {

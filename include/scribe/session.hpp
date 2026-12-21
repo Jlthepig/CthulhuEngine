@@ -15,6 +15,7 @@
 #include "command.hpp"
 #include "componentRegistry.hpp"
 #include "history.hpp"
+#include "materialAsset.hpp"
 #include "projectRendering.hpp"
 #include "scene.hpp"
 #include "transformValue.hpp"
@@ -200,6 +201,10 @@ class Session
     AssetResult createWeaponDefinition(std::string_view resourcePath,
                                        const Assets::WeaponDefinition &definition = {});
     Result saveWeaponDefinition(Assets::AssetId id, const Assets::WeaponDefinition &definition);
+
+    AssetResult createMaterialAsset(std::string_view resourcePath, const Assets::MaterialAsset &material = {});
+    Result saveMaterialAsset(Assets::AssetId id, const Assets::MaterialAsset &material);
+    Result extractModelMaterials(Assets::AssetId id);
 
   private:
     Result captureEntities(std::span<const Scene::EntityId> selection, std::vector<Scene::EntitySnapshot> &out);

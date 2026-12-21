@@ -13,6 +13,16 @@
 #include "projectRendering.hpp"
 #include "sceneEnvironment.hpp"
 
+namespace Cthulhu::Assets
+{
+struct MaterialAsset;
+}
+
+namespace Cthulhu::Project
+{
+class Project;
+}
+
 namespace Cthulhu::Rendering
 {
 struct Model;
@@ -28,6 +38,7 @@ struct PersistentLine
 struct Renderable
 {
     Model *model = nullptr;
+    const Assets::MaterialAsset *materialOverride = nullptr;
     glm::mat4 modelMatrix = glm::mat4(1.0f);
     glm::mat4 normalMatrix = glm::mat4(1.0f);
     glm::vec3 boundsMin = glm::vec3(-1.0f);
@@ -151,6 +162,7 @@ struct RenderScene
     ModelPreview preview{};
     std::vector<DebugVertex> *debugLines = nullptr;
     std::vector<PersistentLine> *persistentLines = nullptr;
+    const Project::Project *project = nullptr;
 };
 
 Scene::AABB transformAABB(const Scene::AABB &localBounds, const glm::mat4 &modelMatrix);

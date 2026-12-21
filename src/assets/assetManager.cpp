@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <utility>
 
 #include "assetManager.hpp"
@@ -106,7 +107,7 @@ std::optional<std::string> normaliseResourcePath(std::string_view resourcePath)
 
 AssetManager::~AssetManager()
 {
-    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0 || weaponTable.liveCount() != 0)
+    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0 || weaponTable.liveCount() != 0 || materialTable.liveCount() != 0)
     {
         Log::Print("ASSET MANAGER DESTROYED WITHOUT SHUTDOWN", "AssetManager", LogType::LOG_WARNING);
     }
@@ -114,7 +115,7 @@ AssetManager::~AssetManager()
 
 bool AssetManager::setProject(const Project::Project *activeProject)
 {
-    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0 || weaponTable.liveCount() != 0)
+    if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0 || weaponTable.liveCount() != 0 || materialTable.liveCount() != 0)
     {
         Log::Print("CANNOT CHANGE PROJECT WHILE ASSETS ARE LOADED", "AssetManager", LogType::LOG_ERROR);
         return false;
@@ -122,6 +123,8 @@ bool AssetManager::setProject(const Project::Project *activeProject)
 
     modelTable.clear();
     audioClipTable.clear();
+    materialTable.clear();
+    materials.clear();
     weaponTable.clear();
     weaponDefinitions.clear();
     registry.clear();
@@ -373,7 +376,7 @@ std::size_t AssetManager::collectUnusedAudioClips()
 
 std::size_t AssetManager::collectUnusedAssets()
 {
-    return collectUnusedModels() + collectUnusedAudioClips() + collectUnusedWeaponDefinitions();
+    return collectUnusedModels() + collectUnusedAudioClips() + collectUnusedWeaponDefinitions() + collectUnusedMaterialAssets();
 }
 
 void AssetManager::shutdown()
@@ -396,6 +399,8 @@ void AssetManager::shutdown()
 
     audioClips.clear();
     audioClipTable.clear();
+    materials.clear();
+    materialTable.clear();
     weaponDefinitions.clear();
     weaponTable.clear();
     registry.clear();
@@ -470,6 +475,11 @@ std::optional<AssetId> AssetManager::importFile(const std::filesystem::path &sou
     {
         std::filesystem::remove(*target, error);
         return importFailed("COULD NOT REGISTER: " + *key);
+    }
+
+    if (type == AssetType::Model)
+    {
+        extractImportedModelMaterials(*target, *key);
     }
 
     Log::Print("Imported " + *key, "AssetManager", LogType::LOG_SUCCESS);
@@ -569,6 +579,7 @@ bool AssetManager::moveFile(AssetId id, std::string_view destination)
     }
 
     modelTable.renameKey(oldKey, *key);
+    materialTable.renameKey(oldKey, *key);
     audioClipTable.renameKey(oldKey, *key);
     weaponTable.renameKey(oldKey, *key);
 
@@ -603,7 +614,7 @@ bool AssetManager::deleteFile(AssetId id)
     {
         collectUnusedAssets();
 
-        if (modelTable.find(key) || audioClipTable.find(key) || weaponTable.find(key))
+        if (modelTable.find(key) || audioClipTable.find(key) || weaponTable.find(key) || materialTable.find(key))
         {
             return deleteFailed("ASSET IS STILL IN USE: " + key);
         }
@@ -836,6 +847,304 @@ bool AssetManager::saveWeaponDefinition(AssetId id, const WeaponDefinition &defi
 
     Log::Print("Saved weapon definition " + record->path, "AssetManager", LogType::LOG_SUCCESS);
     return true;
+}
+
+MaterialAssetHandle AssetManager::loadMaterialAsset(std::string_view resourcePath)
+{
+    auto key = makeAssetKey(resourcePath, AssetType::Material);
+    if (!key)
+        return {};
+
+    if (auto existing = materialTable.find(*key))
+        return MaterialAssetHandle{existing->index, existing->generation};
+
+    if (!project)
+    {
+        Log::Print("CANNOT LOAD MATERIAL ASSET WITHOUT A PROJECT: " + *key, "AssetManager", LogType::LOG_ERROR);
+        return {};
+    }
+
+    auto filePath = project->resolveResourcePath(*key);
+    if (!filePath)
+        return {};
+
+    auto loaded = loadMaterialAssetFile(*filePath);
+    if (!loaded)
+    {
+        Log::Print("FAILED TO LOAD MATERIAL ASSET: " + *key, "AssetManager", LogType::LOG_ERROR);
+        return {};
+    }
+
+    const auto slot = materialTable.allocate(*key);
+    if (slot.index >= materials.size())
+        materials.resize(slot.index + 1);
+    materials[slot.index] = std::make_unique<MaterialAsset>(std::move(*loaded));
+
+    Log::Print("Loaded material asset: " + *key, "AssetManager", LogType::LOG_INFO);
+    return MaterialAssetHandle{slot.index, slot.generation};
+}
+
+MaterialAssetHandle AssetManager::acquireMaterialAsset(std::string_view resourcePath)
+{
+    const MaterialAssetHandle handle = loadMaterialAsset(resourcePath);
+    if (handle.isValid())
+        materialTable.addRef(handle.index, handle.generation);
+    return handle;
+}
+
+void AssetManager::releaseMaterialAsset(MaterialAssetHandle handle)
+{
+    materialTable.release(handle.index, handle.generation);
+}
+
+const MaterialAsset *AssetManager::getMaterialAsset(MaterialAssetHandle handle) const
+{
+    return materialTable.isAlive(handle.index, handle.generation) ? materials[handle.index].get() : nullptr;
+}
+
+uint32_t AssetManager::getMaterialAssetRefCount(MaterialAssetHandle handle) const
+{
+    return materialTable.refCount(handle.index, handle.generation);
+}
+
+uint32_t AssetManager::getTotalMaterialAssetRefCount() const noexcept
+{
+    return materialTable.totalRefCount();
+}
+
+std::size_t AssetManager::getLoadedMaterialAssetCount() const noexcept
+{
+    return materialTable.liveCount();
+}
+
+std::size_t AssetManager::collectUnusedMaterialAssets()
+{
+    const auto collected = materialTable.collectUnreferenced();
+    for (const auto &entry : collected)
+    {
+        materials[entry.index].reset();
+        Log::Print("Unloaded material asset: " + entry.key, "AssetManager", LogType::LOG_INFO);
+    }
+    return collected.size();
+}
+
+std::optional<AssetId> AssetManager::createMaterialAsset(std::string_view resourcePath, const MaterialAsset &material)
+{
+    auto fail = [](const std::string &why) -> std::optional<AssetId> {
+        Log::Print("CREATE MATERIAL FAILED: " + why, "AssetManager", LogType::LOG_ERROR);
+        return std::nullopt;
+    };
+    if (!project)
+        return fail("NO PROJECT");
+    if (!registry.isUsable())
+        return fail("ASSET REGISTRY IS UNUSABLE");
+    if (!isValidMaterialAsset(material))
+        return fail("INVALID MATERIAL ASSET VALUES");
+
+    auto key = makeAssetKey(resourcePath, AssetType::Material);
+    if (!key)
+        return std::nullopt;
+    if (isInHiddenFolder(*key))
+        return fail("DESTINATION IS IN A HIDDEN FOLDER: " + *key);
+
+    auto target = project->resolveResourcePath(*key);
+    if (!target)
+        return fail("DESTINATION IS OUTSIDE THE PROJECT: " + *key);
+
+    std::error_code error;
+    if (std::filesystem::exists(*target, error))
+        return fail("DESTINATION ALREADY EXISTS: " + *key);
+    if (!saveMaterialAssetFile(*target, material))
+        return fail("COULD NOT WRITE FILE: " + *key);
+
+    auto id = registry.registerFile(*key);
+    if (!id)
+    {
+        std::filesystem::remove(*target, error);
+        return fail("COULD NOT REGISTER: " + *key);
+    }
+
+    Log::Print("Created material asset " + *key, "AssetManager", LogType::LOG_SUCCESS);
+    return id;
+}
+
+bool AssetManager::saveMaterialAsset(AssetId id, const MaterialAsset &material)
+{
+    auto fail = [](const std::string &why) {
+        Log::Print("SAVE MATERIAL FAILED: " + why, "AssetManager", LogType::LOG_ERROR);
+        return false;
+    };
+    if (!project)
+        return fail("NO PROJECT");
+    if (!registry.isUsable())
+        return fail("ASSET REGISTRY IS UNUSABLE");
+    if (!isValidMaterialAsset(material))
+        return fail("INVALID MATERIAL ASSET VALUES");
+
+    const AssetRecord *record = registry.findById(id);
+    if (!record || record->type != AssetType::Material)
+        return fail("NOT A MATERIAL ASSET");
+    if (record->missing)
+        return fail("MATERIAL ASSET FILE IS MISSING: " + record->path);
+
+    auto target = project->resolveResourcePath(record->path);
+    if (!target)
+        return fail("PATH IS OUTSIDE THE PROJECT: " + record->path);
+    if (!saveMaterialAssetFile(*target, material))
+        return fail("COULD NOT WRITE FILE: " + record->path);
+
+    if (const auto slot = materialTable.find(record->path))
+    {
+        if (slot->index < materials.size() && materials[slot->index])
+        {
+            *materials[slot->index] = material;
+        }
+    }
+
+    Log::Print("Saved material asset " + record->path, "AssetManager", LogType::LOG_SUCCESS);
+    return true;
+}
+
+std::size_t AssetManager::extractModelMaterials(AssetId id)
+{
+    if (!project || !registry.isUsable())
+        return 0;
+
+    const AssetRecord *record = registry.findById(id);
+    if (!record || record->type != AssetType::Model || record->missing)
+        return 0;
+
+    const auto file = project->resolveResourcePath(record->path);
+    if (!file)
+        return 0;
+
+    return extractImportedModelMaterials(*file, record->path);
+}
+
+std::size_t AssetManager::extractImportedModelMaterials(const std::filesystem::path &modelFile,
+                                                        std::string_view modelResourcePath)
+{
+    if (!project || !registry.isUsable())
+        return 0;
+
+    auto extracted = Rendering::ModelLoader::extractGltfMaterials(Utils::pathToUtf8(modelFile));
+    if (!extracted || extracted->materials.empty())
+        return 0;
+
+    const std::size_t slash = modelResourcePath.find_last_of('/');
+    const std::string folder =
+        (slash == std::string_view::npos) ? "res://" : std::string(modelResourcePath.substr(0, slash + 1));
+    const std::string modelStem = Utils::pathToUtf8(modelFile.stem());
+
+    const auto sanitizeName = [](std::string_view raw) -> std::string {
+        std::string out;
+        out.reserve(raw.size());
+        for (char c : raw)
+        {
+            const auto byte = static_cast<unsigned char>(c);
+            if (byte < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
+                c == '>' || c == '|')
+            {
+                out.push_back('_');
+            }
+            else
+            {
+                out.push_back(c);
+            }
+        }
+        while (!out.empty() && (std::isspace(static_cast<unsigned char>(out.front())) || out.front() == '.'))
+            out.erase(out.begin());
+        while (!out.empty() && (std::isspace(static_cast<unsigned char>(out.back())) || out.back() == '.'))
+            out.pop_back();
+        return out;
+    };
+
+    const auto uniqueResourcePath = [&](const std::string &baseStem, std::string_view ext) -> std::string {
+        for (std::size_t suffix = 1;; ++suffix)
+        {
+            const std::string stem = suffix == 1 ? baseStem : (baseStem + "_" + std::to_string(suffix));
+            const std::string candidate = folder + stem + std::string(ext);
+            const auto resolved = project->resolveResourcePath(candidate);
+            std::error_code ec;
+            if (resolved && !registry.findByPath(candidate) && !std::filesystem::exists(*resolved, ec))
+                return candidate;
+        }
+    };
+
+    // 1. Write & register any embedded PNG/JPG textures referenced by the GLB materials.
+    std::vector<std::string> imageResourcePaths(extracted->images.size());
+    for (std::size_t i = 0; i < extracted->images.size(); ++i)
+    {
+        const auto &img = extracted->images[i];
+        const std::string baseStem = modelStem + "_" + (img.suffix.empty() ? ("tex" + std::to_string(i + 1)) : img.suffix);
+        const std::string texResource = uniqueResourcePath(baseStem, img.extension);
+        const auto texFile = project->resolveResourcePath(texResource);
+        if (!texFile)
+            continue;
+
+        std::error_code ec;
+        std::filesystem::create_directories(texFile->parent_path(), ec);
+        std::ofstream out(*texFile, std::ios::binary | std::ios::trunc);
+        if (!out.is_open())
+            continue;
+
+        out.write(reinterpret_cast<const char *>(img.bytes.data()), static_cast<std::streamsize>(img.bytes.size()));
+        out.flush();
+        if (!out.good())
+        {
+            out.close();
+            std::filesystem::remove(*texFile, ec);
+            continue;
+        }
+        out.close();
+
+        if (registry.registerFile(texResource))
+        {
+            imageResourcePaths[i] = texResource;
+        }
+        else
+        {
+            std::filesystem::remove(*texFile, ec);
+        }
+    }
+
+    // 2. Write & register each extracted .material asset in the same folder.
+    std::size_t createdCount = 0;
+    for (std::size_t i = 0; i < extracted->materials.size(); ++i)
+    {
+        auto &item = extracted->materials[i];
+        auto &mat = item.material;
+
+        const auto imagePath = [&](int idx) -> std::string {
+            return (idx >= 0 && static_cast<std::size_t>(idx) < imageResourcePaths.size())
+                       ? imageResourcePaths[static_cast<std::size_t>(idx)]
+                       : std::string{};
+        };
+
+        mat.albedoTexture = imagePath(item.albedoImage);
+        mat.normalTexture = imagePath(item.normalImage);
+        mat.ormTexture = imagePath(item.ormImage);
+        mat.aoTexture = imagePath(item.aoImage);
+        mat.emissiveTexture = imagePath(item.emissiveImage);
+
+        const std::string cleanMatName = sanitizeName(item.name);
+        std::string baseStem;
+        if (!cleanMatName.empty())
+        {
+            baseStem = (cleanMatName == modelStem) ? modelStem : (modelStem + "_" + cleanMatName);
+        }
+        else
+        {
+            baseStem = extracted->materials.size() == 1 ? (modelStem + "_Material")
+                                                        : (modelStem + "_Material_" + std::to_string(i + 1));
+        }
+
+        const std::string matResource = uniqueResourcePath(baseStem, ".material");
+        if (createMaterialAsset(matResource, mat))
+            ++createdCount;
+    }
+
+    return createdCount;
 }
 
 } // namespace Cthulhu::Assets

@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include <mat4x4.hpp>
+#include <vec2.hpp>
 #include <vec3.hpp>
 #include <vec4.hpp>
 
@@ -23,6 +24,7 @@ class Shader
     void dispatch(GLuint groupsX, GLuint groupsY = 1, GLuint groupsZ = 1) const;
     void setInt(std::string_view name, int value);
     void setMat4(std::string_view name, const glm::mat4 &matrix);
+    void setVec2(std::string_view name, const glm::vec2 &value);
     void setVec3(std::string_view name, const glm::vec3 &value);
     void setVec4(std::string_view name, const glm::vec4 &value);
     void setFloat(std::string_view name, float value);
