@@ -15,7 +15,8 @@ I'm currently 16 years old.
 
 ## It's the first year of making Cthulhu, so let's see if I can work on this for 60 more years!
 
-<img width="1919" height="1079" alt="image" src="https://github.com/user-attachments/assets/bf0cdb5f-3c5d-4c65-9ee4-358c69b8d6e9" />
+<img width="1919" height="1079" alt="image" src="https://github.com/user-attachments/assets/30c71eb4-20f8-4ac2-ba46-d0a1d91bb42e" />
+
 
 ---
 
