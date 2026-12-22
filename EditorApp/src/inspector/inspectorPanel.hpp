@@ -119,7 +119,7 @@ class InspectorPanel
 
     std::vector<SectionBinding> sections;
     std::vector<std::string> collapsedComponents;
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 
     struct RemoveBinding
     {

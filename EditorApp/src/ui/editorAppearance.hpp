@@ -8,16 +8,9 @@ namespace Cthulhu::Editor
 {
 enum class EditorThemeId : std::uint8_t
 {
-    Classic = 0,
-    Bathyscaphe,
-    Ironworks,
-    Grimoire,
-    Atelier,
-    Monolith,
-    Copperplate,
-    Obsidian,
-    Blueprint,
-    Kintsugi,
+    Dark = 0,
+    Light,
+    Kraken,
     Count
 };
 

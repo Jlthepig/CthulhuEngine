@@ -44,7 +44,7 @@ class ProjectSettingsWindow
     [[nodiscard]] bool open(const Core::Window &parent,
                             const std::filesystem::path &resources,
                             const Project::ProjectConfig &config,
-                            EditorThemeId initialTheme = EditorThemeId::Classic);
+                            EditorThemeId initialTheme = EditorThemeId::Dark);
     void applyTheme(EditorThemeId theme);
     void frame(Engine &engine, Scribe::Session &session);
     void close();

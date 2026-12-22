@@ -61,6 +61,6 @@ class EditorDialog
     octogui::NodeHandle details{}, noticeLabel{}, previousFocus{};
     std::vector<octogui::NodeHandle> detailRows;
     std::array<octogui::NodeHandle, 2> choiceRows{}, choiceLabels{}, choices{};
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 };
 } // namespace Cthulhu::Editor

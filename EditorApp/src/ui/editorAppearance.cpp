@@ -92,7 +92,7 @@ void checkAppearanceCodec()
     }
 
     for (const char *text :
-         {"", "CthulhuAppearance 2 bathyscaphe", "CthulhuAppearance 1 unknown", "CthulhuAppearance 1 ironworks extra"})
+         {"", "CthulhuAppearance 2 kraken", "CthulhuAppearance 1 unknown", "CthulhuAppearance 1 dark extra"})
     {
         std::istringstream invalid(text);
         assert(!readAppearance(invalid));
@@ -105,30 +105,16 @@ std::string_view editorThemeKey(EditorThemeId id) noexcept
 {
     switch (id)
     {
-        case EditorThemeId::Classic:
-            return "classic";
-        case EditorThemeId::Bathyscaphe:
-            return "bathyscaphe";
-        case EditorThemeId::Ironworks:
-            return "ironworks";
-        case EditorThemeId::Grimoire:
-            return "grimoire";
-        case EditorThemeId::Atelier:
-            return "atelier";
-        case EditorThemeId::Monolith:
-            return "monolith";
-        case EditorThemeId::Copperplate:
-            return "copperplate";
-        case EditorThemeId::Obsidian:
-            return "obsidian";
-        case EditorThemeId::Blueprint:
-            return "blueprint";
-        case EditorThemeId::Kintsugi:
-            return "kintsugi";
+        case EditorThemeId::Dark:
+            return "dark";
+        case EditorThemeId::Light:
+            return "light";
+        case EditorThemeId::Kraken:
+            return "kraken";
         case EditorThemeId::Count:
             break;
     }
-    return "classic";
+    return "dark";
 }
 
 std::optional<EditorThemeId> editorThemeFromKey(std::string_view key) noexcept
@@ -150,25 +136,25 @@ EditorThemeId loadEditorAppearance()
 
     const auto file = appearanceFile();
     if (file.empty())
-        return EditorThemeId::Classic;
+        return EditorThemeId::Dark;
 
     std::error_code error;
     const auto size = std::filesystem::file_size(file, error);
     if (error == std::errc::no_such_file_or_directory)
-        return EditorThemeId::Classic;
+        return EditorThemeId::Dark;
 
     if (error || size > 1024)
     {
-        warning("Could not read editor appearance settings. Using Classic.");
-        return EditorThemeId::Classic;
+        warning("Could not read editor appearance settings. Using Dark.");
+        return EditorThemeId::Dark;
     }
 
     std::ifstream input(file);
     if (const auto id = readAppearance(input))
         return *id;
 
-    warning("Invalid editor appearance settings. Using Classic.");
-    return EditorThemeId::Classic;
+    warning("Invalid editor appearance settings. Using Dark.");
+    return EditorThemeId::Dark;
 }
 
 void saveEditorAppearance(EditorThemeId id)

@@ -331,19 +331,19 @@ void PaintSystem::paintTreeView(
   }
 
   const Color trackColor =
-      base.withAlpha(0.18f);
+      base.withAlpha(0.05f);
 
   f32 thumbAlpha =
-      0.38f;
+      0.20f;
 
   if (state->scrollbarHovered) {
     thumbAlpha =
-        0.56f;
+        0.38f;
   }
 
   if (state->scrollbarDragging) {
     thumbAlpha =
-        0.76f;
+        0.58f;
   }
 
   const Color thumbColor =

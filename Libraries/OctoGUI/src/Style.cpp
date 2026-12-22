@@ -296,15 +296,15 @@ VisualStyle makeSeparatorStyle(const Theme& theme) noexcept {
 
   setState(style, StyleState::Normal,
            Color::transparent(), Color::transparent(),
-           theme.textMuted, theme.borderStrong);
+           theme.textMuted, theme.border);
 
   setState(style, StyleState::Hovered,
            Color::transparent(), Color::transparent(),
-           theme.textMuted, theme.borderStrong);
+           theme.textMuted, theme.border);
 
   setState(style, StyleState::Active,
            Color::transparent(), Color::transparent(),
-           theme.textMuted, theme.borderStrong);
+           theme.textMuted, theme.border);
 
   setState(style, StyleState::Disabled,
            Color::transparent(), Color::transparent(),
@@ -312,7 +312,7 @@ VisualStyle makeSeparatorStyle(const Theme& theme) noexcept {
 
   setState(style, StyleState::Focused,
            Color::transparent(), Color::transparent(),
-           theme.textMuted, theme.borderStrong);
+           theme.textMuted, theme.border);
 
   return style;
 }

@@ -223,8 +223,8 @@ class EditorShell
     TitledPanel inspectorTitled{};
 
     // Theme state
-    EditorThemeId activeTheme = EditorThemeId::Classic;
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    EditorThemeId activeTheme = EditorThemeId::Dark;
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 
     // Play controls
     IconButton playButton{};

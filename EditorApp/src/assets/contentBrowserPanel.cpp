@@ -146,8 +146,8 @@ void ContentBrowserPanel::build(Context &ctx, NodeHandle parent)
     constexpr std::string_view titleText = "Content Browser";
     title = ctx.createLabel(toolbar, titleText);
     ctx.setFontSlot(title, FontSlot::Secondary);
-    const float titleWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText(titleText).x) + 8.0f;
-    fixed(ctx, title, titleWidth, RowHeight);
+    const float titleWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText(titleText).x) + 18.0f;
+    fixed(ctx, title, titleWidth, ControlHeight);
     ctx.style(title).all.text = ctx.theme().textMuted;
 
     const NodeHandle titleSpacer = ctx.createContainer(toolbar);
@@ -363,8 +363,8 @@ void ContentBrowserPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, 
     fullTitle.append("Content Browser");
     if (ctx.text(title) != fullTitle)
         ctx.setText(title, fullTitle);
-    const float titleWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText(fullTitle).x) + 10.0f;
-    fixed(ctx, title, titleWidth, RowHeight);
+    const float titleWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText(fullTitle).x) + 18.0f;
+    fixed(ctx, title, titleWidth, ControlHeight);
     ctx.style(title).all.text = spec.panelTitleText;
 
     styleButtonRole(ctx, createButton, ButtonRole::Neutral, spec);
@@ -381,8 +381,13 @@ void ContentBrowserPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, 
     for (const NodeHandle icon : navIcons)
         ctx.setIconColor(icon, spec.base.textMuted);
 
-    ctx.style(toolbarSeparator).all.background = spec.base.border;
-    ctx.style(toolbarSeparator).all.border = spec.base.border;
+    {
+        auto sepStyle = ctx.style(toolbarSeparator);
+        sepStyle.borderWidth = 1.0f;
+        sepStyle.all.indicator = spec.base.border.withAlpha(spec.base.border.a * 0.70f);
+        sepStyle.all.background = Color::transparent();
+        sepStyle.all.border = Color::transparent();
+    }
 
     auto navStyle = ctx.style(navigationBar);
     navStyle.all.background = spec.panelBgSecondary;
@@ -407,7 +412,12 @@ void ContentBrowserPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, 
 
     auto treeStyle = ctx.style(folderTree);
     treeStyle.all.background = Color::transparent();
+    treeStyle.all.gradient = LinearGradient{};
+    treeStyle.all.border = Color::transparent();
     treeStyle.borderWidth = 0.0f;
+    treeStyle.cornerRadius = 0.0f;
+    treeStyle.bevel = BevelStyle{};
+    treeStyle.shadow = ShadowStyle{};
     treeStyle.shadow = ShadowStyle{};
     treeStyle.all.indicator = spec.treeSelectionAccent;
     treeStyle.all.text = spec.base.text;

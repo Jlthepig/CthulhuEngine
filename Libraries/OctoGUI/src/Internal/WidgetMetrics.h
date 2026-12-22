@@ -15,8 +15,8 @@ inline constexpr f32 CheckboxSpacing = 7.0f;
 inline constexpr f32 RadioButtonBoxSize = 16.0f;
 inline constexpr f32 RadioButtonSpacing = 7.0f;
 
-inline constexpr f32 ScrollbarWidth = 8.0f;
-inline constexpr f32 ScrollbarInset = 3.0f;
+inline constexpr f32 ScrollbarWidth = 5.0f;
+inline constexpr f32 ScrollbarInset = 2.0f;
 inline constexpr f32 ScrollbarMinThumbHeight = 28.0f;
 inline constexpr f32 ScrollbarPageFactor = 0.9f;
 
@@ -84,7 +84,7 @@ inline constexpr f32 TreeViewRowCornerRadius = 3.0f;
 
 inline constexpr f32 IconDefaultSize = 32.0f;
 
-inline constexpr f32 SplitDividerWidth = 4.0f;
+inline constexpr f32 SplitDividerWidth = 2.0f;
 inline constexpr f32 SplitDividerHitPadding = 4.0f;
 inline constexpr f32 SplitDefaultMinPaneSize = 80.0f;
 

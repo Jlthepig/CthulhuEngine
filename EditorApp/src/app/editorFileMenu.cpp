@@ -355,7 +355,7 @@ bool EditorShell::updateEditViewMenus(EditorUi &ui, Engine &engine, Scribe::Sess
         const auto &spec = editorThemeSpec(id);
         appearanceItems.push_back(
             {AppearanceThemeBase + static_cast<u64>(id), spec.displayName, true, {}, {}, false, id == currentTheme});
-        if (id == EditorThemeId::Classic)
+        if (id == EditorThemeId::Light)
             appearanceItems.push_back(separator);
     }
 

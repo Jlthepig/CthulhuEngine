@@ -148,6 +148,9 @@ void fillWithChild(Context &ctx, NodeHandle pane)
     layout.mode = LayoutMode::Stack;
     layout.horizontalAlignment = Alignment::Stretch;
     layout.verticalAlignment = Alignment::Stretch;
+    layout.padding = Padding{};
+    layout.gap = 0.0f;
+    layout.clip = true;
 }
 
 } // namespace
@@ -160,6 +163,8 @@ void HierarchyPanel::build(Context &ctx, NodeHandle parent)
     hierarchy = titledPanel.panel;
     createEntityButton = titledPanel.action.button;
     createEntityIcon = titledPanel.action.icon;
+
+    ctx.layoutStyle(titledPanel.body).padding = Padding{SpaceXs, SpaceXs};
 
     hierarchyTree = ctx.createTreeView(titledPanel.body);
     ctx.setTreeViewMaxIndentWidth(hierarchyTree, HierarchyIndentCap);
@@ -177,7 +182,11 @@ void HierarchyPanel::applyTheme(Context &ctx, const EditorThemeSpec &spec, const
 
     auto treeStyle = ctx.style(hierarchyTree);
     treeStyle.all.background = Color::transparent();
+    treeStyle.all.gradient = LinearGradient{};
+    treeStyle.all.border = Color::transparent();
     treeStyle.borderWidth = 0.0f;
+    treeStyle.cornerRadius = 0.0f;
+    treeStyle.bevel = BevelStyle{};
     treeStyle.shadow = ShadowStyle{};
     treeStyle.all.indicator = spec.treeSelectionAccent;
     treeStyle.all.text = spec.base.text;

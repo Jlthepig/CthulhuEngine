@@ -25,7 +25,7 @@ class EditorUi
   public:
     bool init(GLFWwindow *window,
               const std::filesystem::path &resourceRoot,
-              EditorThemeId initialTheme = EditorThemeId::Classic);
+              EditorThemeId initialTheme = EditorThemeId::Dark);
     void applyTheme(EditorThemeId id);
     void shutdown();
 
@@ -74,7 +74,7 @@ class EditorUi
 
     void destroyThemeTextures() noexcept;
     std::filesystem::path resourcesRoot;
-    EditorThemeId currentTheme = EditorThemeId::Classic;
+    EditorThemeId currentTheme = EditorThemeId::Dark;
     EditorThemeTextures textures{};
 
     bool mouseOverUi = false;

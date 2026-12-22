@@ -67,7 +67,7 @@ void styleComponentSection(octogui::Context &ctx, const ComponentSection &sectio
 
 void styleGhostButton(octogui::Context &ctx,
                       octogui::NodeHandle button,
-                      const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Classic));
+                      const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Dark));
 
 enum class ButtonRole
 {
@@ -80,7 +80,7 @@ enum class ButtonRole
 void styleButtonRole(octogui::Context &ctx,
                      octogui::NodeHandle button,
                      ButtonRole role,
-                     const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Classic));
+                     const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Dark));
 
 void styleInputField(octogui::Context &ctx, octogui::NodeHandle node, const EditorThemeSpec &spec, bool danger = false);
 
@@ -88,5 +88,5 @@ void styleCheckboxControl(octogui::Context &ctx, octogui::NodeHandle node, const
 
 void styleSplitter(octogui::Context &ctx,
                    octogui::NodeHandle split,
-                   const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Classic));
+                   const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Dark));
 } // namespace Cthulhu::Editor

@@ -87,17 +87,17 @@ void paintVerticalScrollbar(const Tree &tree, DrawList &drawList,
       trackBase = base;
     }
 
-    trackColor = trackBase.withAlpha(0.18f);
+    trackColor = trackBase.withAlpha(0.05f);
   }
 
-  f32 thumbAlpha = 0.38f;
+  f32 thumbAlpha = 0.20f;
 
   if (interaction.scrollbarHovered == node) {
-    thumbAlpha = 0.56f;
+    thumbAlpha = 0.38f;
   }
 
   if (interaction.scrollbarActive == node) {
-    thumbAlpha = 0.76f;
+    thumbAlpha = 0.58f;
   }
 
   const Color thumbColor = base.withAlpha(thumbAlpha);
@@ -353,13 +353,15 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
         cache.addTexturedRect(texRect, uv, surface.texture, surface.tint);
       }
     }
-    if (visualStyle->cornerRadius > 0.0f) {
-      cache.addRoundedRectOutline(paintRect, currentState.border,
-                                  visualStyle->cornerRadius,
-                                  visualStyle->borderWidth, corners);
-    } else {
-      cache.addRectOutline(paintRect, currentState.border,
-                           visualStyle->borderWidth);
+    if (visualStyle->borderWidth > 0.0f && !currentState.border.isTransparent()) {
+      if (visualStyle->cornerRadius > 0.0f) {
+        cache.addRoundedRectOutline(paintRect, currentState.border,
+                                    visualStyle->cornerRadius,
+                                    visualStyle->borderWidth, corners);
+      } else {
+        cache.addRectOutline(paintRect, currentState.border,
+                             visualStyle->borderWidth);
+      }
     }
     const BevelStyle &bevel = visualStyle->bevel;
     const f32 bw = visualStyle->borderWidth;

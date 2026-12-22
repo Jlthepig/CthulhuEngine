@@ -249,7 +249,9 @@ void EditorShell::build(Context &ctx)
     ctx.setSplitMinimumSizes(hierarchyViewport, 180.0f, 260.0f);
     styleSplitter(ctx, hierarchyViewport);
     seeThrough(ctx, hierarchyViewport);
-    hierarchyPanelUI.build(ctx, ctx.splitFirstPane(hierarchyViewport));
+    const NodeHandle hierarchyPane = ctx.splitFirstPane(hierarchyViewport);
+    seeThrough(ctx, hierarchyPane);
+    hierarchyPanelUI.build(ctx, hierarchyPane);
     const auto viewportPane = ctx.splitSecondPane(hierarchyViewport);
     viewportPaneNode = viewportPane;
     ctx.layoutStyle(viewportPane).mode = LayoutMode::Vertical;
@@ -263,6 +265,7 @@ void EditorShell::build(Context &ctx)
     viewportPanelUI.build(ctx, sceneNode);
     const NodeHandle inspectorPane = ctx.splitSecondPane(workspace);
     fillWithChild(ctx, inspectorPane);
+    seeThrough(ctx, inspectorPane);
     inspectorTitled = createTitledPanel(ctx, inspectorPane, "sliders", "Inspector");
     inspectorUI.build(ctx, inspectorTitled.body);
     contentBrowserUI.build(ctx, ctx.splitSecondPane(mainContent));
@@ -321,6 +324,9 @@ void EditorShell::applyTheme(EditorUi &ui, Engine &engine)
                                   layoutSplits[1],
                                   upperPaneNode,
                                   layoutSplits[2],
+                                  ctx.splitFirstPane(layoutSplits[2]),
+                                  ctx.splitSecondPane(workspaceSplit),
+                                  ctx.splitSecondPane(layoutSplits[1]),
                                   viewportPaneNode,
                                   sceneNode})
     {
@@ -338,13 +344,18 @@ void EditorShell::applyTheme(EditorUi &ui, Engine &engine)
     topStyle.shadow = spec.topBarShadow;
     topStyle.accentEdge = AccentEdgeStyle{spec.base.border, 1.0f, 0.0f, AccentEdgeSide::Bottom};
 
-    const float wordmarkWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText("CTHULHU").x) + 4.0f;
+    const float wordmarkWidth = std::ceil(ctx.font(FontSlot::Secondary).measureText("CTHULHU").x) + 14.0f;
     fixedSize(ctx, brandWordmark, wordmarkWidth, ControlHeight);
     ctx.layoutStyle(brandWordmark).maxSize = Vec2{wordmarkWidth, ControlHeight};
     ctx.style(brandWordmark).all.text = spec.panelTitleText;
 
-    ctx.style(brandSep).all.background = spec.base.borderStrong;
-    ctx.style(brandSep).all.border = spec.base.borderStrong;
+    {
+        auto sepStyle = ctx.style(brandSep);
+        sepStyle.borderWidth = 1.0f;
+        sepStyle.all.indicator = spec.base.border.withAlpha(spec.base.border.a * 0.75f);
+        sepStyle.all.background = Color::transparent();
+        sepStyle.all.border = Color::transparent();
+    }
 
     for (const NodeHandle button : {fileButton, editButton, viewButton, projectButton})
     {
@@ -365,8 +376,11 @@ void EditorShell::applyTheme(EditorUi &ui, Engine &engine)
 
     for (const NodeHandle sep : playSeparators)
     {
-        ctx.style(sep).all.background = spec.wellBorder;
-        ctx.style(sep).all.border = spec.wellBorder;
+        auto sepStyle = ctx.style(sep);
+        sepStyle.borderWidth = 1.0f;
+        sepStyle.all.indicator = spec.wellBorder.withAlpha(spec.wellBorder.a * 0.75f);
+        sepStyle.all.background = Color::transparent();
+        sepStyle.all.border = Color::transparent();
     }
 
     ctx.layoutStyle(workspaceSplit).padding = Padding{spec.seamGap};

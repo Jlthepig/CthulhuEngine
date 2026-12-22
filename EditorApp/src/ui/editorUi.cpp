@@ -136,6 +136,10 @@ void EditorUi::applyTheme(EditorThemeId id)
     checkbox.cornerStyle = spec.cornerStyle;
     checkbox.all.background = spec.wellBg;
     checkbox.normal.border = spec.base.borderStrong;
+
+    auto sep = ctx.defaultStyle(octogui::NodeType::Separator);
+    sep.borderWidth = 1.0f;
+    sep.all.indicator = spec.base.border.withAlpha(spec.base.border.a * 0.70f);
 }
 
 void EditorUi::shutdown()

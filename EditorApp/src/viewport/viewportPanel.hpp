@@ -78,7 +78,7 @@ class ViewportPanel
     octogui::NodeHandle spaceGroup{};
     octogui::NodeHandle spaceDivider{};
     std::array<octogui::NodeHandle, 4> mutedLabels{};
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 
     octogui::NodeHandle selectButton{};
     octogui::NodeHandle moveButton{};

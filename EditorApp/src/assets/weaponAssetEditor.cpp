@@ -135,7 +135,7 @@ bool WeaponAssetEditor::load(Engine &engine, std::string &error)
 
 void WeaponAssetEditor::build(Context &ctx, NodeHandle parent)
 {
-    const auto &spec = editorThemeSpec(EditorThemeId::Classic);
+    const auto &spec = editorThemeSpec(EditorThemeId::Dark);
 
     auto parentLayout = ctx.layoutStyle(parent);
     parentLayout.mode = LayoutMode::Horizontal;

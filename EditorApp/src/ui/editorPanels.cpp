@@ -57,6 +57,11 @@ TitledPanel createTitledPanel(Context &ctx,
 
     out.heading = ctx.createLabel(out.header, title);
     ctx.setFontSlot(out.heading, FontSlot::Secondary);
+    {
+        auto headingLayout = ctx.layoutStyle(out.heading);
+        headingLayout.minSize = Vec2{0.0f, RowHeight};
+        headingLayout.preferredSize = Vec2{0.0f, RowHeight};
+    }
 
     if (withAction)
     {
@@ -88,7 +93,7 @@ TitledPanel createTitledPanel(Context &ctx,
     bodyLayout.gap = SpaceS;
     bodyLayout.clip = true;
 
-    styleTitledPanel(ctx, out, editorThemeSpec(EditorThemeId::Classic), {}, {}, title);
+    styleTitledPanel(ctx, out, editorThemeSpec(EditorThemeId::Dark), {}, {}, title);
     return out;
 }
 
@@ -125,8 +130,11 @@ void styleTitledPanel(Context &ctx,
     if (ctx.isValid(titled.headerSeparator))
     {
         auto sepStyle = ctx.style(titled.headerSeparator);
-        sepStyle.all.background = spec.base.border;
-        sepStyle.all.border = spec.base.border;
+        const Color sepColor = spec.base.border.withAlpha(spec.base.border.a * 0.70f);
+        sepStyle.borderWidth = 1.0f;
+        sepStyle.all.indicator = sepColor;
+        sepStyle.all.background = Color::transparent();
+        sepStyle.all.border = Color::transparent();
     }
 
     if (ctx.isValid(titled.action.button))

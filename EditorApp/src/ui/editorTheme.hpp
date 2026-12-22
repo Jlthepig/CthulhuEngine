@@ -15,7 +15,7 @@ struct EditorThemeTextures
 
 struct EditorThemeSpec
 {
-    EditorThemeId id = EditorThemeId::Classic;
+    EditorThemeId id = EditorThemeId::Dark;
     std::string_view displayName;
     std::string_view badgeText;
     std::string_view assetFolder;

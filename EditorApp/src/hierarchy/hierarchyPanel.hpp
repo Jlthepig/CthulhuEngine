@@ -98,7 +98,7 @@ class HierarchyPanel
     octogui::NodeHandle createEntityIcon{};
 
     TitledPanel titledPanel{};
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 
     bool createPlayerRequested = false;
     std::optional<Scribe::LightEntityKind> createLightRequested;

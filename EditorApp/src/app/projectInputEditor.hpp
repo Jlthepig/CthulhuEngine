@@ -90,7 +90,7 @@ class ProjectInputEditor
     Handle lookSensitivity{}, lookInvert{};
     Handle captureCard{}, captureListen{}, captureHint{};
     std::vector<Handle> staticMutedLabels;
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 
     std::string filterText, rejectedName, renameError;
     float clickAge = 1.0f;

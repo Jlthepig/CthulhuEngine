@@ -96,7 +96,7 @@ class ContentBrowserPanel
     octogui::NodeHandle panel{}, titleIcon{}, importIcon{}, createIcon{}, toolbarSeparator{}, navigationBar{}, moveLabel{},
         actionWarning{};
     std::array<octogui::NodeHandle, 4> navIcons{};
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 
     void bindProject(octogui::Context &ctx, const Project::Project *project, const Assets::AssetRegistry &registry);
     void rebuildTree(octogui::Context &ctx, const Project::Project &project);

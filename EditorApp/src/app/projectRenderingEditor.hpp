@@ -56,6 +56,6 @@ class ProjectRenderingEditor
     Handle noticeLabel{};
 
     std::vector<Handle> staticMutedLabels;
-    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Classic);
+    const EditorThemeSpec *themeSpec = &editorThemeSpec(EditorThemeId::Dark);
 };
 } // namespace Cthulhu::Editor
