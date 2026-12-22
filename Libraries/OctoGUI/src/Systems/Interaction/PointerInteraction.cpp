@@ -141,6 +141,10 @@ void InteractionSystem::updatePointerTargets(Tree& tree, NodeHandle root, const 
               tree,
               interaction.hovered,
               wheelY);
+    } else if (tree.isValid(interaction.hovered) &&
+               tree.type(interaction.hovered) == NodeType::NodeGraph) {
+      wheelConsumed = widgets.zoomNodeGraph(
+          tree, interaction.hovered, wheelY, input.mouse.position);
     }
 
     if (!wheelConsumed) {
@@ -182,6 +186,17 @@ void InteractionSystem::updatePointerTargets(Tree& tree, NodeHandle root, const 
         tree,
         interaction.hovered,
         input.mouse.position);
+  }
+
+  if (tree.isValid(interaction.hovered) &&
+      tree.type(interaction.hovered) == NodeType::NodeGraph) {
+    widgets.updateNodeGraphHover(tree, interaction.hovered,
+                                 input.mouse.position);
+  }
+  if (tree.isValid(previousHovered) &&
+      tree.type(previousHovered) == NodeType::NodeGraph &&
+      previousHovered != interaction.hovered) {
+    widgets.clearNodeGraphHover(tree, previousHovered);
   }
 
   if (tree.isValid(previousHovered) &&
@@ -266,6 +281,11 @@ void InteractionSystem::handleLeftPress(Tree& tree, const InputState& input, Wid
         input.mouse.position);
   }
 
+  if (activeType == NodeType::NodeGraph) {
+    widgets.beginNodeGraphLeftPress(tree, interaction.active,
+                                    input.mouse.position, input.modifiers);
+  }
+
   if (interaction_detail::isTextEditingType(activeType)) {
     Font& activeFont = text.fontFor(tree, interaction.active);
     if (activeFont.isLoaded()) {
@@ -327,6 +347,12 @@ void InteractionSystem::updateActivePointerDrag(Tree& tree, const InputState& in
       interaction.active,
       input.mouse.position);
     }
+
+  if (activeType == NodeType::NodeGraph) {
+    widgets.updateNodeGraphLeftDrag(tree, interaction.active,
+                                    input.mouse.position);
+    return;
+  }
 
   if (activeType == NodeType::Slider) {
     widgets.updateSliderFromMouse(
@@ -472,6 +498,13 @@ void InteractionSystem::handleLeftRelease(Tree& tree, const InputState& input, W
         releasedActive,
         input.mouse.position);
 
+    interaction.active = NodeHandle{};
+    return;
+  }
+
+  if (tree.isValid(releasedActive) &&
+      tree.type(releasedActive) == NodeType::NodeGraph) {
+    widgets.endNodeGraphLeftPress(tree, releasedActive, input.mouse.position);
     interaction.active = NodeHandle{};
     return;
   }

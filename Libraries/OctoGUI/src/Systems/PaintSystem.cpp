@@ -298,8 +298,8 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
   if (visualStyle) {
     StyleState styleState;
 
-    if (tree.type(node) ==
-        NodeType::TreeView) {
+    if (tree.type(node) == NodeType::TreeView ||
+        tree.type(node) == NodeType::NodeGraph) {
       styleState =
           tree.isEnabled(node)
               ? StyleState::Normal
@@ -412,6 +412,8 @@ void PaintSystem::paintNode(Tree &tree, DrawList &drawList, NodeHandle node,
 
   if (tree.type(node) == NodeType::TreeView) {
     paintTreeView(tree, cache, nodeFont, icons, node, rect);
+  } else if (tree.type(node) == NodeType::NodeGraph) {
+    paintNodeGraph(tree, cache, nodeFont, node, rect);
   } else if (nodeFont && nodeFont->isLoaded()) {
     if (tree.type(node) == NodeType::ComboBox) {
       paintComboBoxClosed(tree, cache, *nodeFont, node, paintRect, textColor);

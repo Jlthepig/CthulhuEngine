@@ -89,6 +89,9 @@ VisualStyle &StyleSystem::defaultVisualStyle(NodeType type) noexcept {
   case NodeType::TreeView: {
     return defaultStyles.container;
   }
+  case NodeType::NodeGraph: {
+    return defaultStyles.container;
+  }
   case NodeType::Separator: {
     return defaultStyles.separator;
   }
@@ -144,6 +147,9 @@ StyleSystem::defaultVisualStyle(NodeType type) const noexcept {
     return defaultStyles.textInput;
   }
   case NodeType::TreeView: {
+    return defaultStyles.container;
+  }
+  case NodeType::NodeGraph: {
     return defaultStyles.container;
   }
   case NodeType::Separator: {

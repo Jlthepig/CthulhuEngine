@@ -43,6 +43,7 @@ public:
 
 private:
   InteractionState interaction;
+  NodeHandle panningGraph{};
 
   std::vector<NodeHandle> zOrderScratch;
   f32 scrollbarGrabOffsetY = 0.0f;

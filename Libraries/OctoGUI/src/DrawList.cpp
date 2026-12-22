@@ -146,6 +146,31 @@ void DrawList::addLine(Vec2 from, Vec2 to, Color color, f32 thickness) {
   cmd.thickness = thickness;
 }
 
+void DrawList::addCubicBezier(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, Color color,
+                              f32 thickness, u32 segments) {
+  if (color.isTransparent() || thickness <= 0.0f) {
+    return;
+  }
+  if (segments < 2) {
+    segments = 2;
+  }
+
+  Vec2 prev = p0;
+  for (u32 i = 1; i <= segments; ++i) {
+    const f32 t = static_cast<f32>(i) / static_cast<f32>(segments);
+    const f32 u = 1.0f - t;
+    const f32 uu = u * u;
+    const f32 tt = t * t;
+    const f32 uuu = uu * u;
+    const f32 ttt = tt * t;
+    const Vec2 cur{
+        uuu * p0.x + 3.0f * uu * t * p1.x + 3.0f * u * tt * p2.x + ttt * p3.x,
+        uuu * p0.y + 3.0f * uu * t * p1.y + 3.0f * u * tt * p2.y + ttt * p3.y};
+    addLine(prev, cur, color, thickness);
+    prev = cur;
+  }
+}
+
 void DrawList::append(std::span<const DrawCommand> other) {
   commands.insert(commands.end(), other.begin(), other.end());
 }

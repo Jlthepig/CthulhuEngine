@@ -282,6 +282,9 @@ void Tree::reserve(usize capacity) {
   iconStates.reserve(capacity);
   iconOwners.reserve(capacity);
   iconStateIndices.reserve(capacity);
+  nodeGraphStates.reserve(capacity);
+  nodeGraphOwners.reserve(capacity);
+  nodeGraphStateIndices.reserve(capacity);
   zLayers.reserve(capacity);
 }
 
@@ -337,6 +340,9 @@ void Tree::clear() noexcept {
   iconStates.clear();
   iconOwners.clear();
   iconStateIndices.clear();
+  nodeGraphStates.clear();
+  nodeGraphOwners.clear();
+  nodeGraphStateIndices.clear();
   zLayers.clear();
   aliveCount = 0;
 }
@@ -448,6 +454,7 @@ u32 Tree::allocateSlot(NodeType type) {
     progressBarStateIndices.push_back(InvalidIndex);
     treeViewStateIndices.push_back(InvalidIndex);
     iconStateIndices.push_back(InvalidIndex);
+    nodeGraphStateIndices.push_back(InvalidIndex);
     layoutStyles.push_back(LayoutStyle{});
     styleHandles.push_back(StyleHandle{});
     layoutResults.push_back(LayoutResult{});
@@ -491,6 +498,7 @@ void Tree::initializeSlot(u32 index, NodeType type) {
   progressBarStateIndices[index] = InvalidIndex;
   treeViewStateIndices[index] = InvalidIndex;
   iconStateIndices[index] = InvalidIndex;
+  nodeGraphStateIndices[index] = InvalidIndex;
   zLayers[index] = 0;
 
   switch (type) {
@@ -532,6 +540,11 @@ void Tree::initializeSlot(u32 index, NodeType type) {
     case NodeType::TreeView:
       addSparseState(index, treeViewStates, treeViewOwners, treeViewStateIndices);
       break;
+
+    case NodeType::NodeGraph:
+      addSparseState(index, nodeGraphStates, nodeGraphOwners,
+                     nodeGraphStateIndices);
+      break;
       
     case NodeType::Icon:
       addSparseState(index, iconStates, iconOwners, iconStateIndices);
@@ -556,6 +569,8 @@ void Tree::freeSlot(u32 index) {
                     collapsibleSectionStateIndices);
   removeSparseState(index, InvalidIndex, progressBarStates, progressBarOwners, progressBarStateIndices);
   removeSparseState(index, InvalidIndex, treeViewStates, treeViewOwners, treeViewStateIndices);
+  removeSparseState(index, InvalidIndex, nodeGraphStates, nodeGraphOwners,
+                    nodeGraphStateIndices);
   removeSparseState(index, InvalidIndex,iconStates,iconOwners, iconStateIndices);
   
   releaseStyle(styleHandles[index]);

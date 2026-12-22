@@ -104,6 +104,7 @@ public:
   void addBoxShadow(Rect rect, Color color, f32 radius, Vec2 offset, f32 blur, f32 spread = 0.0f, CornerStyle cornerStyle = CornerStyle::Rounded);
 
   void addLine(Vec2 from, Vec2 to, Color color, f32 thickness);
+  void addCubicBezier(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, Color color, f32 thickness, u32 segments = 24);
 
   void append(std::span<const DrawCommand> other);
 

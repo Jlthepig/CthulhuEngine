@@ -211,6 +211,59 @@ public:
   void setTreeViewMaxIndentWidth(Tree& tree, NodeHandle handle, f32 maxIndentWidth);
 
   [[nodiscard]]
+  NodeHandle createNodeGraph(Tree& tree, StyleSystem& styles, NodeHandle parent);
+
+  [[nodiscard]]
+  GraphNodeId addGraphNode(Tree& tree, NodeHandle graph, std::string_view title,
+                           Vec2 position, Color headerColor, u64 userValue = 0);
+  bool removeGraphNode(Tree& tree, NodeHandle graph, GraphNodeId nodeId);
+  void clearNodeGraph(Tree& tree, NodeHandle graph);
+
+  [[nodiscard]]
+  GraphPinId addGraphPin(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                         GraphPinDirection direction, std::string_view label,
+                         Color color, u32 typeMask = 1u, u64 userValue = 0);
+
+  [[nodiscard]]
+  GraphLinkId addGraphLink(Tree& tree, NodeHandle graph, GraphPinId fromPin,
+                           GraphPinId toPin);
+  bool removeGraphLink(Tree& tree, NodeHandle graph, GraphLinkId linkId);
+
+  void setGraphNodeTitle(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                         std::string_view title);
+  void setGraphNodePosition(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                            Vec2 position);
+  void setGraphNodeWidth(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                         f32 width);
+  void setGraphNodeDeletable(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                             bool deletable);
+  void setGraphNodePreviewColor(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                                Color color);
+  void setGraphNodePreviewTexture(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                                  TextureHandle texture);
+  void setGraphNodePreviewText(Tree& tree, NodeHandle graph, GraphNodeId nodeId,
+                               std::string_view text);
+  void setGraphView(Tree& tree, NodeHandle graph, Vec2 pan, f32 zoom);
+  void setGraphSelectedNode(Tree& tree, NodeHandle graph, GraphNodeId nodeId);
+
+  [[nodiscard]]
+  bool pollGraphEvent(Tree& tree, NodeHandle graph, GraphEvent& out) noexcept;
+
+  void updateNodeGraphHover(Tree& tree, NodeHandle graph, Vec2 mousePosition);
+  void clearNodeGraphHover(Tree& tree, NodeHandle graph);
+  bool zoomNodeGraph(Tree& tree, NodeHandle graph, f32 wheelDelta,
+                     Vec2 mousePosition);
+  void beginNodeGraphLeftPress(Tree& tree, NodeHandle graph, Vec2 mousePosition,
+                               const ModifierKeys& modifiers);
+  void updateNodeGraphLeftDrag(Tree& tree, NodeHandle graph, Vec2 mousePosition);
+  void endNodeGraphLeftPress(Tree& tree, NodeHandle graph, Vec2 mousePosition);
+  void updateNodeGraphPan(Tree& tree, NodeHandle graph, const InputState& input,
+                          bool isHovered);
+  void cancelNodeGraphInteraction(Tree& tree, NodeHandle graph);
+  void handleNodeGraphKeyEvent(Tree& tree, NodeHandle graph,
+                               const InputEvent& event);
+
+  [[nodiscard]]
   std::string_view textInputPlaceholder(const Tree &tree,
                                         NodeHandle handle) const noexcept;
 

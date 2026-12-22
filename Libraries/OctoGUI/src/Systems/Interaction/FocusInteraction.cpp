@@ -10,8 +10,18 @@
 namespace octogui {
 
 void InteractionSystem::updateFocusedEditing(Tree& tree, const InputState& input, WidgetSystem& widgets, EventSystem& events, TextSystem& text) {
-  if (!tree.isValid(interaction.focused) ||
-      !interaction_detail::isTextEditingType(tree.type(interaction.focused))) {
+  if (!tree.isValid(interaction.focused)) {
+    return;
+  }
+
+  if (tree.type(interaction.focused) == NodeType::NodeGraph) {
+    for (const InputEvent& event : input.events) {
+      widgets.handleNodeGraphKeyEvent(tree, interaction.focused, event);
+    }
+    return;
+  }
+
+  if (!interaction_detail::isTextEditingType(tree.type(interaction.focused))) {
     return;
   }
 

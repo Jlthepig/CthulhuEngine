@@ -38,14 +38,13 @@ struct TextInputState {
 };
 
 struct SeparatorState {
-    SeparatorOrientation orientation = SeparatorOrientation::Horizontal;
+  SeparatorOrientation orientation = SeparatorOrientation::Horizontal;
 };
 struct SplitContainerState {
   NodeHandle firstPane{};
   NodeHandle secondPane{};
 
-  SplitOrientation orientation =
-      SplitOrientation::Horizontal;
+  SplitOrientation orientation = SplitOrientation::Horizontal;
 
   f32 ratio = 0.5f;
 
@@ -167,6 +166,84 @@ struct IconState {
   std::string name;
   Color color = Color::white();
 };
+
+struct GraphPinSlot {
+  std::string label;
+  GraphPinDirection direction = GraphPinDirection::Input;
+  Color color = Color::white();
+  u32 typeMask = 1u;
+  GraphNodeId node{};
+  u64 userValue = 0;
+  u32 generation = 1;
+  bool alive = false;
+};
+
+struct GraphNodeSlot {
+  std::string title;
+  Vec2 position{};
+  f32 width = 180.0f;
+  Color headerColor = Color::fromRGBA8(64, 118, 186);
+  u64 userValue = 0;
+  bool deletable = true;
+  bool reroute = false;
+
+  GraphPreviewKind previewKind = GraphPreviewKind::None;
+  Color previewColor = Color::transparent();
+  TextureHandle previewTexture{};
+  std::string previewText;
+
+  std::vector<GraphPinId> inputs;
+  std::vector<GraphPinId> outputs;
+
+  u32 generation = 1;
+  bool alive = false;
+};
+
+struct GraphLinkSlot {
+  GraphPinId fromPin{};
+  GraphPinId toPin{};
+  u32 generation = 1;
+  bool alive = false;
+};
+
+struct NodeGraphState {
+  std::vector<GraphNodeSlot> nodes;
+  std::vector<u32> freeNodes;
+  std::vector<GraphPinSlot> pins;
+  std::vector<u32> freePins;
+  std::vector<GraphLinkSlot> links;
+  std::vector<u32> freeLinks;
+  std::vector<GraphNodeId> drawOrder;
+
+  Vec2 pan{0.0f, 0.0f};
+  f32 zoom = 1.0f;
+
+  GraphNodeId selectedNode{};
+  GraphNodeId hoveredNode{};
+  GraphNodeId draggedNode{};
+  GraphPinId hoveredPin{};
+  GraphPinId wireStartPin{};
+  GraphLinkId selectedLink{};
+  GraphLinkId hoveredLink{};
+  GraphLinkId spliceTargetLink{};
+  GraphLinkId lastClickLink{};
+
+  Vec2 lastClickScreenPos{};
+  Vec2 nodeDragStartPos{};
+  Vec2 nodeDragGrabOffset{};
+  Vec2 panGrabMouse{};
+  Vec2 panStartOffset{};
+  Vec2 wireEndScreen{};
+  u64 lastClickMs = 0;
+  
+  bool draggingNode = false;
+  bool draggingWire = false;
+  bool panning = false;
+  bool panRightButton = false;
+  bool panMoved = false;
+  
+  std::vector<GraphEvent> pendingEvents;
+};
 class Tree {
   struct StyleHandle {
     u32 index = InvalidIndex;
@@ -180,11 +257,11 @@ class Tree {
 public:
   Tree() = default;
 
-  Tree(const Tree&) = delete;
-  Tree& operator=(const Tree&) = delete;
+  Tree(const Tree &) = delete;
+  Tree &operator=(const Tree &) = delete;
 
-  Tree(Tree&&) = default;
-  Tree& operator=(Tree&&) = default;
+  Tree(Tree &&) = default;
+  Tree &operator=(Tree &&) = default;
 
   [[nodiscard]]
   NodeHandle create(NodeType type = NodeType::Container,
@@ -250,9 +327,11 @@ public:
     }
 
     if (interactive) {
-      nodeFlags[handle.index] = addFlags(nodeFlags[handle.index], NodeFlags::Interactive);
+      nodeFlags[handle.index] =
+          addFlags(nodeFlags[handle.index], NodeFlags::Interactive);
     } else {
-      nodeFlags[handle.index] = removeFlags(nodeFlags[handle.index], NodeFlags::Interactive);
+      nodeFlags[handle.index] =
+          removeFlags(nodeFlags[handle.index], NodeFlags::Interactive);
     }
   }
 
@@ -262,9 +341,11 @@ public:
     }
 
     if (focusable) {
-      nodeFlags[handle.index] = addFlags(nodeFlags[handle.index], NodeFlags::Focusable);
+      nodeFlags[handle.index] =
+          addFlags(nodeFlags[handle.index], NodeFlags::Focusable);
     } else {
-      nodeFlags[handle.index] = removeFlags(nodeFlags[handle.index], NodeFlags::Focusable);
+      nodeFlags[handle.index] =
+          removeFlags(nodeFlags[handle.index], NodeFlags::Focusable);
     }
   }
 
@@ -274,9 +355,11 @@ public:
     }
 
     if (checked) {
-      nodeFlags[handle.index] = addFlags(nodeFlags[handle.index], NodeFlags::Checked);
+      nodeFlags[handle.index] =
+          addFlags(nodeFlags[handle.index], NodeFlags::Checked);
     } else {
-      nodeFlags[handle.index] = removeFlags(nodeFlags[handle.index], NodeFlags::Checked);
+      nodeFlags[handle.index] =
+          removeFlags(nodeFlags[handle.index], NodeFlags::Checked);
     }
   }
 
@@ -287,7 +370,8 @@ public:
 
   [[nodiscard]]
   bool isVisible(NodeHandle handle) const noexcept {
-    return isValid(handle) && hasFlag(nodeFlags[handle.index], NodeFlags::Visible);
+    return isValid(handle) &&
+           hasFlag(nodeFlags[handle.index], NodeFlags::Visible);
   }
 
   [[nodiscard]]
@@ -296,8 +380,7 @@ public:
       return false;
     }
 
-    for (NodeHandle current = handle;
-         isValid(current);
+    for (NodeHandle current = handle; isValid(current);
          current = parent(current)) {
       if (!isVisible(current)) {
         return false;
@@ -312,16 +395,18 @@ public:
       return;
     }
 
-    const bool wasVisible = hasFlag(nodeFlags[handle.index], NodeFlags::Visible);
+    const bool wasVisible =
+        hasFlag(nodeFlags[handle.index], NodeFlags::Visible);
 
     if (wasVisible == visible) {
       return;
     }
 
     if (visible) {
-      nodeFlags[handle.index] = addFlags(nodeFlags[handle.index], NodeFlags::Visible);
+      nodeFlags[handle.index] =
+          addFlags(nodeFlags[handle.index], NodeFlags::Visible);
     } else {
-        nodeFlags[handle.index] =
+      nodeFlags[handle.index] =
           removeFlags(nodeFlags[handle.index], NodeFlags::Visible);
     }
 
@@ -337,7 +422,8 @@ public:
 
   [[nodiscard]]
   bool isEnabled(NodeHandle handle) const noexcept {
-    return isValid(handle) && hasFlag(nodeFlags[handle.index], NodeFlags::Enabled);
+    return isValid(handle) &&
+           hasFlag(nodeFlags[handle.index], NodeFlags::Enabled);
   }
 
   void setEnabled(NodeHandle handle, bool enabled) {
@@ -345,16 +431,18 @@ public:
       return;
     }
 
-    const bool wasEnabled = hasFlag(nodeFlags[handle.index], NodeFlags::Enabled);
+    const bool wasEnabled =
+        hasFlag(nodeFlags[handle.index], NodeFlags::Enabled);
 
     if (wasEnabled == enabled) {
       return;
     }
 
     if (enabled) {
-      nodeFlags[handle.index] = addFlags(nodeFlags[handle.index], NodeFlags::Enabled);
+      nodeFlags[handle.index] =
+          addFlags(nodeFlags[handle.index], NodeFlags::Enabled);
     } else {
-        nodeFlags[handle.index] =
+      nodeFlags[handle.index] =
           removeFlags(nodeFlags[handle.index], NodeFlags::Enabled);
     }
 
@@ -524,10 +612,9 @@ public:
 
     const NodeType nodeType = type(handle);
 
-    if (nodeType != NodeType::TextInput &&
-        nodeType != NodeType::NumericInput) {
+    if (nodeType != NodeType::TextInput && nodeType != NodeType::NumericInput) {
       markLayoutDirty(handle);
-}
+    }
 
     markPaintDirty(handle);
   }
@@ -571,6 +658,7 @@ public:
 
     switch (type(handle)) {
     case NodeType::ComboBox:
+    case NodeType::NodeGraph:
     case NodeType::TreeView:
       return FontSlot::Default;
     default:
@@ -800,11 +888,12 @@ public:
     return &textInputStates[stateIndex];
   }
 
-  SeparatorState* separatorState(NodeHandle handle) noexcept {
-    if (!isValid(handle)) {return nullptr;}
+  SeparatorState *separatorState(NodeHandle handle) noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
 
-    const u32 stateIndex =
-        separatorStateIndices[handle.index];
+    const u32 stateIndex = separatorStateIndices[handle.index];
 
     if (stateIndex == InvalidIndex) {
       return nullptr;
@@ -813,11 +902,12 @@ public:
     return &separatorStates[stateIndex];
   }
 
-  const SeparatorState* separatorState(NodeHandle handle) const noexcept {
-    if (!isValid(handle)) {return nullptr;}
+  const SeparatorState *separatorState(NodeHandle handle) const noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
 
-    const u32 stateIndex =
-        separatorStateIndices[handle.index];
+    const u32 stateIndex = separatorStateIndices[handle.index];
 
     if (stateIndex == InvalidIndex) {
       return nullptr;
@@ -827,7 +917,7 @@ public:
   }
 
   [[nodiscard]]
-  SplitContainerState* splitContainerState(NodeHandle handle) noexcept {
+  SplitContainerState *splitContainerState(NodeHandle handle) noexcept {
     if (!isValid(handle)) {
       return nullptr;
     }
@@ -842,7 +932,8 @@ public:
   }
 
   [[nodiscard]]
-  const SplitContainerState* splitContainerState(NodeHandle handle) const noexcept {
+  const SplitContainerState *
+  splitContainerState(NodeHandle handle) const noexcept {
     if (!isValid(handle)) {
       return nullptr;
     }
@@ -856,33 +947,33 @@ public:
     return &splitContainerStates[stateIndex];
   }
 
-  NumericInputState* numericInputState(NodeHandle handle) noexcept {
-  if (!isValid(handle)) {
-    return nullptr;
+  NumericInputState *numericInputState(NodeHandle handle) noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
+
+    const u32 index = numericInputStateIndices[handle.index];
+
+    if (index == InvalidIndex) {
+      return nullptr;
+    }
+
+    return &numericInputStates[index];
   }
 
-  const u32 index = numericInputStateIndices[handle.index];
+  const NumericInputState *numericInputState(NodeHandle handle) const noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
 
-  if (index == InvalidIndex) {
-    return nullptr;
+    const u32 index = numericInputStateIndices[handle.index];
+
+    if (index == InvalidIndex) {
+      return nullptr;
+    }
+
+    return &numericInputStates[index];
   }
-
-  return &numericInputStates[index];
-}
-
-const NumericInputState* numericInputState(NodeHandle handle) const noexcept {
-  if (!isValid(handle)) {
-    return nullptr;
-  }
-
-  const u32 index = numericInputStateIndices[handle.index];
-
-  if (index == InvalidIndex) {
-    return nullptr;
-  }
-
-  return &numericInputStates[index];
-}
 
   [[nodiscard]]
   ComboBoxState *comboBoxState(NodeHandle handle) noexcept {
@@ -930,7 +1021,8 @@ const NumericInputState* numericInputState(NodeHandle handle) const noexcept {
   }
 
   [[nodiscard]]
-  const CollapsibleSectionState *collapsibleSectionState(NodeHandle handle) const noexcept {
+  const CollapsibleSectionState *
+  collapsibleSectionState(NodeHandle handle) const noexcept {
     if (!isValid(handle)) {
       return nullptr;
     }
@@ -942,7 +1034,7 @@ const NumericInputState* numericInputState(NodeHandle handle) const noexcept {
     }
 
     return &collapsibleSectionStates[stateIndex];
-  }  
+  }
 
   [[nodiscard]]
   ProgressBarState *progressBarState(NodeHandle handle) noexcept {
@@ -1004,27 +1096,51 @@ const NumericInputState* numericInputState(NodeHandle handle) const noexcept {
     return &treeViewStates[stateIndex];
   }
 
-  IconState* iconState(NodeHandle handle) noexcept {
-  if (!isValid(handle)) {return nullptr;}
+  IconState *iconState(NodeHandle handle) noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
 
-  const u32 index =
-      iconStateIndices[handle.index];
+    const u32 index = iconStateIndices[handle.index];
 
-  if (index == InvalidIndex) {return nullptr;}
+    if (index == InvalidIndex) {
+      return nullptr;
+    }
 
-  return &iconStates[index];
-}
+    return &iconStates[index];
+  }
 
-const IconState* iconState(NodeHandle handle) const noexcept {
-  if (!isValid(handle)) {return nullptr;}
+  const IconState *iconState(NodeHandle handle) const noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
 
-  const u32 index =
-      iconStateIndices[handle.index];
+    const u32 index = iconStateIndices[handle.index];
 
-  if (index == InvalidIndex) {return nullptr;}
+    if (index == InvalidIndex) {
+      return nullptr;
+    }
 
-  return &iconStates[index];
-}
+    return &iconStates[index];
+  }
+
+  [[nodiscard]]
+  NodeGraphState *nodeGraphState(NodeHandle handle) noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
+    const u32 idx = nodeGraphStateIndices[handle.index];
+    return idx == InvalidIndex ? nullptr : &nodeGraphStates[idx];
+  }
+
+  [[nodiscard]]
+  const NodeGraphState *nodeGraphState(NodeHandle handle) const noexcept {
+    if (!isValid(handle)) {
+      return nullptr;
+    }
+    const u32 idx = nodeGraphStateIndices[handle.index];
+    return idx == InvalidIndex ? nullptr : &nodeGraphStates[idx];
+  }
 
 private:
   [[nodiscard]]
@@ -1100,7 +1216,9 @@ private:
   std::vector<IconState> iconStates;
   std::vector<u32> iconOwners;
   std::vector<u32> iconStateIndices;
-
+  std::vector<NodeGraphState> nodeGraphStates;
+  std::vector<u32> nodeGraphOwners;
+  std::vector<u32> nodeGraphStateIndices;
 
   std::vector<LayoutStyle> layoutStyles;
   std::vector<LayoutResult> layoutResults;

@@ -68,6 +68,7 @@ public:
                 Color color);
 
   void drawTextClipped(DrawList& drawList, std::string_view text, Vec2 position, Color color, Rect clipRect);
+  void drawTextClippedScaled(DrawList& drawList, std::string_view text, Vec2 position, Color color, Rect clipRect, f32 scale);
 
 private:
   struct ShapedGlyph {

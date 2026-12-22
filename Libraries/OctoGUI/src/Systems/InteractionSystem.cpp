@@ -15,6 +15,8 @@ void InteractionSystem::suspend(Tree& tree, WidgetSystem& widgets, EventSystem& 
         const NodeType type = tree.type(previous.active);
         if (type == NodeType::TreeView) {
             widgets.cancelTreeViewPress(tree, previous.active);
+        } else if (type == NodeType::NodeGraph) {
+            widgets.cancelNodeGraphInteraction(tree, previous.active);
         } else if (type == NodeType::TextInput ||
                    type == NodeType::NumericInput) {
             widgets.endTextInputSelection(tree, previous.active);
@@ -27,8 +29,15 @@ void InteractionSystem::suspend(Tree& tree, WidgetSystem& widgets, EventSystem& 
     if (tree.isValid(previous.hovered)) {
         if (tree.type(previous.hovered) == NodeType::TreeView) {
             widgets.clearTreeViewHover(tree, previous.hovered);
+        } else if (tree.type(previous.hovered) == NodeType::NodeGraph) {
+            widgets.clearNodeGraphHover(tree, previous.hovered);
         }
         events.pushPointer(UIEventType::PointerLeave, previous.hovered, mousePosition);
+    }
+
+    if (tree.isValid(panningGraph)) {
+        widgets.cancelNodeGraphInteraction(tree, panningGraph);
+        panningGraph = {};
     }
 
     resetTransientState();
@@ -125,6 +134,25 @@ void InteractionSystem::update(Tree& tree, NodeHandle root, const InputState& in
 
   updatePointerTargets(tree, root, input, widgets, events);
 
+  if (tree.isValid(panningGraph) &&
+      (!tree.isValid(panningGraph) ||
+       tree.type(panningGraph) != NodeType::NodeGraph ||
+       !tree.isVisibleBranch(panningGraph) ||
+       !isEnabledBranch(tree, panningGraph))) {
+    panningGraph = {};
+  }
+  NodeHandle panTarget = panningGraph;
+  if (!tree.isValid(panTarget) && tree.isValid(interaction.hovered) &&
+      tree.type(interaction.hovered) == NodeType::NodeGraph) {
+    panTarget = interaction.hovered;
+  }
+  if (tree.isValid(panTarget)) {
+    widgets.updateNodeGraphPan(tree, panTarget, input,
+                               interaction.hovered == panTarget);
+    const NodeGraphState* gs = tree.nodeGraphState(panTarget);
+    panningGraph = (gs && gs->panning) ? panTarget : NodeHandle{};
+  }
+
   handleLeftPress(tree, input, widgets, events, text);
   updateActivePointerDrag(tree, input, widgets, events, text);
   handleLeftRelease(tree, input, widgets, events, text);
@@ -142,6 +170,10 @@ void InteractionSystem::update(Tree& tree, NodeHandle root, const InputState& in
 void InteractionSystem::onNodeDestroyed(Tree &tree, EventSystem &events, NodeHandle handle) noexcept {
   if (!tree.isValid(handle)) {
     return;
+  }
+
+  if (panningGraph == handle) {
+    panningGraph = {};
   }
 
   if (interaction.pointerHit == handle) {

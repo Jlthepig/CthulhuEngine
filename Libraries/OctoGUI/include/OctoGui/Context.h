@@ -300,6 +300,44 @@ public:
   bool pollTreeViewDrop(NodeHandle treeView, TreeViewDrop &out) noexcept;
 
   [[nodiscard]]
+  NodeHandle createNodeGraph(NodeHandle parent = {});
+
+  [[nodiscard]]
+  GraphNodeId addGraphNode(NodeHandle graph, std::string_view title,
+                           Vec2 position, Color headerColor,
+                           u64 userValue = 0);
+  bool removeGraphNode(NodeHandle graph, GraphNodeId nodeId);
+  void clearNodeGraph(NodeHandle graph);
+
+  [[nodiscard]]
+  GraphPinId addGraphPin(NodeHandle graph, GraphNodeId nodeId,
+                         GraphPinDirection direction, std::string_view label,
+                         Color color, u32 typeMask = 1u,
+                         u64 userValue = 0);
+  [[nodiscard]]
+  GraphLinkId addGraphLink(NodeHandle graph, GraphPinId fromPin,
+                           GraphPinId toPin);
+  bool removeGraphLink(NodeHandle graph, GraphLinkId linkId);
+
+  void setGraphNodeTitle(NodeHandle graph, GraphNodeId nodeId,
+                         std::string_view title);
+  void setGraphNodePosition(NodeHandle graph, GraphNodeId nodeId,
+                            Vec2 position);
+  void setGraphNodeWidth(NodeHandle graph, GraphNodeId nodeId, f32 width);
+  void setGraphNodeDeletable(NodeHandle graph, GraphNodeId nodeId,
+                             bool deletable);
+  void setGraphNodePreviewColor(NodeHandle graph, GraphNodeId nodeId,
+                                Color color);
+  void setGraphNodePreviewTexture(NodeHandle graph, GraphNodeId nodeId,
+                                  TextureHandle texture);
+  void setGraphNodePreviewText(NodeHandle graph, GraphNodeId nodeId,
+                               std::string_view text);
+  void setGraphView(NodeHandle graph, Vec2 pan, f32 zoom);
+  void setGraphSelectedNode(NodeHandle graph, GraphNodeId nodeId);
+  [[nodiscard]]
+  bool pollGraphEvent(NodeHandle graph, GraphEvent& out) noexcept;
+
+  [[nodiscard]]
   NodeHandle root() const noexcept;
 
   void setRoot(NodeHandle handle) noexcept;

@@ -55,6 +55,7 @@ namespace octogui
 
             void appendSolidTriangle(Vec2 a, Vec2 b, Vec2 c, Color color);
             void appendSolidQuad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color color);
+            void appendFadeQuad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color edgeAB, Color edgeCD);
 
             void appendTexturedTriangle(Vec2 a, Vec2 b, Vec2 c, Color color, Vec2 uvA, Vec2 uvB, Vec2 uvC);
             void appendTexturedQuad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color color, Vec2 uvA, Vec2 uvB, Vec2 uvC, Vec2 uvD);

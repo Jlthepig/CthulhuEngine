@@ -289,78 +289,54 @@ void Font::drawText(DrawList &drawList, std::string_view text, Vec2 position,
 }
 
 void Font::drawTextClipped(DrawList& drawList, std::string_view text, Vec2 position, Color color, Rect clipRect) {
-  if (!isLoaded() || text.empty() || color.isTransparent() || clipRect.isEmpty()) {
+  drawTextClippedScaled(drawList, text, position, color, clipRect, 1.0f);
+}
+
+void Font::drawTextClippedScaled(DrawList& drawList, std::string_view text,
+                                 Vec2 position, Color color, Rect clipRect,
+                                 f32 scale) {
+  if (!isLoaded() || text.empty() || color.isTransparent() ||
+      clipRect.isEmpty() || scale <= 0.05f) {
     return;
   }
 
   const CachedText& cached = getShapedText(text);
-
   if (cached.glyphs.empty()) {
     return;
   }
 
-  if (position.y + fontMetrics.lineHeight <= clipRect.y ||
+  const f32 scaledLineHeight = fontMetrics.lineHeight * scale;
+  if (position.y + scaledLineHeight <= clipRect.y ||
       position.y >= clipRect.maxY()) {
     return;
   }
 
-  f32 penX = position.x + cached.originOffsetX;
-  const f32 baselineY = position.y + fontMetrics.ascent;
-
-  const f32 cullMargin =
-      fontMetrics.lineHeight * 2.0f;
+  f32 penX = position.x + cached.originOffsetX * scale;
+  const f32 baselineY = position.y + fontMetrics.ascent * scale;
+  const f32 cullMargin = scaledLineHeight * 2.0f;
 
   for (const ShapedGlyph& shapedGlyph : cached.glyphs) {
-    const f32 nextPenX =
-        penX + shapedGlyph.xAdvance;
+    const f32 nextPenX = penX + shapedGlyph.xAdvance * scale;
+    const f32 advanceMin = penX < nextPenX ? penX : nextPenX;
+    const f32 advanceMax = penX > nextPenX ? penX : nextPenX;
+    const f32 approximateMin = advanceMin + shapedGlyph.xOffset * scale - cullMargin;
+    const f32 approximateMax = advanceMax + shapedGlyph.xOffset * scale + cullMargin;
 
-    const f32 advanceMin =
-        penX < nextPenX ? penX : nextPenX;
-
-    const f32 advanceMax =
-        penX > nextPenX ? penX : nextPenX;
-
-    const f32 approximateMin =
-        advanceMin + shapedGlyph.xOffset - cullMargin;
-
-    const f32 approximateMax =
-        advanceMax + shapedGlyph.xOffset + cullMargin;
-
-    if (approximateMax <= clipRect.x ||
-        approximateMin >= clipRect.maxX()) {
+    if (approximateMax <= clipRect.x || approximateMin >= clipRect.maxX()) {
       penX = nextPenX;
       continue;
     }
 
-    FontGlyph& glyph =
-        ensureGlyph(shapedGlyph.glyphIndex);
-
+    FontGlyph& glyph = ensureGlyph(shapedGlyph.glyphIndex);
     if (glyph.hasBitmap) {
-      const f32 quadX =
-          penX + shapedGlyph.xOffset + glyph.bearing.x;
+      const f32 quadX = penX + (shapedGlyph.xOffset + glyph.bearing.x) * scale;
+      const f32 quadY = baselineY - (shapedGlyph.yOffset + glyph.bearing.y) * scale;
+      const Rect quad{quadX, quadY, glyph.size.x * scale, glyph.size.y * scale};
 
-      const f32 quadY =
-          baselineY - shapedGlyph.yOffset - glyph.bearing.y;
-
-      const Rect quad{
-          quadX,
-          quadY,
-          glyph.size.x,
-          glyph.size.y
-      };
-
-      const bool visible =
-          quad.maxX() > clipRect.x &&
-          quad.x < clipRect.maxX() &&
-          quad.maxY() > clipRect.y &&
-          quad.y < clipRect.maxY();
-
+      const bool visible = quad.maxX() > clipRect.x && quad.x < clipRect.maxX() &&
+                           quad.maxY() > clipRect.y && quad.y < clipRect.maxY();
       if (visible) {
-        drawList.addTexturedRect(
-            quad,
-            glyph.uv,
-            textureHandle,
-            color);
+        drawList.addTexturedRect(quad, glyph.uv, textureHandle, color);
       }
     }
 

@@ -668,6 +668,16 @@ namespace octogui
             appendSolidTriangle(a, c, d, color);
         }
 
+        void OpenGLBackend::appendFadeQuad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color edgeAB, Color edgeCD) {
+            batchVertices.push_back(Vertex{a.x, a.y, edgeAB.r, edgeAB.g, edgeAB.b, edgeAB.a, 0.0f, 0.0f});
+            batchVertices.push_back(Vertex{b.x, b.y, edgeAB.r, edgeAB.g, edgeAB.b, edgeAB.a, 0.0f, 0.0f});
+            batchVertices.push_back(Vertex{c.x, c.y, edgeCD.r, edgeCD.g, edgeCD.b, edgeCD.a, 0.0f, 0.0f});
+
+            batchVertices.push_back(Vertex{a.x, a.y, edgeAB.r, edgeAB.g, edgeAB.b, edgeAB.a, 0.0f, 0.0f});
+            batchVertices.push_back(Vertex{c.x, c.y, edgeCD.r, edgeCD.g, edgeCD.b, edgeCD.a, 0.0f, 0.0f});
+            batchVertices.push_back(Vertex{d.x, d.y, edgeCD.r, edgeCD.g, edgeCD.b, edgeCD.a, 0.0f, 0.0f});
+        }
+
         void OpenGLBackend::appendTexturedTriangle(Vec2 a, Vec2 b, Vec2 c, Color color, Vec2 uvA, Vec2 uvB, Vec2 uvC) {
             batchVertices.push_back(Vertex{a.x, a.y, color.r, color.g, color.b, color.a, uvA.x, uvA.y});
             batchVertices.push_back(Vertex{b.x, b.y, color.r, color.g, color.b, color.a, uvB.x, uvB.y});
@@ -720,8 +730,7 @@ namespace octogui
             appendSolidQuad(outerBottomLeft, outerTopLeft, innerTopLeft, innerBottomLeft, color);
         }
 
-        void OpenGLBackend::appendRoundedRectFilled (Rect rect, Color color, f32 radius,
-                                                     CornerStyle cornerStyle) {
+        void OpenGLBackend::appendRoundedRectFilled (Rect rect, Color color, f32 radius, CornerStyle cornerStyle) {
             if (rect.isEmpty() || color.isTransparent()) {return;}
 
             radius = clampRadius(rect, radius);
@@ -731,21 +740,33 @@ namespace octogui
                 return;
             }
 
-            Vec2 points[maxRoundedPoints];
-            const int segs = cornerStyle == CornerStyle::Chamfer ? 1 : roundedSegmentsPerCorner;
-            const usize count = buildRoundedRectPerimeter(
-                rect, radius, points, static_cast<usize>(maxRoundedPoints), segs);
+            constexpr f32 aaHalf = 0.5f;
+            const Rect innerRect = rect.shrink(aaHalf);
+            const Rect outerRect{rect.x - aaHalf, rect.y - aaHalf, rect.w + aaHalf * 2.0f, rect.h + aaHalf * 2.0f};
+            const f32 innerRadius = radius > aaHalf ? (radius - aaHalf) : 0.0f;
+            const f32 outerRadius = radius + aaHalf;
 
-            if (count < 3) { return;}
+            Vec2 innerPoints[maxRoundedPoints];
+            Vec2 outerPoints[maxRoundedPoints];
+            const int segs = cornerStyle == CornerStyle::Chamfer ? 1 : roundedSegmentsPerCorner;
+            const usize innerCount = buildRoundedRectPerimeter(
+                innerRect.isEmpty() ? rect : innerRect, innerRect.isEmpty() ? radius : innerRadius,
+                innerPoints, static_cast<usize>(maxRoundedPoints), segs);
+            const usize outerCount = buildRoundedRectPerimeter(
+                outerRect, outerRadius, outerPoints, static_cast<usize>(maxRoundedPoints), segs);
+
+            const usize count = innerCount < outerCount ? innerCount : outerCount;
+            if (count < 3) { return; }
 
             ensureBatchTexture(TextureHandle{});
 
             const Vec2 center = rect.center();
+            const Color transparent = color.withAlpha(0.0f);
 
             for (usize i = 0; i < count; ++i) {
                 const usize next = (i + 1) % count;
-
-                appendSolidTriangle(center, points[i], points[next], color);
+                appendSolidTriangle(center, innerPoints[i], innerPoints[next], color);
+                appendFadeQuad(innerPoints[i], innerPoints[next], outerPoints[next], outerPoints[i], color, transparent);
             }
         }
 
@@ -789,6 +810,34 @@ namespace octogui
                 const usize next = (i + 1) % count;
 
                 appendSolidQuad(outerPoints[i], outerPoints[next], innerPoints[next], innerPoints[i], color);
+            }
+
+            constexpr f32 aa = 0.75f;
+            const Color transparent = color.withAlpha(0.0f);
+
+            const Rect outerAaRect{rect.x - aa, rect.y - aa, rect.w + aa * 2.0f, rect.h + aa * 2.0f};
+            Vec2 outerAaPoints[maxRoundedPoints];
+            const usize outerAaCount = buildRoundedRectPerimeter(
+                outerAaRect, radius + aa, outerAaPoints, static_cast<usize>(maxRoundedPoints), segs);
+            if (outerAaCount >= count) {
+                for (usize i = 0; i < count; ++i) {
+                    const usize next = (i + 1) % count;
+                    appendFadeQuad(outerPoints[i], outerPoints[next], outerAaPoints[next], outerAaPoints[i], color, transparent);
+                }
+            }
+
+            const Rect innerAaRect = inner.shrink(aa);
+            if (!innerAaRect.isEmpty()) {
+                Vec2 innerAaPoints[maxRoundedPoints];
+                const f32 innerAaRadius = innerRadius > aa ? (innerRadius - aa) : 0.0f;
+                const usize innerAaCount = buildRoundedRectPerimeter(
+                    innerAaRect, innerAaRadius, innerAaPoints, static_cast<usize>(maxRoundedPoints), segs);
+                if (innerAaCount >= count) {
+                    for (usize i = 0; i < count; ++i) {
+                        const usize next = (i + 1) % count;
+                        appendFadeQuad(innerPoints[i], innerPoints[next], innerAaPoints[next], innerAaPoints[i], color, transparent);
+                    }
+                }
             }
         }
 
@@ -1023,31 +1072,54 @@ namespace octogui
 
             const f32 dx = end.x - start.x;
             const f32 dy = end.y - start.y;
-
             const f32 length = std::sqrt(dx * dx + dy * dy);
-
             if (length <= 0.0f) {return;}
 
             const f32 inverseLength = 1.0f / length;
-
             const f32 dirx = dx * inverseLength;
             const f32 diry = dy * inverseLength;
-
             const f32 normalx = -diry;
             const f32 normaly = dirx;
 
-            const f32 offset = thickness * 0.5f;
-
-            const f32 offsetx = offset * normalx;
-            const f32 offsety = offset * normaly;
-
-            const Vec2 a{start.x + offsetx, start.y + offsety};
-            const Vec2 b{end.x + offsetx, end.y + offsety};
-            const Vec2 c{end.x - offsetx, end.y - offsety};
-            const Vec2 d{start.x - offsetx, start.y - offsety};
-
             ensureBatchTexture(TextureHandle{});
-            appendSolidQuad(a, b, c, d, color);
+
+            // Keep axis-aligned lines (grid lines, straight 1px borders) sharp
+            if (std::abs(dx) < 0.01f || std::abs(dy) < 0.01f) {
+                const f32 offset = thickness * 0.5f;
+                const f32 ox = offset * normalx;
+                const f32 oy = offset * normaly;
+                appendSolidQuad(Vec2{start.x + ox, start.y + oy}, Vec2{end.x + ox, end.y + oy},
+                                Vec2{end.x - ox, end.y - oy}, Vec2{start.x - ox, start.y - oy}, color);
+                return;
+            }
+
+            // Diagonal / Bezier segments: 1px feathered AA fringe + tiny 0.25px joint overlap.
+            const Vec2 s{start.x - dirx * 0.25f, start.y - diry * 0.25f};
+            const Vec2 e{end.x + dirx * 0.25f, end.y + diry * 0.25f};
+
+            constexpr f32 aa = 1.0f;
+            const f32 coreHalf = thickness > aa ? ((thickness - aa) * 0.5f) : 0.0f;
+            const f32 outerHalf = coreHalf + aa;
+
+            const Vec2 cOff{coreHalf * normalx, coreHalf * normaly};
+            const Vec2 oOff{outerHalf * normalx, outerHalf * normaly};
+            const Color transparent = color.withAlpha(0.0f);
+
+            const Vec2 sTopC{s.x + cOff.x, s.y + cOff.y};
+            const Vec2 eTopC{e.x + cOff.x, e.y + cOff.y};
+            const Vec2 sBotC{s.x - cOff.x, s.y - cOff.y};
+            const Vec2 eBotC{e.x - cOff.x, e.y - cOff.y};
+
+            const Vec2 sTopO{s.x + oOff.x, s.y + oOff.y};
+            const Vec2 eTopO{e.x + oOff.x, e.y + oOff.y};
+            const Vec2 sBotO{s.x - oOff.x, s.y - oOff.y};
+            const Vec2 eBotO{e.x - oOff.x, e.y - oOff.y};
+
+            if (coreHalf > 0.0f) {
+                appendSolidQuad(sTopC, eTopC, eBotC, sBotC, color);
+            }
+            appendFadeQuad(sTopC, eTopC, eTopO, sTopO, color, transparent);
+            appendFadeQuad(sBotC, eBotC, eBotO, sBotO, color, transparent);
         }
 
         void OpenGLBackend::ensureBatchTexture(TextureHandle texture) {

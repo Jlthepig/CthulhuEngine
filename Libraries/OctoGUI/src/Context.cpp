@@ -775,6 +775,92 @@ bool Context::pollTreeViewDrop(NodeHandle treeView, TreeViewDrop &out) noexcept 
   return true;
 }
 
+NodeHandle Context::createNodeGraph(NodeHandle parent) {
+  if (!impl->tree.isValid(parent)) {
+    parent = ensureRoot();
+  }
+  return impl->widgets.createNodeGraph(impl->tree, impl->styles, parent);
+}
+
+GraphNodeId Context::addGraphNode(NodeHandle graph, std::string_view title,
+                                  Vec2 position, Color headerColor,
+                                  u64 userValue) {
+  return impl->widgets.addGraphNode(impl->tree, graph, title, position,
+                                    headerColor, userValue);
+}
+
+bool Context::removeGraphNode(NodeHandle graph, GraphNodeId nodeId) {
+  return impl->widgets.removeGraphNode(impl->tree, graph, nodeId);
+}
+
+void Context::clearNodeGraph(NodeHandle graph) {
+  impl->widgets.clearNodeGraph(impl->tree, graph);
+}
+
+GraphPinId Context::addGraphPin(NodeHandle graph, GraphNodeId nodeId,
+                                GraphPinDirection direction,
+                                std::string_view label, Color color,
+                                u32 typeMask, u64 userValue) {
+  return impl->widgets.addGraphPin(impl->tree, graph, nodeId, direction, label,
+                                   color, typeMask, userValue);
+}
+
+GraphLinkId Context::addGraphLink(NodeHandle graph, GraphPinId fromPin,
+                                  GraphPinId toPin) {
+  return impl->widgets.addGraphLink(impl->tree, graph, fromPin, toPin);
+}
+
+bool Context::removeGraphLink(NodeHandle graph, GraphLinkId linkId) {
+  return impl->widgets.removeGraphLink(impl->tree, graph, linkId);
+}
+
+void Context::setGraphNodeTitle(NodeHandle graph, GraphNodeId nodeId,
+                                std::string_view title) {
+  impl->widgets.setGraphNodeTitle(impl->tree, graph, nodeId, title);
+}
+
+void Context::setGraphNodePosition(NodeHandle graph, GraphNodeId nodeId,
+                                   Vec2 position) {
+  impl->widgets.setGraphNodePosition(impl->tree, graph, nodeId, position);
+}
+
+void Context::setGraphNodeWidth(NodeHandle graph, GraphNodeId nodeId,
+                                f32 width) {
+  impl->widgets.setGraphNodeWidth(impl->tree, graph, nodeId, width);
+}
+
+void Context::setGraphNodeDeletable(NodeHandle graph, GraphNodeId nodeId,
+                                    bool deletable) {
+  impl->widgets.setGraphNodeDeletable(impl->tree, graph, nodeId, deletable);
+}
+
+void Context::setGraphNodePreviewColor(NodeHandle graph, GraphNodeId nodeId,
+                                       Color color) {
+  impl->widgets.setGraphNodePreviewColor(impl->tree, graph, nodeId, color);
+}
+
+void Context::setGraphNodePreviewTexture(NodeHandle graph, GraphNodeId nodeId,
+                                         TextureHandle texture) {
+  impl->widgets.setGraphNodePreviewTexture(impl->tree, graph, nodeId, texture);
+}
+
+void Context::setGraphNodePreviewText(NodeHandle graph, GraphNodeId nodeId,
+                                      std::string_view text) {
+  impl->widgets.setGraphNodePreviewText(impl->tree, graph, nodeId, text);
+}
+
+void Context::setGraphView(NodeHandle graph, Vec2 pan, f32 zoom) {
+  impl->widgets.setGraphView(impl->tree, graph, pan, zoom);
+}
+
+void Context::setGraphSelectedNode(NodeHandle graph, GraphNodeId nodeId) {
+  impl->widgets.setGraphSelectedNode(impl->tree, graph, nodeId);
+}
+
+bool Context::pollGraphEvent(NodeHandle graph, GraphEvent& out) noexcept {
+  return impl->widgets.pollGraphEvent(impl->tree, graph, out);
+}
+
 void Context::toggleCollapsibleSection(
     NodeHandle handle) {
   impl->widgets.toggleCollapsibleSection(
