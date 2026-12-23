@@ -4,12 +4,12 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #include "assetEditor.hpp"
 #include "editorPanels.hpp"
 #include "materialAsset.hpp"
+#include "materialPreviewRenderer.hpp"
 
 namespace Cthulhu::Editor
 {
@@ -17,6 +17,10 @@ class MaterialAssetEditor final : public AssetEditor
 {
   public:
     MaterialAssetEditor(Assets::AssetId id, std::string_view resourcePath);
+
+    ~MaterialAssetEditor() override;
+
+    void renderViewport(const EditorUi &ui, Engine &engine, int fbWidth, int fbHeight) override;
 
     [[nodiscard]] Assets::AssetId assetId() const noexcept override
     {
@@ -101,6 +105,21 @@ class MaterialAssetEditor final : public AssetEditor
     ComponentSection surfaceSection{};
     ComponentSection manualSection{};
     ComponentSection nodeSection{};
+
+    // Left live preview
+    octogui::NodeHandle outerSplit{};
+    octogui::NodeHandle previewPane{};
+    octogui::NodeHandle previewBar{};
+    octogui::NodeHandle sphereBtn{}, cubeBtn{}, planeBtn{};
+    octogui::NodeHandle previewViewport{};
+
+    MaterialPreviewRenderer previewRenderer{};
+    PreviewShape previewShape = PreviewShape::Sphere;
+    float previewYaw = 0.55f;
+    float previewPitch = 0.25f;
+    float previewDistance = 2.6f;
+    bool orbitingPreview = false;
+    octogui::Vec2 lastOrbitMouse{};
 
     // Surface controls
     octogui::NodeHandle alphaModeCombo{};

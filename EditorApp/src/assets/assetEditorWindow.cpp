@@ -140,6 +140,10 @@ bool AssetEditorWindow::openAsset(const Core::Window &parent,
     tab.editor->build(ctx, tab.page);
     tab.editor->applyTheme(ctx, spec);
 
+    ctx.style(tab.page).all.background = Color::transparent();
+    ctx.style(tab.page).all.border = Color::transparent();
+    ctx.style(tab.page).borderWidth = 0.0f;
+
     tabs.push_back(std::move(tab));
     selectTab(tabs.size() - 1);
     showNotice("");
@@ -326,6 +330,21 @@ void AssetEditorWindow::applyWindowTheme()
 
     auto &ctx = ui->context();
     const EditorThemeSpec &spec = ui->themeSpec();
+
+    auto makeTransparent = [&](NodeHandle n) {
+        if (!ctx.isValid(n))
+            return;
+        auto s = ctx.style(n);
+        s.all.background = Color::transparent();
+        s.all.border = Color::transparent();
+        s.borderWidth = 0.0f;
+        s.shadow = ShadowStyle{};
+    };
+    makeTransparent(ctx.root());
+    makeTransparent(contentRoot);
+    makeTransparent(bodyHost);
+    for (const auto &tab : tabs)
+        makeTransparent(tab.page);
 
     auto tabBarStyle = ctx.style(tabBar);
     tabBarStyle.all.background = spec.panelBgSecondary;
@@ -790,8 +809,14 @@ void AssetEditorWindow::frame(Engine &engine, Scribe::Session &session)
 
     const auto background = ctx.theme().background;
     glClearColor(background.r, background.g, background.b, background.a);
-    glClear(GL_COLOR_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     ctx.resolvePendingLayout();
+
+    if (!tabs.empty())
+    {
+        tabs[activeTab].editor->renderViewport(*ui, engine, width, height);
+    }
+
     ui->endFrame();
     glfwSwapBuffers(native);
     glfwMakeContextCurrent(previous);

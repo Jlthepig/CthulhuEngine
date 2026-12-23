@@ -9,6 +9,7 @@
 #include "engine.hpp"
 #include "project.hpp"
 #include "session.hpp"
+#include "editorUi.hpp"
 
 using namespace octogui;
 
@@ -132,6 +133,22 @@ MaterialAssetEditor::MaterialAssetEditor(Assets::AssetId id, std::string_view re
     setPath(resourcePath);
 }
 
+MaterialAssetEditor::~MaterialAssetEditor()
+{
+    previewRenderer.shutdown();
+}
+
+void MaterialAssetEditor::renderViewport(const EditorUi &ui, Engine &engine, int , int fbHeight)
+{
+    const PixelRect pr = ui.pixelRect(previewViewport);
+    if (pr.width <= 2 || pr.height <= 2)
+        return;
+
+    const int glY = fbHeight - (pr.y + pr.height);
+    previewRenderer.render(draft, engine.getProject(), previewShape, previewYaw, previewPitch, previewDistance,
+                           pr.x, glY, pr.width, pr.height);
+}
+
 void MaterialAssetEditor::setPath(std::string_view newPath)
 {
     path.assign(newPath);
@@ -201,14 +218,65 @@ void MaterialAssetEditor::build(Context &ctx, NodeHandle parent)
     parentLayout.padding = Padding{0.0f};
     parentLayout.gap = 0.0f;
 
-    split = ctx.createSplitContainer(parent, SplitOrientation::Horizontal, 0.70f);
+        outerSplit = ctx.createSplitContainer(parent, SplitOrientation::Horizontal, 0.24f);
+    auto outerLayout = ctx.layoutStyle(outerSplit);
+    outerLayout.minSize = Vec2{0.0f, 0.0f};
+    outerLayout.preferredSize = Vec2{0.0f, 0.0f};
+    outerLayout.maxSize = Vec2{InfiniteLayoutSize, InfiniteLayoutSize};
+    ctx.setSplitMinimumSizes(outerSplit, 220.0f, 520.0f);
+    ctx.style(outerSplit).all.background = Color::transparent();
+    ctx.style(outerSplit).all.border = Color::transparent();
+
+    // <<< Left 3D Material Preview < Sphere / Cube / Plane > >>>
+    previewPane = ctx.splitFirstPane(outerSplit);
+    auto ppLayout = ctx.layoutStyle(previewPane);
+    ppLayout.mode = LayoutMode::Vertical;
+    ppLayout.horizontalAlignment = Alignment::Stretch;
+    ppLayout.padding = Padding{0.0f};
+    ppLayout.gap = 0.0f;
+    ctx.style(previewPane).all.background = Color::transparent();
+    ctx.style(previewPane).all.border = Color::transparent();
+
+    previewBar = ctx.createContainer(previewPane);
+    auto pbLayout = ctx.layoutStyle(previewBar);
+    pbLayout.mode = LayoutMode::Horizontal;
+    pbLayout.verticalAlignment = Alignment::Center;
+    pbLayout.padding = Padding{SpaceS, SpaceXs};
+    pbLayout.gap = SpaceXs;
+    pbLayout.minSize = Vec2{0.0f, 36.0f};
+    pbLayout.preferredSize = Vec2{0.0f, 36.0f};
+    pbLayout.maxSize = Vec2{InfiniteLayoutSize, 36.0f};
+
+    sphereBtn = addToolButton(ctx, previewBar, "Sphere", 64.0f);
+    cubeBtn = addToolButton(ctx, previewBar, "Cube", 56.0f);
+    planeBtn = addToolButton(ctx, previewBar, "Plane", 58.0f);
+
+    previewViewport = ctx.createContainer(previewPane);
+    auto pvLayout = ctx.layoutStyle(previewViewport);
+    pvLayout.minSize = Vec2{180.0f, 180.0f};
+    pvLayout.preferredSize = Vec2{0.0f, 0.0f};
+    pvLayout.maxSize = Vec2{InfiniteLayoutSize, InfiniteLayoutSize};
+    ctx.style(previewViewport).all.background = Color::transparent();
+    ctx.style(previewViewport).all.border = Color::transparent();
+    ctx.style(previewViewport).borderWidth = 0.0f;
+
+    // Existing graph + details panel split lives in the right pane of outerSplit
+    NodeHandle rightHost = ctx.splitSecondPane(outerSplit);
+    auto rhLayout = ctx.layoutStyle(rightHost);
+    rhLayout.mode = LayoutMode::Horizontal;
+    rhLayout.verticalAlignment = Alignment::Stretch;
+    rhLayout.padding = Padding{0.0f};
+    rhLayout.gap = 0.0f;
+
+    split = ctx.createSplitContainer(rightHost, SplitOrientation::Horizontal, 0.68f);
+    
     auto splitLayout = ctx.layoutStyle(split);
     splitLayout.minSize = Vec2{0.0f, 0.0f};
     splitLayout.preferredSize = Vec2{0.0f, 0.0f};
     splitLayout.maxSize = Vec2{InfiniteLayoutSize, InfiniteLayoutSize};
     ctx.setSplitMinimumSizes(split, 360.0f, 290.0f);
 
-    // ---- Left/Center: Graph Toolbar + NodeGraph ----
+    // <<< Left/Center Graph Toolbar + NodeGraph >>>
     graphPane = ctx.splitFirstPane(split);
     auto gpLayout = ctx.layoutStyle(graphPane);
     gpLayout.mode = LayoutMode::Vertical;
@@ -240,7 +308,7 @@ void MaterialAssetEditor::build(Context &ctx, NodeHandle parent)
     gwLayout.preferredSize = Vec2{0.0f, 0.0f};
     gwLayout.maxSize = Vec2{InfiniteLayoutSize, InfiniteLayoutSize};
 
-    // ---- Right: Details Panel ----
+    // <<< Right Details Panel >>>
     detailsScroll = ctx.splitSecondPane(split);
     auto detLayout = ctx.layoutStyle(detailsScroll);
     detLayout.mode = LayoutMode::Vertical;
@@ -343,6 +411,11 @@ void MaterialAssetEditor::applyTheme(Context &ctx, const EditorThemeSpec &spec)
         if (ctx.isValid(lbl))
             ctx.style(lbl).all.text = ctx.theme().textMuted;
     }
+
+    ctx.style(outerSplit).all.background = Color::transparent();
+    ctx.style(previewPane).all.background = Color::transparent();
+    ctx.style(previewViewport).all.background = Color::transparent();
+    ctx.style(previewBar).all.background = spec.panelBgSecondary;
 }
 
 void MaterialAssetEditor::refreshNodePreview(Context &ctx, const Assets::MaterialGraphNode &node)
@@ -1007,6 +1080,44 @@ void MaterialAssetEditor::update(Context &ctx, Engine &engine, Scribe::Session &
                     break;
             }
         }
+    }
+
+    if (ctx.isClicked(sphereBtn)) previewShape = PreviewShape::Sphere;
+    if (ctx.isClicked(cubeBtn))   previewShape = PreviewShape::Cube;
+    if (ctx.isClicked(planeBtn))  previewShape = PreviewShape::Plane;
+
+    const Rect pvRect = ctx.visibleRect(previewViewport);
+    const Vec2 mouse = ctx.input().mouse.position;
+    const bool overPreview = !pvRect.isEmpty() && pvRect.contains(mouse) && !ctx.contextMenuOwnsInput();
+
+    if (overPreview && ctx.input().mouse.pressed(MouseButton::Left))
+    {
+        orbitingPreview = true;
+        lastOrbitMouse = mouse;
+    }
+    if (orbitingPreview)
+    {
+        if (ctx.input().mouse.isDown(MouseButton::Left))
+        {
+            const Vec2 delta{mouse.x - lastOrbitMouse.x, mouse.y - lastOrbitMouse.y};
+            lastOrbitMouse = mouse;
+            previewYaw -= delta.x * 0.01f;
+            previewPitch = std::clamp(previewPitch + delta.y * 0.01f, -1.45f, 1.45f);
+        }
+        else
+        {
+            orbitingPreview = false;
+        }
+    }
+    if (overPreview && ctx.input().mouse.wheel.y != 0.0f)
+    {
+        previewDistance = std::clamp(previewDistance - ctx.input().mouse.wheel.y * 0.25f, 1.35f, 5.5f);
+    }
+    if (overPreview && ctx.input().mouse.pressed(MouseButton::Right))
+    {
+        previewYaw = 0.55f;
+        previewPitch = 0.25f;
+        previewDistance = 2.6f;
     }
 
     bool graphDirty = false;

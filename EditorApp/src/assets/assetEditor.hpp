@@ -20,6 +20,8 @@ class Session;
 
 namespace Cthulhu::Editor
 {
+
+class EditorUi;
 class AssetEditor
 {
   public:
@@ -40,6 +42,7 @@ class AssetEditor
     virtual bool revert(octogui::Context &ctx, Engine &engine, std::string &error) = 0;
 
     virtual void onAssetMoved(std::string_view newPath) = 0;
+    virtual void renderViewport(const EditorUi &, Engine &, int, int) {}
 
     // Hook for future per-asset Undo/Redo << set aside for steps beyond 4.12 >> 
     [[nodiscard]] virtual bool canUndo() const noexcept
