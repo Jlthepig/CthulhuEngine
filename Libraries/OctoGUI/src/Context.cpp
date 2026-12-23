@@ -1049,6 +1049,52 @@ bool Context::loadDefaultIconAtlas(std::string_view path) {
   return loaded;
 }
 
+bool Context::loadIconAtlas(
+    std::string_view path,
+    u32 cellSize,
+    std::span<const std::string_view> names,
+    IconColorMode colorMode) {
+  const bool loaded =
+      impl->icons.loadAtlas(path, cellSize, names, colorMode);
+
+  if (loaded &&
+      impl->tree.isValid(impl->root)) {
+    markAllIconsPaintDirty(
+        impl->tree,
+        impl->root);
+  }
+
+  return loaded;
+}
+
+bool Context::loadIconAtlas(
+    std::string_view path,
+    u32 cellSize,
+    std::initializer_list<std::string_view> names,
+    IconColorMode colorMode) {
+  return loadIconAtlas(
+      path,
+      cellSize,
+      std::span<const std::string_view>{names.begin(), names.size()},
+      colorMode);
+}
+
+bool Context::loadIconDirectory(
+    std::string_view directoryPath,
+    IconColorMode colorMode) {
+  const bool loaded =
+      impl->icons.loadDirectory(directoryPath, colorMode);
+
+  if (loaded &&
+      impl->tree.isValid(impl->root)) {
+    markAllIconsPaintDirty(
+        impl->tree,
+        impl->root);
+  }
+
+  return loaded;
+}
+
 bool Context::loadIcon(
     std::string_view name,
     std::string_view path,

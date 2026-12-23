@@ -21,7 +21,7 @@ inline constexpr float DialogButtonHeight = 29.0f; // dialog and settings action
 inline constexpr float StatusBarHeight = 24.0f;
 inline constexpr float TopBarHeight = 38.0f;
 
-inline constexpr float IconSize = 15.0f;
+inline constexpr float IconSize = 20.0f;
 inline constexpr float SmallIconSize = 12.0f;
 inline constexpr float IconButtonSize = 24.0f;
 inline constexpr float ToolButtonWidth = 28.0f;

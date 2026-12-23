@@ -52,6 +52,16 @@ std::string_view entityIcon(const flecs::entity &entity)
         return "weapon";
     if (entity.has<Scene::AudioSourceComponent>())
         return "audio";
+    if (entity.has<Scene::SceneEnvironmentComponent>())
+        return "world-environment";
+    if (entity.has<Scene::DirectionalLightComponent>())
+        return "sun";
+    if (entity.has<Scene::PointLightComponent>())
+        return "point-light";
+    if (entity.has<Scene::SpotLightComponent>())
+        return "spot-light";
+    if (entity.has<Scene::AreaLightComponent>())
+        return "area-light";
     if (entity.has<Scene::PhysicsComponent>())
         return "physics";
     if (entity.has<Scene::MeshComponent>())

@@ -47,7 +47,7 @@ AssetEditorRegistry::AssetEditorRegistry()
         .pluralName = "Scenes",
         .extension = ".scene",
         .defaultBaseName = "NewScene",
-        .icon = "file-code",
+        .icon = "file",
         .accentColor = octogui::Color::fromRGBA8(160, 132, 238),
     });
 

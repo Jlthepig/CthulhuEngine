@@ -46,11 +46,11 @@ bool EditorUi::init(GLFWwindow *glfwWindow, const std::filesystem::path &resourc
     }
     (void)ctx.loadFont(octogui::FontSlot::Monospace, fallbackBody, EditorFontSize);
 
-    // Shared engine logo and single unified v2 icon atlas across all themes.
-    const auto defaultAtlas = (resourcesRoot / "editor" / "icons" / "octogui_icons_v2.png").string();
-    if (!ctx.loadDefaultIconAtlas(defaultAtlas))
+    // Auto-pack all editor icons from EngineResources/editor/icons/v3 into a single GPU atlas at startup.
+    const auto iconsDir = (resourcesRoot / "editor" / "icons" / "v3").string();
+    if (!ctx.loadIconDirectory(iconsDir))
     {
-        Log::Print("EDITOR ICONS NOT LOADED: " + defaultAtlas, "Editor", LogType::LOG_WARNING);
+        Log::Print("EDITOR ICONS NOT LOADED: " + iconsDir, "Editor", LogType::LOG_WARNING);
     }
 
     (void)ctx.loadIcon("Cthulhu",

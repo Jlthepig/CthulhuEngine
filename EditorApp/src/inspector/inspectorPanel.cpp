@@ -122,6 +122,16 @@ std::string_view componentIconName(std::string_view name)
         return "weapon";
     if (name.find("Audio") != std::string_view::npos)
         return "audio";
+    if (name.find("Environment") != std::string_view::npos)
+        return "world-environment";
+    if (name.find("Directional") != std::string_view::npos)
+        return "sun";
+    if (name.find("Point") != std::string_view::npos)
+        return "point-light";
+    if (name.find("Spot") != std::string_view::npos)
+        return "spot-light";
+    if (name.find("Area") != std::string_view::npos)
+        return "area-light";
     return "sliders";
 }
 
@@ -137,6 +147,16 @@ std::string_view entityBannerIcon(const flecs::entity &entity)
         return "weapon";
     if (entity.has<Scene::AudioSourceComponent>())
         return "audio";
+    if (entity.has<Scene::SceneEnvironmentComponent>())
+        return "world-environment";
+    if (entity.has<Scene::DirectionalLightComponent>())
+        return "sun";
+    if (entity.has<Scene::PointLightComponent>())
+        return "point-light";
+    if (entity.has<Scene::SpotLightComponent>())
+        return "spot-light";
+    if (entity.has<Scene::AreaLightComponent>())
+        return "area-light";
     if (entity.has<Scene::PhysicsComponent>())
         return "physics";
     if (entity.has<Scene::MeshComponent>())

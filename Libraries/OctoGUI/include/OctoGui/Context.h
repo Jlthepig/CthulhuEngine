@@ -1,5 +1,6 @@
 #pragma once
 
+#include <initializer_list>
 #include <memory>
 #include <string_view>
 #include <span>
@@ -407,6 +408,19 @@ public:
 
   [[nodiscard]]
   bool loadDefaultIconAtlas(std::string_view path);
+  [[nodiscard]]
+  bool loadIconAtlas(std::string_view path,
+                     u32 cellSize,
+                     std::span<const std::string_view> names,
+                     IconColorMode colorMode = IconColorMode::Tintable);
+  [[nodiscard]]
+  bool loadIconAtlas(std::string_view path,
+                     u32 cellSize,
+                     std::initializer_list<std::string_view> names,
+                     IconColorMode colorMode = IconColorMode::Tintable);
+  [[nodiscard]]
+  bool loadIconDirectory(std::string_view directoryPath,
+                         IconColorMode colorMode = IconColorMode::Tintable);
   [[nodiscard]]
   bool loadIcon(std::string_view name,
                 std::string_view path,

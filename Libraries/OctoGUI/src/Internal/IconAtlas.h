@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -18,6 +19,8 @@ struct ResolvedIcon {
 struct CustomIconData {
   TextureHandle texture{};
   IconColorMode colorMode = IconColorMode::Tintable;
+  Rect uv{0.0f, 0.0f, 1.0f, 1.0f};
+  bool ownsTexture = true;
 };
 
 class IconAtlas {
@@ -31,6 +34,12 @@ public:
   void setTextureBackend(TextureBackend* backend) noexcept;
 
   bool loadDefault(std::string_view path);
+  bool loadAtlas(std::string_view path,
+                 u32 cellSize,
+                 std::span<const std::string_view> names,
+                 IconColorMode colorMode);
+  bool loadDirectory(std::string_view directoryPath,
+                     IconColorMode colorMode);
   bool loadCustom(std::string_view name,
                   std::string_view path,
                   IconColorMode colorMode);
