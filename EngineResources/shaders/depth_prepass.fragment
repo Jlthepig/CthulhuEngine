@@ -9,6 +9,7 @@ uniform sampler2D uMetallicRoughnessTexture;
 uniform sampler2D uNormalMap;
 uniform vec4 uBaseColorFactor;
 uniform float uRoughnessFactor;
+uniform float uNormalStrength;
 uniform int uAlphaMode;
 uniform float uAlphaCutoff;
 uniform vec2 uUvTiling;
@@ -27,6 +28,8 @@ void main()
     }
 
     vec3 normalMap = texture(uNormalMap, uv).rgb * 2.0 - 1.0;
+    normalMap.xy *= uNormalStrength;
+    normalMap = normalize(normalMap);
     vec3 viewNormal = normalize(ViewTBN * normalMap);
     if (!gl_FrontFacing)
     {

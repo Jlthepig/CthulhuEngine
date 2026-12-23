@@ -1,6 +1,7 @@
 #include "assetEditorRegistry.hpp"
 #include "assetEditor.hpp"
 #include "weaponAssetEditor.hpp"
+#include "materialAssetEditor.hpp"
 #include "session.hpp"
 
 namespace Cthulhu::Editor
@@ -81,6 +82,7 @@ AssetEditorRegistry::AssetEditorRegistry()
         .icon = "mesh",
         .accentColor = octogui::Color::fromRGBA8(235, 108, 128),
         .createAsset = &createMaterialAsset,
+        .createEditor = &createMaterialAssetEditor,
     });
 }
 

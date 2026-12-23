@@ -102,6 +102,7 @@ uniform sampler2D uLTCMag;
 uniform vec4 uBaseColorFactor;
 uniform float uMetallicFactor;
 uniform float uRoughnessFactor;
+uniform float uNormalStrength;
 uniform int uAlphaMode;
 uniform float uAlphaCutoff;
 uniform int uUseTiledLighting;
@@ -479,6 +480,8 @@ void main() {
     // Normal Mapping Calculation
     vec3 normalMap = texture(uNormalMap, uv).rgb;
     normalMap = normalMap * 2.0 - 1.0; 
+    normalMap.xy *= uNormalStrength;
+    normalMap = normalize(normalMap);
     vec3 N = normalize(TBN * normalMap); 
     if (!gl_FrontFacing)
     {

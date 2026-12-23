@@ -722,6 +722,7 @@ void RenderContext::bindDefaultMaterial(Shader &shader)
     shader.setFloat("uAlphaCutoff", 0.5f);
     shader.setVec2("uUvTiling", glm::vec2(1.0f));
     shader.setFloat("uAoStrength", 0.0f);
+    shader.setFloat("uNormalStrength", 1.0f);
     shader.setVec3("uEmissiveFactor", glm::vec3(0.0f));
 
     if (cachedBaseTex_ != defaultDataTexture_)
@@ -769,6 +770,7 @@ void RenderContext::bindMaterial(Shader &shader, const Material &material, const
     shader.setFloat("uAlphaCutoff", material.alphaCutoff);
     shader.setVec2("uUvTiling", glm::vec2(1.0f));
     shader.setFloat("uAoStrength", 0.0f);
+    shader.setFloat("uNormalStrength", 1.0f);
     shader.setVec3("uEmissiveFactor", glm::vec3(0.0f));
 
     const GLuint baseTex =
@@ -916,6 +918,7 @@ void RenderContext::bindDefaultPrepassMaterial(Shader &shader)
     shader.setInt("uAlphaMode", static_cast<int>(AlphaMode::Opaque));
     shader.setFloat("uAlphaCutoff", 0.5f);
     shader.setVec2("uUvTiling", glm::vec2(1.0f));
+    shader.setFloat("uNormalStrength", 1.0f);
 
     if (cachedMrTex_ != defaultDataTexture_)
     {
@@ -950,6 +953,7 @@ void RenderContext::bindPrepassMaterial(Shader &shader,
     shader.setInt("uAlphaMode", static_cast<int>(material.alphaMode));
     shader.setFloat("uAlphaCutoff", material.alphaCutoff);
     shader.setVec2("uUvTiling", glm::vec2(1.0f));
+    shader.setFloat("uNormalStrength", 1.0f);
 
     if (material.alphaMode == AlphaMode::Mask)
     {
@@ -1072,6 +1076,7 @@ void RenderContext::bindMaterialAsset(Shader &shader,
     shader.setFloat("uAlphaCutoff", asset.alphaCutoff);
     shader.setVec2("uUvTiling", asset.uvTiling);
     shader.setFloat("uAoStrength", asset.aoStrength);
+    shader.setFloat("uNormalStrength", asset.normalStrength);
     shader.setVec3("uEmissiveFactor", asset.emissiveColor * asset.emissiveIntensity);
 
     const GLuint baseTex = resolveMaterialTexture(asset.albedoTexture, true, project, defaultDataTexture_);
@@ -1125,6 +1130,7 @@ void RenderContext::bindPrepassMaterialAsset(Shader &shader,
     shader.setFloat("uAlphaCutoff", asset.alphaCutoff);
     shader.setVec4("uBaseColorFactor", asset.baseColorFactor);
     shader.setVec2("uUvTiling", asset.uvTiling);
+    shader.setFloat("uNormalStrength", asset.normalStrength);
 
     if (asset.alphaMode == AlphaMode::Mask)
     {

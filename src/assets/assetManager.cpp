@@ -1005,6 +1005,24 @@ bool AssetManager::saveMaterialAsset(AssetId id, const MaterialAsset &material)
     return true;
 }
 
+void AssetManager::previewMaterialAsset(AssetId id, const MaterialAsset &material)
+{
+    if (!isValidMaterialAsset(material))
+        return;
+
+    const AssetRecord *record = registry.findById(id);
+    if (!record || record->type != AssetType::Material)
+        return;
+
+    if (const auto slot = materialTable.find(record->path))
+    {
+        if (slot->index < materials.size() && materials[slot->index])
+        {
+            *materials[slot->index] = material;
+        }
+    }
+}
+
 std::size_t AssetManager::extractModelMaterials(AssetId id)
 {
     if (!project || !registry.isUsable())

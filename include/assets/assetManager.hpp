@@ -50,6 +50,7 @@ class AssetManager
 
     [[nodiscard]] std::optional<AssetId> createWeaponDefinition(std::string_view resourcePath, const WeaponDefinition &definition = {});
     [[nodiscard]] bool saveWeaponDefinition(AssetId id, const WeaponDefinition &definition);
+    void previewMaterialAsset(AssetId id, const MaterialAsset &material);
 
     [[nodiscard]] std::optional<AssetId> createMaterialAsset(std::string_view resourcePath, const MaterialAsset &material = {});
     [[nodiscard]] bool saveMaterialAsset(AssetId id, const MaterialAsset &material);

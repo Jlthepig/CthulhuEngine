@@ -155,8 +155,8 @@ bool AssetEditorWindow::ensureWindow(const Core::Window &parent,
         return true;
 
     Core::WindowConfig config;
-    config.resolution = {920.0f, 620.0f};
-    config.minimumSize = {620, 380};
+    config.resolution = {1160.0f, 700.0f};
+    config.minimumSize = {720, 440};
     config.visible = false;
 
     GLFWwindow *previous = glfwGetCurrentContext();
