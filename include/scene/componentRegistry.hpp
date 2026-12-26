@@ -54,6 +54,9 @@ struct FieldDescriptor
     float min = 0.0f;
     float max = 0.0f;
     float step = 0.0f;
+    bool useSlider = false;
+    float sliderMin = 0.0f;
+    float sliderMax = 0.0f;
     FieldHint hint = FieldHint::None;
 
     std::vector<std::string> enumNames;

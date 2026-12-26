@@ -83,15 +83,18 @@ struct SceneUniforms
     a16 glm::vec4 ambientColorEnergy; // rgb = ambientColor, w = ambientEnergy
     a16 glm::vec4 envSkyParams;       // x = skyRotationRad, y = ambientSkyMix, z = ambientSource, w = backgroundEnergy
 
-    // Cascaded Shadow Maps (4b.11)
+    // Cascaded Shadow Maps
     a16 glm::mat4 cascadeMatrices[4];
     a16 glm::vec4 cascadeSplits;     // view-space far distance of cascades 0..3
     a16 glm::vec4 cascadeTexelSizes; // world-space texel size of cascades 0..3
     a16 glm::vec4 shadowParams;      // x = cascadeCount, y = dirCastShadows (0/1), z = shadowFar, w = spotShadowCount
     a16 glm::mat4 spotShadowMatrices[KRAKEN_MAX_SPOT_SHADOWS];
+
+    // Extended Scene Fog
+    a16 glm::vec4 fogParams; // x = fogStart, y = fogHeight, z = fogSunScatter, w = fogSkyAffect
 };
 
-static_assert(sizeof(SceneUniforms) == 1088, "SceneUniforms must match the std140 shader layout");
+static_assert(sizeof(SceneUniforms) == 1104, "SceneUniforms must match the std140 shader layout");
 
 #undef a4
 #undef a16

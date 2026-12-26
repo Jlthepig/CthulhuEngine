@@ -716,10 +716,14 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                                  CS::FieldValue{glm::vec3(0.08f, 0.12f, 0.22f)})
                     .ok() &&
                 session.setField(placed.id, "SceneEnvironment", "fogEnabled", CS::FieldValue{true}).ok() &&
+                session.setField(placed.id, "SceneEnvironment", "fogStart", CS::FieldValue{4.5f}).ok() &&
+                session.setField(placed.id, "SceneEnvironment", "fogHeight", CS::FieldValue{2.0f}).ok() &&
+                session.setField(placed.id, "SceneEnvironment", "fogSunScatter", CS::FieldValue{0.6f}).ok() &&
+                session.setField(placed.id, "SceneEnvironment", "fogSkyAffect", CS::FieldValue{0.75f}).ok() &&
                 session.setField(placed.id,
                                  "SceneEnvironment",
                                  "tonemapMode",
-                                 CS::FieldValue{static_cast<int>(Rendering::TonemapMode::Filmic)})
+                                 CS::FieldValue{static_cast<int>(Rendering::TonemapMode::AgX)})
                     .ok() &&
                 session.setField(placed.id, "SceneEnvironment", "tonemapExposure", CS::FieldValue{1.35f}).ok();
             session.endMerge();
@@ -729,7 +733,11 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             const bool syncedLive = renderer.hasSceneEnvironment() &&
                                     liveEnv.backgroundMode == Rendering::BackgroundMode::CustomColor &&
                                     std::fabs(liveEnv.backgroundColor.b - 0.22f) < 1e-4f && liveEnv.fogEnabled &&
-                                    liveEnv.tonemapMode == Rendering::TonemapMode::Filmic &&
+                                    std::fabs(liveEnv.fogStart - 4.5f) < 1e-4f &&
+                                    std::fabs(liveEnv.fogHeight - 2.0f) < 1e-4f &&
+                                    std::fabs(liveEnv.fogSunScatter - 0.6f) < 1e-4f &&
+                                    std::fabs(liveEnv.fogSkyAffect - 0.75f) < 1e-4f &&
+                                    liveEnv.tonemapMode == Rendering::TonemapMode::AgX &&
                                     std::fabs(liveEnv.tonemapExposure - 1.35f) < 1e-4f;
             // Undo edits + creation -> falls back to Project Settings defaults
             while (session.canUndo())
@@ -756,7 +764,11 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                 const auto &reloaded = renderer.getSceneEnvironment();
                 roundTripped = engine.getActiveScene()->getWorld().count<CS::SceneEnvironmentComponent>() == 1 &&
                                reloaded.backgroundMode == Rendering::BackgroundMode::CustomColor &&
-                               reloaded.fogEnabled && reloaded.tonemapMode == Rendering::TonemapMode::Filmic &&
+                               reloaded.fogEnabled && std::fabs(reloaded.fogStart - 4.5f) < 1e-4f &&
+                               std::fabs(reloaded.fogHeight - 2.0f) < 1e-4f &&
+                               std::fabs(reloaded.fogSunScatter - 0.6f) < 1e-4f &&
+                               std::fabs(reloaded.fogSkyAffect - 0.75f) < 1e-4f &&
+                               reloaded.tonemapMode == Rendering::TonemapMode::AgX &&
                                std::fabs(reloaded.tonemapExposure - 1.35f) < 1e-4f;
             }
             if (const auto *proj = engine.getProject())
@@ -1049,6 +1061,129 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               offOk && ssaoOk && cortaoOk,
               "KP19 AmbientOcclusionPass executes SSAO + bilateral blur, CORTAO, and Off fallback");
+    }
+
+    // KP20: 4b.15 Tonemapping (Linear, AgX, ACES, PBR Neutral), Exposure, and Analytical Height/Distance Fog.
+    {
+        auto &renderer = engine.getRenderer();
+        const bool defaultLinear = Rendering::SceneEnvironmentSettings{}.tonemapMode == Rendering::TonemapMode::Linear;
+        auto sampleOutputCenterRgb = [&]() -> glm::vec3 {
+            const GLuint tex = renderer.getContext().outputFramebuffer().getColorTexture();
+            GLint w = 0, h = 0;
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+            if (w <= 0 || h <= 0)
+            {
+                glBindTexture(GL_TEXTURE_2D, 0);
+                return glm::vec3(0.0f);
+            }
+            std::vector<unsigned char> pixels(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u, 0);
+            glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glBindTexture(GL_TEXTURE_2D, 0);
+            const std::size_t idx =
+                (static_cast<std::size_t>(h / 2) * static_cast<std::size_t>(w) + static_cast<std::size_t>(w / 2)) * 4u;
+            return glm::vec3(pixels[idx], pixels[idx + 1], pixels[idx + 2]) / 255.0f;
+        };
+
+        const auto previousMode = engine.getWorldMode();
+        engine.setWorldMode(WorldMode::Edit);
+        const bool createdScene = engine.createEmptyScene("V_TonemapFog4b15");
+        bool tonemapOk = false;
+        bool fogOk = false;
+        if (createdScene && engine.getActiveScene())
+        {
+            Scribe::Session session(engine);
+            const auto placed = session.placeSceneEnvironment();
+            if (placed.ok())
+            {
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "backgroundMode",
+                                       CS::FieldValue{static_cast<int>(Rendering::BackgroundMode::CustomColor)});
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "backgroundColor",
+                                       CS::FieldValue{glm::vec3(1.0f, 0.5f, 0.25f)});
+                (void)session.setField(placed.id, "SceneEnvironment", "backgroundEnergy", CS::FieldValue{2.0f});
+                (void)session.setField(placed.id, "SceneEnvironment", "fogEnabled", CS::FieldValue{false});
+                (void)session.setField(placed.id, "SceneEnvironment", "tonemapWhitePoint", CS::FieldValue{6.0f});
+
+                auto renderMode = [&](Rendering::TonemapMode mode, float exposure) -> glm::vec3 {
+                    (void)session.setField(placed.id,
+                                           "SceneEnvironment",
+                                           "tonemapMode",
+                                           CS::FieldValue{static_cast<int>(mode)});
+                    (void)session.setField(placed.id, "SceneEnvironment", "tonemapExposure", CS::FieldValue{exposure});
+                    engine.refreshSceneTransforms();
+                    engine.render();
+                    return sampleOutputCenterRgb();
+                };
+
+                const glm::vec3 linLow = renderMode(Rendering::TonemapMode::Linear, 0.25f);
+                const glm::vec3 linHigh = renderMode(Rendering::TonemapMode::Linear, 1.0f);
+                const glm::vec3 agxOut = renderMode(Rendering::TonemapMode::AgX, 1.0f);
+                const glm::vec3 acesOut = renderMode(Rendering::TonemapMode::ACES, 1.0f);
+                const glm::vec3 pbrOut = renderMode(Rendering::TonemapMode::PBRNeutral, 1.0f);
+
+                const bool exposureOk = linHigh.r > linLow.r + 0.1f;
+                const bool modesDistinct = glm::length(linHigh - agxOut) > 0.02f &&
+                                           glm::length(linHigh - acesOut) > 0.02f &&
+                                           glm::length(agxOut - acesOut) > 0.01f &&
+                                           glm::length(pbrOut - acesOut) > 0.01f;
+
+                // Verify Color Correction (saturation 0 -> neutral grey)
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "tonemapMode",
+                                       CS::FieldValue{static_cast<int>(Rendering::TonemapMode::Linear)});
+                (void)session.setField(placed.id, "SceneEnvironment", "tonemapExposure", CS::FieldValue{0.5f});
+                (void)session.setField(placed.id, "SceneEnvironment", "colorCorrectionEnabled", CS::FieldValue{true});
+                (void)session.setField(placed.id, "SceneEnvironment", "colorSaturation", CS::FieldValue{0.0f});
+                engine.refreshSceneTransforms();
+                engine.render();
+                const glm::vec3 ccDesat = sampleOutputCenterRgb();
+                const bool ccOk = std::fabs(ccDesat.r - ccDesat.g) < 0.02f && std::fabs(ccDesat.g - ccDesat.b) < 0.02f;
+                (void)session.setField(placed.id, "SceneEnvironment", "colorCorrectionEnabled", CS::FieldValue{false});
+
+                tonemapOk = exposureOk && modesDistinct && ccOk;
+
+                // Verify skybox horizon fog shifts output toward fogColor when enabled
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "backgroundMode",
+                                       CS::FieldValue{static_cast<int>(Rendering::BackgroundMode::Sky)});
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "tonemapMode",
+                                       CS::FieldValue{static_cast<int>(Rendering::TonemapMode::Linear)});
+                (void)session.setField(placed.id, "SceneEnvironment", "tonemapExposure", CS::FieldValue{1.0f});
+                (void)session.setField(placed.id, "SceneEnvironment", "fogEnabled", CS::FieldValue{false});
+                engine.refreshSceneTransforms();
+                engine.render();
+                const glm::vec3 skyNoFog = sampleOutputCenterRgb();
+
+                (void)session.setField(placed.id, "SceneEnvironment", "fogEnabled", CS::FieldValue{true});
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "fogColor",
+                                       CS::FieldValue{glm::vec3(0.05f, 0.9f, 0.1f)});
+                (void)session.setField(placed.id, "SceneEnvironment", "fogDensity", CS::FieldValue{0.25f});
+                (void)session.setField(placed.id, "SceneEnvironment", "fogHeightFalloff", CS::FieldValue{0.0f});
+                (void)session.setField(placed.id, "SceneEnvironment", "fogSkyAffect", CS::FieldValue{1.0f});
+                engine.refreshSceneTransforms();
+                engine.render();
+                const glm::vec3 skyWithFog = sampleOutputCenterRgb();
+
+                fogOk = glm::length(skyWithFog - skyNoFog) > 0.05f && skyWithFog.g > skyWithFog.r;
+            }
+        }
+        const bool glClean = glGetError() == GL_NO_ERROR;
+        engine.setWorldMode(previousMode);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r,
+              defaultLinear && tonemapOk && fogOk && glClean,
+              "KP20 Tonemap modes (Linear/AgX/ACES/PBRNeutral), Exposure, and Scene Fog pipeline");
     }
 }
 } // namespace Cthulhu::Validation

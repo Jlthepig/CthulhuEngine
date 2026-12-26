@@ -142,12 +142,14 @@ void InspectorPanel::processEvents(Context &ctx,
         }
 
         const auto binding = std::find_if(bindings.begin(), bindings.end(), [&](const Binding &candidate) {
-            return candidate.control == event.target;
+            return candidate.control == event.target ||
+                   (ctx.isValid(candidate.slider) && candidate.slider == event.target);
         });
         if (binding == bindings.end())
         {
             continue;
         }
+        const bool fromSlider = ctx.isValid(binding->slider) && binding->slider == event.target;
 
         if (event.type == octogui::UIEventType::FocusLost || event.type == octogui::UIEventType::FocusGained)
         {
@@ -199,8 +201,24 @@ void InspectorPanel::processEvents(Context &ctx,
         {
             if (binding->type == Scene::FieldType::Float)
             {
-                const float value =
-                    static_cast<float>(fromInspectorUnits(ctx.numericValue(binding->control), binding->hint));
+                const double raw = fromSlider ? static_cast<double>(ctx.sliderValue(binding->slider))
+                                              : ctx.numericValue(binding->control);
+                if (fromSlider)
+                {
+                    if (std::abs(ctx.numericValue(binding->control) - raw) > 0.000001)
+                    {
+                        ctx.setNumericValue(binding->control, raw);
+                    }
+                }
+                else if (ctx.isValid(binding->slider))
+                {
+                    const float clamped = std::clamp(static_cast<float>(raw), binding->sliderMin, binding->sliderMax);
+                    if (std::abs(ctx.sliderValue(binding->slider) - clamped) > 0.000001f)
+                    {
+                        ctx.setSliderValue(binding->slider, clamped);
+                    }
+                }
+                const float value = static_cast<float>(fromInspectorUnits(raw, binding->hint));
                 nextValue = Scene::FieldValue{value};
             }
             else if (binding->type == Scene::FieldType::Int)
@@ -374,6 +392,10 @@ void InspectorPanel::refreshValues(Context &ctx, Engine &engine)
     for (const Binding &binding : bindings)
     {
         ctx.setEnabled(binding.control, !playing);
+        if (ctx.isValid(binding.slider))
+        {
+            ctx.setEnabled(binding.slider, !playing);
+        }
     }
     if (!selectedEntity)
     {
@@ -420,7 +442,8 @@ void InspectorPanel::refreshValues(Context &ctx, Engine &engine)
             else
                 ctx.setTooltip(binding.editButton, "Assign an asset to edit");
         }
-        if (!playing && (ctx.isFocused(binding.control) || ctx.isActive(binding.control)))
+        const bool sliderActive = ctx.isValid(binding.slider) && ctx.isActive(binding.slider);
+        if (!playing && (ctx.isFocused(binding.control) || ctx.isActive(binding.control) || sliderActive))
         {
             continue;
         }
@@ -431,6 +454,14 @@ void InspectorPanel::refreshValues(Context &ctx, Engine &engine)
             if (std::abs(ctx.numericValue(binding.control) - value) > 0.000001)
             {
                 ctx.setNumericValue(binding.control, value);
+            }
+            if (ctx.isValid(binding.slider))
+            {
+                const float clamped = std::clamp(static_cast<float>(value), binding.sliderMin, binding.sliderMax);
+                if (std::abs(ctx.sliderValue(binding.slider) - clamped) > 0.000001f)
+                {
+                    ctx.setSliderValue(binding.slider, clamped);
+                }
             }
         }
         else if (binding.type == Scene::FieldType::Int)

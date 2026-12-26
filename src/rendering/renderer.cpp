@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <memory>
 
 #include <ext/matrix_clip_space.hpp>
@@ -103,8 +104,12 @@ void Renderer::render(unsigned int width,
     frameView.gridVisible = gridVisible;
     frameView.gridSpacing = config.gridSpacing;
     frameView.fogColor = sceneEnvironment.fogColor;
-    frameView.fogDensity = sceneEnvironment.fogEnabled ? sceneEnvironment.fogDensity : 0.0f;
-    frameView.fogHeightFalloff = sceneEnvironment.fogHeightFalloff;
+    frameView.fogDensity = sceneEnvironment.fogEnabled ? std::max(sceneEnvironment.fogDensity, 0.0f) : 0.0f;
+    frameView.fogStart = std::max(sceneEnvironment.fogStart, 0.0f);
+    frameView.fogHeight = sceneEnvironment.fogHeight;
+    frameView.fogHeightFalloff = std::max(sceneEnvironment.fogHeightFalloff, 0.0f);
+    frameView.fogSunScatter = std::clamp(sceneEnvironment.fogSunScatter, 0.0f, 1.0f);
+    frameView.fogSkyAffect = std::clamp(sceneEnvironment.fogSkyAffect, 0.0f, 1.0f);
 
     if (camera != nullptr)
     {

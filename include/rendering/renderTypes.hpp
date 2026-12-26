@@ -121,7 +121,11 @@ struct RenderView
 
     glm::vec3 fogColor{0.15f, 0.18f, 0.22f};
     float fogDensity = 0.02f;
+    float fogStart = 0.0f;
+    float fogHeight = 0.0f;
     float fogHeightFalloff = 0.1f;
+    float fogSunScatter = 0.25f;
+    float fogSkyAffect = 0.5f;
 
     void updateDerived();
 };

@@ -92,6 +92,11 @@ class RenderContext
         return outputFramebuffer_;
     }
 
+    [[nodiscard]] const Framebuffer &outputFramebuffer() const noexcept
+    {
+        return outputFramebuffer_;
+    }
+
     [[nodiscard]] ShadowMap &shadowMap() noexcept
     {
         return shadowMap_;

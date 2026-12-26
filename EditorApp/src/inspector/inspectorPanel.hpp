@@ -88,6 +88,7 @@ class InspectorPanel
     struct Binding
     {
         octogui::NodeHandle control{};
+        octogui::NodeHandle slider{};
         octogui::NodeHandle editButton{};
         octogui::NodeHandle editIcon{};
         std::string component;
@@ -96,6 +97,8 @@ class InspectorPanel
         Scene::FieldHint hint = Scene::FieldHint::None;
         std::size_t axis = 0;
         double shownValue = 0.0;
+        float sliderMin = 0.0f;
+        float sliderMax = 0.0f;
         std::vector<Scene::FieldValue> options;
     };
 

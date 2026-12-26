@@ -1187,7 +1187,7 @@ bool PostProcessPass::init(RenderContext &ctx)
     return fullscreenVAO_ != 0;
 }
 
-void PostProcessPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &)
+void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &)
 {
     ctx.outputFramebuffer().bind();
 
@@ -1198,6 +1198,14 @@ void PostProcessPass::execute(RenderContext &ctx, const RenderScene &, const Ren
     glDisable(GL_STENCIL_TEST);
 
     postProcessShader_.use();
+    postProcessShader_.setInt("uTonemapMode", static_cast<int>(scene.environment.tonemapMode));
+    postProcessShader_.setFloat("uExposure", std::max(scene.environment.tonemapExposure, 0.0f));
+    postProcessShader_.setFloat("uWhitePoint", std::max(scene.environment.tonemapWhitePoint, 1.0f));
+    postProcessShader_.setInt("uColorCorrectionEnabled", scene.environment.colorCorrectionEnabled ? 1 : 0);
+    postProcessShader_.setFloat("uBrightness", std::max(scene.environment.colorBrightness, 0.0f));
+    postProcessShader_.setFloat("uContrast", std::max(scene.environment.colorContrast, 0.0f));
+    postProcessShader_.setFloat("uSaturation", std::max(scene.environment.colorSaturation, 0.0f));
+    postProcessShader_.setVec3("uColorTint", glm::max(scene.environment.colorTint, glm::vec3(0.0f)));
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getColorTexture());
 

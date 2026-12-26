@@ -672,6 +672,10 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
     {
         uboData.spotShadowMatrices[i] = spotMatrices[i];
     }
+    uboData.fogParams = glm::vec4(std::max(view.fogStart, 0.0f),
+                                  view.fogHeight,
+                                  std::clamp(view.fogSunScatter, 0.0f, 1.0f),
+                                  std::clamp(view.fogSkyAffect, 0.0f, 1.0f));
 
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(SceneUniforms)), &uboData);

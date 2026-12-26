@@ -26,9 +26,9 @@ enum class AmbientLightSource : uint8_t
 enum class TonemapMode : uint8_t
 {
     Linear = 0,
-    Reinhard = 1,
-    Filmic = 2,
-    ACES = 3
+    AgX = 1,
+    ACES = 2,
+    PBRNeutral = 3
 };
 
 struct SceneEnvironmentSettings
@@ -52,12 +52,23 @@ struct SceneEnvironmentSettings
     bool fogEnabled{false};
     glm::vec3 fogColor{0.15f, 0.18f, 0.22f};
     float fogDensity{0.015f};
+    float fogStart{0.0f};
+    float fogHeight{0.0f};
     float fogHeightFalloff{0.1f};
+    float fogSunScatter{0.25f};
+    float fogSkyAffect{0.5f};
 
     // Tonemap
-    TonemapMode tonemapMode{TonemapMode::ACES};
+    TonemapMode tonemapMode{TonemapMode::Linear};
     float tonemapExposure{1.0f};
     float tonemapWhitePoint{6.0f};
+
+    // Color Correction
+    bool colorCorrectionEnabled{false};
+    float colorBrightness{1.0f};
+    float colorContrast{1.0f};
+    float colorSaturation{1.0f};
+    glm::vec3 colorTint{1.0f, 1.0f, 1.0f};
 
     // Glow / Bloom
     bool glowEnabled{true};

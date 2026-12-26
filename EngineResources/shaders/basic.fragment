@@ -8,6 +8,8 @@ in mat3 TBN;
 const uint TILE_SIZE = 16u;
 const uint MAX_LIGHTS_PER_TILE = 128u;
 
+// Scene Data has to match include\rendering\sceneUniforms.hpp or you will be staring into the abyss
+
 struct PointLight {
     vec4 position;        // xyz = world pos, w = bounding radius
     vec4 colorIntensity;  // rgb = color, w = intensity
@@ -61,6 +63,7 @@ layout(std140, binding = 0) uniform SceneData {
     vec4 cascadeTexelSizes;
     vec4 shadowParams;       // x = cascadeCount, y = dirCastShadows, z = shadowFar, w = spotShadowCount
     mat4 spotShadowMatrices[8];
+    vec4 fogParams;          // x = fogStart, y = fogHeight, z = fogSunScatter, w = fogSkyAffect
 };
 
 layout(std430, binding = 1) readonly buffer PointLightBuffer {
@@ -601,16 +604,52 @@ void main() {
         ambient = (kD * diffuse * ao + specular * specAO) * ambientEnergy;
     }
     
-    // Fog Calculation
-    float fogDistance = length(viewPos - FragPos);
-    float distanceFog = 1.0 - exp(-fogDensity * fogDistance);
-    float heightFog = exp(-max(FragPos.y, 0.0) * fogHeightFalloff);
-    float fogFactor = clamp(distanceFog * heightFog, 0.0, 1.0);
-
+    // Analytical Exponential Height + Distance Fog with Sun In-Scattering (4b.15)
     vec3 emissive = texture(uEmissiveMap, uv).rgb * uEmissiveFactor;
     vec3 color = ambient + Lo + emissive;
 
-    color = mix(color, fogColor, fogFactor);
+    if (fogDensity > 0.0)
+    {
+        vec3 toFrag = FragPos - viewPos;
+        float dist = length(toFrag);
+        float fogStart = max(fogParams.x, 0.0);
+        float effectiveDist = max(dist - fogStart, 0.0);
+        if (effectiveDist > 0.0)
+        {
+            vec3 viewDir = toFrag / max(dist, 1e-5);
+            float falloff = max(fogHeightFalloff, 0.0);
+            float heightBase = fogParams.y;
+            float opticalDepth = 0.0;
+
+            if (falloff <= 1e-4)
+            {
+                opticalDepth = fogDensity * effectiveDist;
+            }
+            else
+            {
+                float startY = viewPos.y + viewDir.y * min(fogStart, dist);
+                float h0 = clamp((startY - heightBase) * falloff, -40.0, 40.0);
+                float dh = clamp((FragPos.y - startY) * falloff, -40.0, 40.0);
+                float integralFactor = (abs(dh) > 1e-3)
+                                           ? ((1.0 - exp(-dh)) / dh)
+                                           : (1.0 - 0.5 * dh + (dh * dh) / 6.0);
+                opticalDepth = fogDensity * effectiveDist * exp(-h0) * integralFactor;
+            }
+
+            float fogFactor = clamp(1.0 - exp(-max(opticalDepth, 0.0)), 0.0, 1.0);
+            vec3 finalFogColor = fogColor;
+            float sunScatter = clamp(fogParams.z, 0.0, 1.0);
+            if (sunScatter > 0.0 && lightIntensity > 0.0)
+            {
+                vec3 sunDir = normalize(-lightDir);
+                float sunDot = max(dot(viewDir, sunDir), 0.0);
+                float scatterAmt = pow(sunDot, 8.0) * sunScatter;
+                finalFogColor = mix(fogColor, lightColor * min(lightIntensity, 4.0), clamp(scatterAmt, 0.0, 1.0));
+            }
+
+            color = mix(color, finalFogColor, fogFactor);
+        }
+    }
 
     float outAlpha = (uAlphaMode == 2) ? baseSample.a : 1.0;
     FragColor = vec4(color, outAlpha);

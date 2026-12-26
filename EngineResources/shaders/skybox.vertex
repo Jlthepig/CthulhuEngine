@@ -2,11 +2,37 @@
 layout (location = 0) in vec3 aPos;
 
 out vec3 localPos;
+out vec3 worldDir;
 
 // Pull camera matrices directly from the global Scene UBO
 layout(std140, binding = 0) uniform SceneData {
     mat4 view;
     mat4 projection;
+    vec3 viewPos;
+    vec3 lightDir;
+    float lightIntensity;
+    float fogDensity;
+    float fogHeightFalloff;
+    int pointLightCount;
+    vec3 lightColor;
+    vec3 fogColor;
+    int pointShadowCount;
+    float pointShadowFarPlane;
+    int spotLightCount;
+    int tileCountX;
+    int tileCountY;
+    int tiledCullingEnabled;
+    int screenWidth;
+    int screenHeight;
+    int areaLightCount;
+    vec4 ambientColorEnergy;
+    vec4 envSkyParams;
+    mat4 cascadeMatrices[4];
+    vec4 cascadeSplits;
+    vec4 cascadeTexelSizes;
+    vec4 shadowParams;
+    mat4 spotShadowMatrices[8];
+    vec4 fogParams;
 };
 
 uniform float uSkyRotation;
@@ -21,6 +47,7 @@ vec3 rotateY(float angle, vec3 v)
 void main()
 {
     localPos = rotateY(-uSkyRotation, aPos);
+    worldDir = aPos;
     // Remove translation from view matrix so skybox follows camera
     vec4 clipPos = projection * mat4(mat3(view)) * vec4(aPos, 1.0);
     // Force depth to 1.0 so skybox is always behind everything

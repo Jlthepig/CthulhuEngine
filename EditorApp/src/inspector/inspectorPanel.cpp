@@ -69,20 +69,25 @@ std::string prettyLabel(std::string_view name)
     return out;
 }
 
+constexpr f32 CompactSliderHeight = 10.0f;
+constexpr f32 CompactSliderGap = 2.0f;
+
 NodeHandle inspectorRow(Context &ctx,
                         NodeHandle parent,
                         std::string_view label,
                         float labelWidth,
-                        std::vector<NodeHandle> &labels)
+                        std::vector<NodeHandle> &labels,
+                        bool hasSlider = false)
 {
+    const f32 rowHeight = hasSlider ? (ControlHeight + CompactSliderGap + CompactSliderHeight) : ControlHeight;
     const NodeHandle row = ctx.createContainer(parent);
     auto rowLayout = ctx.layoutStyle(row);
     rowLayout.mode = LayoutMode::Horizontal;
     rowLayout.horizontalAlignment = Alignment::Stretch;
-    rowLayout.verticalAlignment = Alignment::Center;
+    rowLayout.verticalAlignment = hasSlider ? Alignment::Start : Alignment::Center;
     rowLayout.gap = SpaceS;
-    rowLayout.minSize = Vec2{0.0f, ControlHeight};
-    rowLayout.preferredSize = Vec2{0.0f, ControlHeight};
+    rowLayout.minSize = Vec2{0.0f, rowHeight};
+    rowLayout.preferredSize = Vec2{0.0f, rowHeight};
 
     const NodeHandle name = ctx.createLabel(row, prettyLabel(label));
     ctx.setTextAlign(name, TextAlign::Start, TextAlign::Center);
@@ -91,10 +96,41 @@ NodeHandle inspectorRow(Context &ctx,
     nameLayout.minSize = Vec2{labelWidth, ControlHeight};
     nameLayout.preferredSize = Vec2{labelWidth, ControlHeight};
     nameLayout.maxSize = Vec2{labelWidth, ControlHeight};
-    nameLayout.verticalAlignment = Alignment::Center;
+    nameLayout.verticalAlignment = hasSlider ? Alignment::Start : Alignment::Center;
     nameLayout.clip = true;
     labels.push_back(name);
     return row;
+}
+
+void styleCompactSlider(Context &ctx, NodeHandle slider, const EditorThemeSpec &spec)
+{
+    auto layout = ctx.layoutStyle(slider);
+    layout.minSize = Vec2{80.0f, CompactSliderHeight};
+    layout.preferredSize = Vec2{0.0f, CompactSliderHeight};
+    layout.maxSize = Vec2{InfiniteLayoutSize, CompactSliderHeight};
+    layout.horizontalAlignment = Alignment::Stretch;
+    layout.verticalAlignment = Alignment::Center;
+    layout.padding = Padding{0.0f};
+
+    auto style = ctx.style(slider);
+    style.borderWidth = 0.0f;
+    style.shadow = ShadowStyle{};
+    style.focusRing = FocusRingStyle{};
+    style.normal.background = spec.base.border.withAlpha(0.32f);
+    style.normal.indicator = spec.base.textMuted.withAlpha(0.45f);
+    style.normal.border = spec.base.textMuted.withAlpha(0.65f);
+    style.focused.background = style.normal.background;
+    style.focused.indicator = spec.base.accent.withAlpha(0.75f);
+    style.focused.border = spec.base.accent;
+    style.hovered.background = spec.base.border.withAlpha(0.60f);
+    style.hovered.indicator = spec.base.accent.withAlpha(0.85f);
+    style.hovered.border = spec.base.accent;
+    style.active.background = spec.base.border.withAlpha(0.75f);
+    style.active.indicator = spec.base.accentActive;
+    style.active.border = spec.base.accentActive;
+    style.disabled.background = spec.base.border.withAlpha(0.18f);
+    style.disabled.indicator = spec.base.textDisabled.withAlpha(0.30f);
+    style.disabled.border = spec.base.textDisabled.withAlpha(0.35f);
 }
 
 Color transformAxisColor(std::size_t axis, const EditorThemeSpec &spec)
@@ -486,8 +522,8 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
         }
         sections.push_back({section, component.name});
         const NodeHandle sectionBody = section.body;
-        const auto row = [&](std::string_view label) {
-            return inspectorRow(ctx, sectionBody, label, labelWidth, labelNodes);
+        const auto row = [&](std::string_view label, bool hasSlider = false) {
+            return inspectorRow(ctx, sectionBody, label, labelWidth, labelNodes, hasSlider);
         };
 
         std::string_view activeGroup;
@@ -524,11 +560,28 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 activeGroup = field.group;
             }
 
-            const auto bind = [&](NodeHandle control, std::size_t axis, std::vector<Scene::FieldValue> options = {}, NodeHandle editButton = {},
-                                                 NodeHandle editIcon = {}) {
+            const auto bind = [&](NodeHandle control,
+                                  std::size_t axis,
+                                  std::vector<Scene::FieldValue> options = {},
+                                  NodeHandle editButton = {},
+                                  NodeHandle editIcon = {},
+                                  NodeHandle slider = {},
+                                  float sliderMin = 0.0f,
+                                  float sliderMax = 0.0f) {
                 const double shown = isNumericField(field.type) ? ctx.numericValue(control) : 0.0;
-                bindings.push_back({control, editButton, editIcon, component.name,
-                                        field.name, field.type, field.hint, axis, shown, std::move(options)});
+                bindings.push_back({control,
+                                    slider,
+                                    editButton,
+                                    editIcon,
+                                    component.name,
+                                    field.name,
+                                    field.type,
+                                    field.hint,
+                                    axis,
+                                    shown,
+                                    sliderMin,
+                                    sliderMax,
+                                    std::move(options)});
             };
 
             // Boolean controls
@@ -546,10 +599,27 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 field.type == Scene::FieldType::Vec3 || field.type == Scene::FieldType::Color)
             {
                 const bool isVector = field.type == Scene::FieldType::Vec3 || field.type == Scene::FieldType::Color;
-                const NodeHandle numericRow = row(fieldLabel);
+                const bool showSlider =
+                    !isVector && field.type == Scene::FieldType::Float && field.useSlider && field.sliderMin < field.sliderMax;
+                const NodeHandle numericRow = row(fieldLabel, showSlider);
                 const auto addNumeric = [&](NodeHandle parent, double value, std::size_t axis) {
                     NodeHandle numericParent = parent;
-                    if (isVector)
+                    NodeHandle sliderStack{};
+                    if (showSlider)
+                    {
+                        sliderStack = ctx.createContainer(parent);
+                        auto stackLayout = ctx.layoutStyle(sliderStack);
+                        stackLayout.mode = LayoutMode::Vertical;
+                        stackLayout.horizontalAlignment = Alignment::Stretch;
+                        stackLayout.verticalAlignment = Alignment::Start;
+                        stackLayout.gap = CompactSliderGap;
+                        stackLayout.minSize = Vec2{80.0f, ControlHeight + CompactSliderGap + CompactSliderHeight};
+                        stackLayout.preferredSize = Vec2{0.0f, ControlHeight + CompactSliderGap + CompactSliderHeight};
+                        stackLayout.maxSize =
+                            Vec2{InfiniteLayoutSize, ControlHeight + CompactSliderGap + CompactSliderHeight};
+                        numericParent = sliderStack;
+                    }
+                    else if (isVector)
                     {
                         const NodeHandle axisWell = ctx.createContainer(parent);
                         auto wellLayout = ctx.layoutStyle(axisWell);
@@ -615,7 +685,20 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                     {
                         fitInspectorControl(ctx, control);
                     }
-                    bind(control, axis);
+                    NodeHandle slider{};
+                    float sMin = 0.0f;
+                    float sMax = 0.0f;
+                    if (showSlider)
+                    {
+                        sMin = static_cast<float>(toInspectorUnits(field.sliderMin, field.hint));
+                        sMax = static_cast<float>(toInspectorUnits(field.sliderMax, field.hint));
+                        const float clamped =
+                            std::clamp(static_cast<float>(toInspectorUnits(value, field.hint)), sMin, sMax);
+                        slider = ctx.createSlider(sliderStack, clamped, sMin, sMax);
+                        ctx.setSliderStep(slider, static_cast<float>(displayStep));
+                        styleCompactSlider(ctx, slider, spec);
+                    }
+                    bind(control, axis, {}, {}, {}, slider, sMin, sMax);
                 };
 
                 if (isVector)

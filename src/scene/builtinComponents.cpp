@@ -172,13 +172,24 @@ ComponentDescriptor describeCamera()
     return d;
 }
 
+FieldDescriptor withSlider(FieldDescriptor field, float sliderMin, float sliderMax)
+{
+    field.useSlider = true;
+    field.sliderMin = sliderMin;
+    field.sliderMax = sliderMax;
+    return field;
+}
+
 ComponentDescriptor describeDirectionalLight()
 {
     auto d = makeComponentDescriptor<DirectionalLightComponent>("DirectionalLight");
     d.fields.push_back(
         makeField<DirectionalLightComponent, &DirectionalLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
-    d.fields.push_back(makeField<DirectionalLightComponent, &DirectionalLightComponent::intensity>(
-        "intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
+    d.fields.push_back(withSlider(
+        makeField<DirectionalLightComponent, &DirectionalLightComponent::intensity>(
+            "intensity", FieldType::Float, 0.0f, unbounded, 0.1f),
+        0.0f,
+        20.0f));
     d.fields.push_back(
         makeField<DirectionalLightComponent, &DirectionalLightComponent::castShadows>("castShadows", FieldType::Bool));
     return d;
@@ -189,10 +200,15 @@ ComponentDescriptor describePointLight()
     auto d = makeComponentDescriptor<PointLightComponent>("PointLight");
     d.fields.push_back(
         makeField<PointLightComponent, &PointLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
-    d.fields.push_back(
-        makeField<PointLightComponent, &PointLightComponent::intensity>("intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
-    d.fields.push_back(
-        makeField<PointLightComponent, &PointLightComponent::radius>("radius", FieldType::Float, 0.1f, unbounded, 0.25f));
+    d.fields.push_back(withSlider(
+        makeField<PointLightComponent, &PointLightComponent::intensity>(
+            "intensity", FieldType::Float, 0.0f, unbounded, 0.1f),
+        0.0f,
+        20.0f));
+    d.fields.push_back(withSlider(
+        makeField<PointLightComponent, &PointLightComponent::radius>("radius", FieldType::Float, 0.1f, unbounded, 0.25f),
+        0.1f,
+        50.0f));
     d.fields.push_back(
         makeField<PointLightComponent, &PointLightComponent::castShadows>("castShadows", FieldType::Bool));
     return d;
@@ -203,14 +219,25 @@ ComponentDescriptor describeSpotLight()
     auto d = makeComponentDescriptor<SpotLightComponent>("SpotLight");
     d.fields.push_back(
         makeField<SpotLightComponent, &SpotLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
-    d.fields.push_back(
-        makeField<SpotLightComponent, &SpotLightComponent::intensity>("intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
-    d.fields.push_back(
-        makeField<SpotLightComponent, &SpotLightComponent::range>("range", FieldType::Float, 0.1f, unbounded, 0.25f));
-    d.fields.push_back(makeField<SpotLightComponent, &SpotLightComponent::innerConeDegrees>(
-        "innerConeDegrees", FieldType::Float, 0.5f, 89.0f, 1.0f));
-    d.fields.push_back(makeField<SpotLightComponent, &SpotLightComponent::outerConeDegrees>(
-        "outerConeDegrees", FieldType::Float, 1.0f, 89.5f, 1.0f));
+    d.fields.push_back(withSlider(
+        makeField<SpotLightComponent, &SpotLightComponent::intensity>(
+            "intensity", FieldType::Float, 0.0f, unbounded, 0.1f),
+        0.0f,
+        20.0f));
+    d.fields.push_back(withSlider(
+        makeField<SpotLightComponent, &SpotLightComponent::range>("range", FieldType::Float, 0.1f, unbounded, 0.25f),
+        0.1f,
+        50.0f));
+    d.fields.push_back(withSlider(
+        makeField<SpotLightComponent, &SpotLightComponent::innerConeDegrees>(
+            "innerConeDegrees", FieldType::Float, 0.5f, 89.0f, 1.0f),
+        0.5f,
+        89.0f));
+    d.fields.push_back(withSlider(
+        makeField<SpotLightComponent, &SpotLightComponent::outerConeDegrees>(
+            "outerConeDegrees", FieldType::Float, 1.0f, 89.5f, 1.0f),
+        1.0f,
+        89.5f));
     d.fields.push_back(
         makeField<SpotLightComponent, &SpotLightComponent::castShadows>("castShadows", FieldType::Bool));
     return d;
@@ -221,15 +248,24 @@ ComponentDescriptor describeAreaLight()
     auto d = makeComponentDescriptor<AreaLightComponent>("AreaLight");
     d.fields.push_back(
         makeField<AreaLightComponent, &AreaLightComponent::color>("color", FieldType::Color, 0.0f, 1.0f, 0.02f));
-    d.fields.push_back(
-        makeField<AreaLightComponent, &AreaLightComponent::intensity>("intensity", FieldType::Float, 0.0f, unbounded, 0.1f));
-    d.fields.push_back(
-        makeField<AreaLightComponent, &AreaLightComponent::width>("width", FieldType::Float, 0.05f, unbounded, 0.1f));
-    d.fields.push_back(
-        makeField<AreaLightComponent, &AreaLightComponent::height>("height", FieldType::Float, 0.05f, unbounded, 0.1f));
-    d.fields.push_back(
-        makeField<AreaLightComponent, &AreaLightComponent::range>("range", FieldType::Float, 0.1f, unbounded, 0.25f));
-        d.fields.push_back(makeField<AreaLightComponent, &AreaLightComponent::twoSided>("twoSided", FieldType::Bool));
+    d.fields.push_back(withSlider(
+        makeField<AreaLightComponent, &AreaLightComponent::intensity>(
+            "intensity", FieldType::Float, 0.0f, unbounded, 0.1f),
+        0.0f,
+        20.0f));
+    d.fields.push_back(withSlider(
+        makeField<AreaLightComponent, &AreaLightComponent::width>("width", FieldType::Float, 0.05f, unbounded, 0.1f),
+        0.05f,
+        20.0f));
+    d.fields.push_back(withSlider(
+        makeField<AreaLightComponent, &AreaLightComponent::height>("height", FieldType::Float, 0.05f, unbounded, 0.1f),
+        0.05f,
+        20.0f));
+    d.fields.push_back(withSlider(
+        makeField<AreaLightComponent, &AreaLightComponent::range>("range", FieldType::Float, 0.1f, unbounded, 0.25f),
+        0.1f,
+        50.0f));
+    d.fields.push_back(makeField<AreaLightComponent, &AreaLightComponent::twoSided>("twoSided", FieldType::Bool));
     return d;
 }
 
@@ -266,17 +302,19 @@ ComponentDescriptor describeSceneEnvironment()
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundColor>(
             "backgroundColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
     add("Background", "Energy",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundEnergy>(
-            "backgroundEnergy", FieldType::Float, 0.0f, 16.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundEnergy>(
+                       "backgroundEnergy", FieldType::Float, 0.0f, 16.0f, 0.05f),
+                   0.0f, 8.0f));
 
-        // Sky
+    // Sky
     auto skyTex = makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyTexturePath>(
         "skyTexturePath", FieldType::AssetRef);
     skyTex.assetType = Assets::AssetType::Texture;
     add("Sky", "Texture", std::move(skyTex));
     add("Sky", "Rotation",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyRotationDegrees>(
-            "skyRotationDegrees", FieldType::Float, -360.0f, 360.0f, 1.0f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::skyRotationDegrees>(
+                       "skyRotationDegrees", FieldType::Float, -360.0f, 360.0f, 1.0f),
+                   -360.0f, 360.0f));
 
     // Ambient Light
     add("Ambient Light", "Source",
@@ -286,11 +324,13 @@ ComponentDescriptor describeSceneEnvironment()
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientColor>(
             "ambientColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
     add("Ambient Light", "Energy",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientEnergy>(
-            "ambientEnergy", FieldType::Float, 0.0f, 16.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientEnergy>(
+                       "ambientEnergy", FieldType::Float, 0.0f, 16.0f, 0.05f),
+                   0.0f, 8.0f));
     add("Ambient Light", "Sky Mix",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientSkyMix>(
-            "ambientSkyMix", FieldType::Float, 0.0f, 1.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientSkyMix>(
+                       "ambientSkyMix", FieldType::Float, 0.0f, 1.0f, 0.05f),
+                   0.0f, 1.0f));
 
     // Fog
     add("Fog", "Enabled",
@@ -299,61 +339,110 @@ ComponentDescriptor describeSceneEnvironment()
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogColor>(
             "fogColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
     add("Fog", "Density",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogDensity>(
-            "fogDensity", FieldType::Float, 0.0f, 2.0f, 0.002f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogDensity>(
+                       "fogDensity", FieldType::Float, 0.0f, 2.0f, 0.002f),
+                   0.0f, 0.5f));
+    add("Fog", "Start Distance",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogStart>(
+                       "fogStart", FieldType::Float, 0.0f, 200.0f, 0.5f),
+                   0.0f, 100.0f));
+    add("Fog", "Base Height",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogHeight>(
+                       "fogHeight", FieldType::Float, -100.0f, 200.0f, 0.5f),
+                   -50.0f, 100.0f));
     add("Fog", "Height Falloff",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogHeightFalloff>(
-            "fogHeightFalloff", FieldType::Float, 0.0f, 5.0f, 0.02f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogHeightFalloff>(
+                       "fogHeightFalloff", FieldType::Float, 0.0f, 5.0f, 0.02f),
+                   0.0f, 2.0f));
+    add("Fog", "Sun Scatter",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogSunScatter>(
+                       "fogSunScatter", FieldType::Float, 0.0f, 1.0f, 0.05f),
+                   0.0f, 1.0f));
+    add("Fog", "Sky Affect",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::fogSkyAffect>(
+                       "fogSkyAffect", FieldType::Float, 0.0f, 1.0f, 0.05f),
+                   0.0f, 1.0f));
 
     // Tonemap
-    add("Tonemap", "Mode",
+    add("Tonemapping", "Mode",
         makeEnumField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapMode>(
-            "tonemapMode", {"Linear", "Reinhard", "Filmic", "ACES"}));
-    add("Tonemap", "Exposure",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapExposure>(
-            "tonemapExposure", FieldType::Float, 0.05f, 16.0f, 0.05f));
-    add("Tonemap", "White Point",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapWhitePoint>(
-            "tonemapWhitePoint", FieldType::Float, 1.0f, 32.0f, 0.25f));
+            "tonemapMode", {"Linear", "AgX", "ACES", "PBR Neutral"}));
+    add("Tonemapping", "Exposure",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapExposure>(
+                       "tonemapExposure", FieldType::Float, 0.05f, 16.0f, 0.05f),
+                   0.05f, 8.0f));
+    add("Tonemapping", "White Point",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapWhitePoint>(
+                       "tonemapWhitePoint", FieldType::Float, 1.0f, 32.0f, 0.25f),
+                   1.0f, 16.0f));
+
+    // Color Correction
+    add("Color Correction", "Enabled",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::colorCorrectionEnabled>(
+            "colorCorrectionEnabled", FieldType::Bool));
+    add("Color Correction", "Brightness",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::colorBrightness>(
+                       "colorBrightness", FieldType::Float, 0.0f, 4.0f, 0.02f),
+                   0.0f, 2.5f));
+    add("Color Correction", "Contrast",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::colorContrast>(
+                       "colorContrast", FieldType::Float, 0.0f, 4.0f, 0.02f),
+                   0.0f, 2.5f));
+    add("Color Correction", "Saturation",
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::colorSaturation>(
+                       "colorSaturation", FieldType::Float, 0.0f, 4.0f, 0.02f),
+                   0.0f, 2.5f));
+    add("Color Correction", "Tint",
+        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::colorTint>(
+            "colorTint", FieldType::Color, 0.0f, 1.0f, 0.02f));
 
     // Glow / Bloom
     add("Bloom", "Enabled",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowEnabled>("glowEnabled", FieldType::Bool));
     add("Bloom", "Intensity",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowIntensity>(
-            "glowIntensity", FieldType::Float, 0.0f, 4.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowIntensity>(
+                       "glowIntensity", FieldType::Float, 0.0f, 4.0f, 0.05f),
+                   0.0f, 2.0f));
     add("Bloom", "Threshold",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowThreshold>(
-            "glowThreshold", FieldType::Float, 0.0f, 10.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowThreshold>(
+                       "glowThreshold", FieldType::Float, 0.0f, 10.0f, 0.05f),
+                   0.0f, 4.0f));
     add("Bloom", "Soft Knee",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowSoftKnee>(
-            "glowSoftKnee", FieldType::Float, 0.0f, 1.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::glowSoftKnee>(
+                       "glowSoftKnee", FieldType::Float, 0.0f, 1.0f, 0.05f),
+                   0.0f, 1.0f));
 
     // SSAO
     add("AO", "Enabled",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoEnabled>("ssaoEnabled", FieldType::Bool));
     add("AO", "Radius",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoRadius>(
-            "ssaoRadius", FieldType::Float, 0.05f, 8.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoRadius>(
+                       "ssaoRadius", FieldType::Float, 0.05f, 8.0f, 0.05f),
+                   0.05f, 4.0f));
     add("AO", "Intensity",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoIntensity>(
-            "ssaoIntensity", FieldType::Float, 0.0f, 8.0f, 0.05f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoIntensity>(
+                       "ssaoIntensity", FieldType::Float, 0.0f, 8.0f, 0.05f),
+                   0.0f, 4.0f));
     add("AO", "Bias",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoBias>(
-            "ssaoBias", FieldType::Float, 0.0f, 0.5f, 0.005f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssaoBias>(
+                       "ssaoBias", FieldType::Float, 0.0f, 0.5f, 0.005f),
+                   0.0f, 0.25f));
 
     // SSR
     add("SSR", "Enabled",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrEnabled>("ssrEnabled", FieldType::Bool));
     add("SSR", "Max Distance",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrMaxDistance>(
-            "ssrMaxDistance", FieldType::Float, 1.0f, 128.0f, 1.0f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrMaxDistance>(
+                       "ssrMaxDistance", FieldType::Float, 1.0f, 128.0f, 1.0f),
+                   1.0f, 64.0f));
     add("SSR", "Thickness",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrThickness>(
-            "ssrThickness", FieldType::Float, 0.01f, 4.0f, 0.02f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrThickness>(
+                       "ssrThickness", FieldType::Float, 0.01f, 4.0f, 0.02f),
+                   0.01f, 2.0f));
     add("SSR", "Fade In",
-        makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrFadeIn>(
-            "ssrFadeIn", FieldType::Float, 0.0f, 1.0f, 0.02f));
+        withSlider(makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ssrFadeIn>(
+                       "ssrFadeIn", FieldType::Float, 0.0f, 1.0f, 0.02f),
+                   0.0f, 1.0f));
 
     return d;
 }
