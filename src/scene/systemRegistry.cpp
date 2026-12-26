@@ -48,6 +48,10 @@ static bool createPhysicsRuntime(flecs::entity entity, Cthulhu::Engine *engine)
 
     if (!bodyId)
     {
+        if (entity.has<PhysicsRuntimeComponent>())
+        {
+            entity.remove<PhysicsRuntimeComponent>();
+        }
         return false;
     }
 
@@ -280,20 +284,25 @@ void RegisterCoreSystems(flecs::world &world, Cthulhu::Engine *engineContext)
             if (runtime.timeSinceLastShot >= cooldown)
             {
                 const glm::vec3 origin = glm::vec3(transform.cachedModelMatrix[3]);
-                const glm::vec3 forward = glm::normalize(-glm::vec3(transform.cachedModelMatrix[2]));
-
-                Physics::RaycastHitInfo hit =
-                    engineContext->getPhysicsWorld().raycast(origin, forward, definition->maxRange);
-
-                if (!hit.didHit)
+                const glm::vec3 rawForward = -glm::vec3(transform.cachedModelMatrix[2]);
+                const float forwardLenSq = glm::dot(rawForward, rawForward);
+                if (forwardLenSq > 1e-12f)
                 {
-                    hit.position = origin + forward * definition->maxRange;
-                    hit.distance = definition->maxRange;
+                    const glm::vec3 forward = rawForward / std::sqrt(forwardLenSq);
+
+                    Physics::RaycastHitInfo hit =
+                        engineContext->getPhysicsWorld().raycast(origin, forward, definition->maxRange);
+
+                    if (!hit.didHit)
+                    {
+                        hit.position = origin + forward * definition->maxRange;
+                        hit.distance = definition->maxRange;
+                    }
+
+                    engineContext->triggerRaycastCallback(hit);
+
+                    runtime.timeSinceLastShot = 0.0f;
                 }
-
-                engineContext->triggerRaycastCallback(hit);
-
-                runtime.timeSinceLastShot = 0.0f;
             }
 
             runtime.wantsToFire = false;

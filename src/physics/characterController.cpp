@@ -3,6 +3,8 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 
+#include <cmath>
+
 #include <flecs.h>
 
 #include "characterController.hpp"
@@ -34,6 +36,15 @@ bool CharacterController::createRuntime(flecs::entity entity, PhysicsWorld &phys
     const auto &config = entity.get<Scene::CharacterControllerComponent>();
     const Scene::WorldTransform transform = Scene::getWorldTransform(entity);
     const glm::vec3 worldPosition(transform.matrix[3]);
+    const glm::quat &rot = transform.rotation;
+    const float rotLenSq = glm::dot(rot, rot);
+    if (!std::isfinite(worldPosition.x) || !std::isfinite(worldPosition.y) || !std::isfinite(worldPosition.z) ||
+        !std::isfinite(rot.w) || !std::isfinite(rot.x) || !std::isfinite(rot.y) || !std::isfinite(rot.z) ||
+        !std::isfinite(rotLenSq) || rotLenSq <= 0.0f)
+    {
+        return false;
+    }
+    const glm::quat normRot = glm::normalize(rot);
 
     JPH::CapsuleShapeSettings capsuleSettings(config.capsuleHeight * 0.5f, config.capsuleRadius);
 
@@ -64,7 +75,7 @@ bool CharacterController::createRuntime(flecs::entity entity, PhysicsWorld &phys
     auto *character = new JPH::CharacterVirtual(
         &settings,
         JPH::RVec3(worldPosition.x, worldPosition.y, worldPosition.z),
-        JPH::Quat(transform.rotation.x, transform.rotation.y, transform.rotation.z, transform.rotation.w),
+        JPH::Quat(normRot.x, normRot.y, normRot.z, normRot.w),
         physicsSystem);
 
     ++liveCharacterCount;

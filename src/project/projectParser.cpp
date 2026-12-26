@@ -565,12 +565,23 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
 
                 std::string name;
 
-                if (!parseString(value, name))
+                if (!parseString(value, name) || name.find_first_not_of(' ') == std::string::npos)
                 {
                     Log::Print("INVALID STRING FOR 'name' ON LINE " + std::to_string(lineNumber),
                                "ProjectParser",
                                LogType::LOG_ERROR);
                     return std::nullopt;
+                }
+
+                for (const unsigned char character : name)
+                {
+                    if (character < 32 || character == 127)
+                    {
+                        Log::Print("INVALID CONTROL CHARACTER IN 'name' ON LINE " + std::to_string(lineNumber),
+                                   "ProjectParser",
+                                   LogType::LOG_ERROR);
+                        return std::nullopt;
+                    }
                 }
 
                 config.name = std::move(name);
@@ -616,7 +627,7 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
                 if (key == "mainSceneId")
                 {
                     config.mainSceneId = Assets::assetIdFromString(mainScene);
-                    if (!config.mainSceneId)
+                    if (!config.mainSceneId || !config.mainSceneId->isValid())
                     {
                         Log::Print("INVALID MAIN SCENE ASSET ID", "ProjectParser", LogType::LOG_ERROR);
                         return std::nullopt;

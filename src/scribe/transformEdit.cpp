@@ -151,6 +151,11 @@ Result Session::finishTransformEdit(bool commit)
     history.endMerge();
     if (!result.ok() || lostTarget)
     {
+        if (commit && !survivors.empty())
+        {
+            history.invalidateSavePoint();
+            scene->markDirty();
+        }
         transformBefore.clear();
         transformAfter.clear();
         return Result::failed("TRANSFORM TARGET LOST DURING PREVIEW");

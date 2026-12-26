@@ -474,6 +474,9 @@ bool AmbientOcclusionPass::init(RenderContext &ctx)
         !blurShader_.loadCompute(ctx.engineResourcePath("shaders/ao_bilateral_blur.comp")) ||
         !aoTemporalShader_.loadCompute(ctx.engineResourcePath("shaders/ao_temporal.comp")))
     {
+        ssaoShader_.destroy();
+        blurShader_.destroy();
+        aoTemporalShader_.destroy();
         return false;
     }
 
@@ -580,6 +583,10 @@ bool AmbientOcclusionPass::ensureCortaoResources(RenderContext &ctx)
             !cortaoMainShaders_[2].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 16") ||
             !cortaoFilterShader_.loadCompute(filterPath))
         {
+            cortaoPrepassShader_.destroy();
+            for (auto &shader : cortaoMainShaders_)
+                shader.destroy();
+            cortaoFilterShader_.destroy();
             Log::Print("FAILED TO LOAD CORTAO COMPUTE SHADERS", "AmbientOcclusionPass", LogType::LOG_ERROR);
             return false;
         }
@@ -970,6 +977,70 @@ void AmbientOcclusionPass::shutdown()
 
 // <<<< ForwardGeometryPass >>>>
 
+namespace
+{
+void configurePbrSamplers(Shader &shader)
+{
+    shader.use();
+    shader.setInt("uTexture", 0);
+    shader.setInt("uShadowMap", 1);
+    shader.setInt("uPointShadowMaps", 2);
+    shader.setInt("uSpotShadowMaps", 3);
+    shader.setInt("uAOTexture", 4);
+    shader.setInt("uMetallicRoughnessTexture", 6);
+    shader.setInt("uNormalMap", 7);
+    shader.setInt("uBRDFLUT", 8);
+    shader.setInt("uIrradianceMap", 9);
+    shader.setInt("uPrefilterMap", 10);
+    shader.setInt("uLTCMat", 11);
+    shader.setInt("uLTCMag", 12);
+    shader.setInt("uEmissiveMap", 13);
+}
+
+void drawForwardQueue(RenderContext &ctx,
+                      Shader &shader,
+                      const RenderScene &scene,
+                      const std::vector<RenderDrawItem> &queue)
+{
+    for (const auto &item : queue)
+    {
+        if (item.renderableIndex >= scene.renderables.size())
+            continue;
+        const auto &renderable = scene.renderables[item.renderableIndex];
+        if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
+            continue;
+
+        if (item.doubleSided)
+            glDisable(GL_CULL_FACE);
+        else
+            glEnable(GL_CULL_FACE);
+
+        glFrontFace(item.mirrored ? GL_CW : GL_CCW);
+        shader.setMat4("model", renderable.modelMatrix);
+        shader.setMat4("uNormalMatrix", renderable.normalMatrix);
+        shader.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
+
+        auto &modelMesh = renderable.model->meshes[item.meshIndex];
+        if (renderable.materialOverride)
+        {
+            ctx.bindMaterialAsset(shader, *renderable.materialOverride, scene.project);
+        }
+        else if (modelMesh.materialIndex >= 0 &&
+                 modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+        {
+            ctx.bindMaterial(shader,
+                             renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
+                             renderable.model->textures);
+        }
+        else
+        {
+            ctx.bindDefaultMaterial(shader);
+        }
+        modelMesh.draw();
+    }
+}
+} // namespace
+
 bool ForwardGeometryPass::init(RenderContext &ctx)
 {
     if (!basicShader_.load(ctx.engineResourcePath("shaders/basic.vertex"),
@@ -978,20 +1049,7 @@ bool ForwardGeometryPass::init(RenderContext &ctx)
         return false;
     }
 
-    basicShader_.use();
-    basicShader_.setInt("uTexture", 0);
-    basicShader_.setInt("uShadowMap", 1);
-    basicShader_.setInt("uPointShadowMaps", 2);
-    basicShader_.setInt("uSpotShadowMaps", 3);
-    basicShader_.setInt("uAOTexture", 4);
-    basicShader_.setInt("uMetallicRoughnessTexture", 6);
-    basicShader_.setInt("uNormalMap", 7);
-    basicShader_.setInt("uBRDFLUT", 8);
-    basicShader_.setInt("uIrradianceMap", 9);
-    basicShader_.setInt("uPrefilterMap", 10);
-    basicShader_.setInt("uLTCMat", 11);
-    basicShader_.setInt("uLTCMag", 12);
-    basicShader_.setInt("uEmissiveMap", 13);
+    configurePbrSamplers(basicShader_);
     return true;
 }
 
@@ -1026,42 +1084,7 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
 
     if (scene.queues)
     {
-        for (const auto &item : scene.queues->opaque)
-        {
-            if (item.renderableIndex >= scene.renderables.size())
-                continue;
-            const auto &renderable = scene.renderables[item.renderableIndex];
-            if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
-                continue;
-
-            if (item.doubleSided)
-                glDisable(GL_CULL_FACE);
-            else
-                glEnable(GL_CULL_FACE);
-
-            glFrontFace(item.mirrored ? GL_CW : GL_CCW);
-            basicShader_.setMat4("model", renderable.modelMatrix);
-            basicShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
-            basicShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
-
-            auto &modelMesh = renderable.model->meshes[item.meshIndex];
-            if (renderable.materialOverride)
-            {
-                ctx.bindMaterialAsset(basicShader_, *renderable.materialOverride, scene.project);
-            }
-            else if (modelMesh.materialIndex >= 0 &&
-                     modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
-            {
-                ctx.bindMaterial(basicShader_,
-                                 renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
-                                 renderable.model->textures);
-            }
-            else
-            {
-                ctx.bindDefaultMaterial(basicShader_);
-            }
-            modelMesh.draw();
-        }
+        drawForwardQueue(ctx, basicShader_, scene, scene.queues->opaque);
     }
 
     glEnable(GL_CULL_FACE);
@@ -1108,20 +1131,7 @@ bool ForwardTransparentPass::init(RenderContext &ctx)
         return false;
     }
 
-    transparentShader_.use();
-    transparentShader_.setInt("uTexture", 0);
-    transparentShader_.setInt("uShadowMap", 1);
-    transparentShader_.setInt("uPointShadowMaps", 2);
-    transparentShader_.setInt("uSpotShadowMaps", 3);
-    transparentShader_.setInt("uAOTexture", 4);
-    transparentShader_.setInt("uMetallicRoughnessTexture", 6);
-    transparentShader_.setInt("uNormalMap", 7);
-    transparentShader_.setInt("uBRDFLUT", 8);
-    transparentShader_.setInt("uIrradianceMap", 9);
-    transparentShader_.setInt("uPrefilterMap", 10);
-    transparentShader_.setInt("uLTCMat", 11);
-    transparentShader_.setInt("uLTCMag", 12);
-    transparentShader_.setInt("uEmissiveMap", 13);
+    configurePbrSamplers(transparentShader_);
     return true;
 }
 
@@ -1147,42 +1157,7 @@ void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scen
     ctx.bindPbrGlobalTextures();
     ctx.resetMaterialBindCache();
 
-    for (const auto &item : scene.queues->transparent)
-    {
-        if (item.renderableIndex >= scene.renderables.size())
-            continue;
-        const auto &renderable = scene.renderables[item.renderableIndex];
-        if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
-            continue;
-
-        if (item.doubleSided)
-            glDisable(GL_CULL_FACE);
-        else
-            glEnable(GL_CULL_FACE);
-
-        glFrontFace(item.mirrored ? GL_CW : GL_CCW);
-        transparentShader_.setMat4("model", renderable.modelMatrix);
-        transparentShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
-        transparentShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
-
-        auto &modelMesh = renderable.model->meshes[item.meshIndex];
-        if (renderable.materialOverride)
-        {
-            ctx.bindMaterialAsset(transparentShader_, *renderable.materialOverride, scene.project);
-        }
-        else if (modelMesh.materialIndex >= 0 &&
-                 modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
-        {
-            ctx.bindMaterial(transparentShader_,
-                             renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
-                             renderable.model->textures);
-        }
-        else
-        {
-            ctx.bindDefaultMaterial(transparentShader_);
-        }
-        modelMesh.draw();
-    }
+    drawForwardQueue(ctx, transparentShader_, scene, scene.queues->transparent);
 
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);

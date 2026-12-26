@@ -887,7 +887,7 @@ bool Scene::restoreScene(const SceneSnapshot &snapshot)
 
 void Scene::clear()
 {
-    world.delete_with<TransformComponent>();
+    world.delete_with<EntityIdentityComponent>();
     entityLookup.clear();
     customSiblingOrders.clear();
 

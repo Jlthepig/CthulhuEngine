@@ -18,6 +18,11 @@ namespace Cthulhu::Rendering
 class Shader
 {
   public:
+    Shader() = default;
+    ~Shader() { destroy(); }
+    Shader(const Shader &) = delete;
+    Shader &operator=(const Shader &) = delete;
+
     bool load(const std::string &vertexPath, const std::string &fragmentPath);
     bool loadCompute(const std::string &computePath, std::string_view definesPrefix = {});
     void use();

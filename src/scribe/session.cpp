@@ -160,7 +160,8 @@ Scene::Scene *Session::syncScene()
 bool Session::refuseEdit()
 {
     syncScene();
-    if (!engine.isPlaying() && !transformActive)
+    const bool blockedOwner = engine.hasTransformOwner() && engine.getTransformOwner() != this;
+    if (!engine.isPlaying() && !transformActive && !blockedOwner)
     {
         return false;
     }

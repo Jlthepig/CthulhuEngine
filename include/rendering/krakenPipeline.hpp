@@ -16,9 +16,9 @@ class KrakenPipeline
         ~KrakenPipeline() = default;
 
         KrakenPipeline(const KrakenPipeline &) = delete;
-        KrakenPipeline &operator=(const KrakenPipeline & ) = delete;
-        KrakenPipeline(const KrakenPipeline &&) = delete;
-        KrakenPipeline &operator=(const KrakenPipeline && ) = delete;
+        KrakenPipeline &operator=(const KrakenPipeline &) = delete;
+        KrakenPipeline(KrakenPipeline &&) = delete;
+        KrakenPipeline &operator=(KrakenPipeline &&) = delete;
 
         void addPass(std::unique_ptr<RenderPass> pass);
         bool init(RenderContext &ctx);

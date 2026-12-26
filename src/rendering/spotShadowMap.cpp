@@ -103,7 +103,7 @@ void SpotLightShadowMap::updateLightMatrix(std::size_t slot, const SpotLight &li
     const glm::vec3 dir = dirLen > 1e-4f ? (light.direction / dirLen) : glm::vec3(0.0f, -1.0f, 0.0f);
     const glm::vec3 up = std::abs(dir.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
 
-    const float innerDeg = std::clamp(light.innerConeDegrees, 0.5f, 89.0f);
+    const float innerDeg = std::clamp(light.innerConeDegrees, 0.5f, 84.5f);
     const float outerDeg = std::clamp(std::max(light.outerConeDegrees, innerDeg + 0.5f), 1.0f, 85.0f);
     const float fovRad = glm::radians(std::clamp(outerDeg * 2.0f, 4.0f, 170.0f));
     const float farPlane = std::max(light.range, 0.5f);

@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -37,20 +38,29 @@ bool isValidTexturePath(const std::string &path) noexcept
 
 std::string escapeJson(std::string_view text)
 {
+    static constexpr char hex[] = "0123456789abcdef";
     std::string out;
     out.reserve(text.size());
     for (char c : text)
     {
+        const auto byte = static_cast<unsigned char>(c);
         switch (c)
         {
-            case '"':
-                out += "\\\"";
-                break;
-            case '\\':
-                out += "\\\\";
-                break;
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
             default:
-                if (static_cast<unsigned char>(c) >= 0x20)
+                if (byte < 0x20)
+                {
+                    out += "\\u00";
+                    out += hex[(byte >> 4) & 0xF];
+                    out += hex[byte & 0xF];
+                }
+                else
                 {
                     out += c;
                 }
@@ -187,7 +197,22 @@ bool isValidMaterialAsset(const MaterialAsset &material) noexcept
                             isValidTexturePath(material.metallicTexture) &&
                             isValidTexturePath(material.emissiveTexture);
 
-    return colorOk && pbrOk && emissiveOk && uvOk && alphaOk && texturesOk;
+    bool graphOk = true;
+    for (const auto &node : material.graph.nodes)
+    {
+        const bool nodeFinite = std::isfinite(node.position.x) && std::isfinite(node.position.y) &&
+                                std::isfinite(node.scalarValue) && std::isfinite(node.colorValue.r) &&
+                                std::isfinite(node.colorValue.g) && std::isfinite(node.colorValue.b) &&
+                                std::isfinite(node.colorValue.a) && std::isfinite(node.vec2Value.x) &&
+                                std::isfinite(node.vec2Value.y);
+        if (!nodeFinite || !isValidTexturePath(node.texturePath))
+        {
+            graphOk = false;
+            break;
+        }
+    }
+
+    return colorOk && pbrOk && emissiveOk && uvOk && alphaOk && texturesOk && graphOk;
 }
 
 std::optional<MaterialAsset> loadMaterialAssetFile(const std::filesystem::path &filePath)
@@ -544,6 +569,7 @@ bool saveMaterialAssetFile(const std::filesystem::path &filePath, const Material
             return false;
         }
 
+        out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<float>::max_digits10);
         out << "{\n"
             << "    \"format_version\": " << MATERIAL_ASSET_FORMAT_VERSION << ",\n"
@@ -819,13 +845,17 @@ void compileMaterialGraph(MaterialAsset &material)
         return {};
     };
 
+    auto clampFinite = [](float v, float lo, float hi, float fallback) -> float {
+        return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
+    };
+
     auto evalScalar = [&](const SourcePin &src, float fallback) -> float {
         if (!src.node)
             return fallback;
         if (src.node->kind == MaterialNodeKind::Scalar)
-            return src.node->scalarValue;
+            return std::isfinite(src.node->scalarValue) ? src.node->scalarValue : fallback;
         if (src.node->kind == MaterialNodeKind::Color)
-            return src.node->colorValue.r;
+            return std::isfinite(src.node->colorValue.r) ? src.node->colorValue.r : fallback;
         return fallback;
     };
 
@@ -835,7 +865,11 @@ void compileMaterialGraph(MaterialAsset &material)
     {
         if (src.node->kind == MaterialNodeKind::Color)
         {
-            material.baseColorFactor = src.node->colorValue;
+            const auto &c = src.node->colorValue;
+            material.baseColorFactor = glm::vec4(std::isfinite(c.r) ? std::max(0.0f, c.r) : 1.0f,
+                                                 std::isfinite(c.g) ? std::max(0.0f, c.g) : 1.0f,
+                                                 std::isfinite(c.b) ? std::max(0.0f, c.b) : 1.0f,
+                                                 clampFinite(c.a, 0.0f, 1.0f, 1.0f));
         }
         else if (src.node->kind == MaterialNodeKind::TextureSample)
         {
@@ -889,7 +923,7 @@ void compileMaterialGraph(MaterialAsset &material)
         ch.connected = true;
         if (src.node->kind == MaterialNodeKind::Scalar)
         {
-            ch.factor = std::clamp(src.node->scalarValue, 0.0f, 1.0f);
+            ch.factor = clampFinite(src.node->scalarValue, 0.0f, 1.0f, currentManual);
             ch.hasFactor = true;
         }
         else if (src.node->kind == MaterialNodeKind::TextureSample)
@@ -918,7 +952,7 @@ void compileMaterialGraph(MaterialAsset &material)
                     f *= evalScalar(side, 1.0f);
                 }
             }
-            ch.factor = std::clamp(f, 0.0f, 1.0f);
+            ch.factor = clampFinite(f, 0.0f, 1.0f, currentManual);
             ch.hasFactor = true;
         }
         return ch;

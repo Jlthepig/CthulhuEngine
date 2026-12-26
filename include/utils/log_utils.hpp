@@ -345,8 +345,9 @@ class Log
         FILE *out = (type == LogType::LOG_ERROR) ? stderr : stdout;
 
         // color open — LOG_INFO has an empty code (length 0) so memcpy is a no-op
-        const size_t colorLen = LogTypeColorLength[scast<size_t>(type)];
-        memcpy(p, LogTypeColor[scast<size_t>(type)], colorLen);
+        const string_view color = LogTypeColor[scast<size_t>(type)];
+        const size_t colorLen = color.size();
+        memcpy(p, color.data(), colorLen);
         p += colorLen;
 
         // append [ date ] [ time ]
@@ -444,7 +445,7 @@ class Log
     static constexpr const char *ANSI_RESET = "\x1b[0m";
     static constexpr size_t ANSI_RESET_LEN = 4;
 
-    static constexpr const char *LogTypeColor[] = {
+    static constexpr string_view LogTypeColor[] = {
         "\x1b[90m", // LOG_VERBOSE  dark grey
         "", // LOG_INFO     default (no code)
         "\x1b[36m", // LOG_DEBUG    cyan
@@ -452,31 +453,21 @@ class Log
         "\x1b[33m", // LOG_WARNING  yellow
         "\x1b[91m" // LOG_ERROR    bright red
     };
-    static constexpr size_t LogTypeColorLength[] = {
-        7, //"\x1b[90m"
-        0, //""
-        7, //"\x1b[36m"
-        7, //"\x1b[32m"
-        7, //"\x1b[33m"
-        7 //"\x1b[91m"
-    };
 
-    static inline string TrimUTF8(string_view s)
+     static inline string TrimUTF8(string_view s)
     {
         size_t bytes = 0;
-        size_t chars = 0;
 
-        while (bytes < s.size() && chars < MAX_MESSAGE_LENGTH)
+        while (bytes < s.size())
         {
             unsigned char c = scast<unsigned char>(s[bytes]);
 
             size_t charLen = (c < 0x80) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4;
 
-            if (bytes + charLen > s.size())
-                break; // incomplete char
+            if (bytes + charLen > s.size() || bytes + charLen > MAX_MESSAGE_LENGTH)
+                break; // incomplete char or byte limit
 
             bytes += charLen;
-            ++chars;
         }
 
         string result(s.data(), bytes);

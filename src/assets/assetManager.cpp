@@ -110,6 +110,7 @@ AssetManager::~AssetManager()
     if (modelTable.liveCount() != 0 || audioClipTable.liveCount() != 0 || weaponTable.liveCount() != 0 || materialTable.liveCount() != 0)
     {
         Log::Print("ASSET MANAGER DESTROYED WITHOUT SHUTDOWN", "AssetManager", LogType::LOG_WARNING);
+        shutdown();
     }
 }
 
@@ -1077,8 +1078,9 @@ std::size_t AssetManager::extractImportedModelMaterials(const std::filesystem::p
         return out;
     };
 
-    const auto uniqueResourcePath = [&](const std::string &baseStem, std::string_view ext) -> std::string {
-        for (std::size_t suffix = 1;; ++suffix)
+    const auto uniqueResourcePath = [&](const std::string &baseStem, std::string_view ext) -> std::optional<std::string> {
+        constexpr std::size_t maxAttempts = 10000;
+        for (std::size_t suffix = 1; suffix <= maxAttempts; ++suffix)
         {
             const std::string stem = suffix == 1 ? baseStem : (baseStem + "_" + std::to_string(suffix));
             const std::string candidate = folder + stem + std::string(ext);
@@ -1087,6 +1089,7 @@ std::size_t AssetManager::extractImportedModelMaterials(const std::filesystem::p
             if (resolved && !registry.findByPath(candidate) && !std::filesystem::exists(*resolved, ec))
                 return candidate;
         }
+        return std::nullopt;
     };
 
     // 1. Write & register any embedded PNG/JPG textures referenced by the GLB materials.
@@ -1094,9 +1097,13 @@ std::size_t AssetManager::extractImportedModelMaterials(const std::filesystem::p
     for (std::size_t i = 0; i < extracted->images.size(); ++i)
     {
         const auto &img = extracted->images[i];
-        const std::string baseStem = modelStem + "_" + (img.suffix.empty() ? ("tex" + std::to_string(i + 1)) : img.suffix);
-        const std::string texResource = uniqueResourcePath(baseStem, img.extension);
-        const auto texFile = project->resolveResourcePath(texResource);
+        const std::string cleanSuffix = sanitizeName(img.suffix);
+        const std::string baseStem =
+            modelStem + "_" + (cleanSuffix.empty() ? ("tex" + std::to_string(i + 1)) : cleanSuffix);
+        const auto texResource = uniqueResourcePath(baseStem, img.extension);
+        if (!texResource)
+            continue;
+        const auto texFile = project->resolveResourcePath(*texResource);
         if (!texFile)
             continue;
 
@@ -1116,9 +1123,9 @@ std::size_t AssetManager::extractImportedModelMaterials(const std::filesystem::p
         }
         out.close();
 
-        if (registry.registerFile(texResource))
+        if (registry.registerFile(*texResource))
         {
-            imageResourcePaths[i] = texResource;
+            imageResourcePaths[i] = *texResource;
         }
         else
         {
@@ -1157,8 +1164,8 @@ std::size_t AssetManager::extractImportedModelMaterials(const std::filesystem::p
                                                         : (modelStem + "_Material_" + std::to_string(i + 1));
         }
 
-        const std::string matResource = uniqueResourcePath(baseStem, ".material");
-        if (createMaterialAsset(matResource, mat))
+        const auto matResource = uniqueResourcePath(baseStem, ".material");
+        if (matResource && createMaterialAsset(*matResource, mat))
             ++createdCount;
     }
 

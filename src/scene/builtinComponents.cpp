@@ -233,6 +233,22 @@ ComponentDescriptor describeAreaLight()
     return d;
 }
 
+template <typename Component, auto Member>
+FieldDescriptor makeEnumField(std::string name, std::vector<std::string> enumNames)
+{
+    using EnumT = std::remove_cvref_t<decltype(std::declval<Component>().*Member)>;
+    auto field = makeField(
+        std::move(name),
+        FieldType::Enum,
+        [](flecs::entity e) -> FieldValue { return static_cast<int>(e.get<Component>().*Member); },
+        [](flecs::entity e, const FieldValue &v) {
+            e.get_mut<Component>().*Member = static_cast<EnumT>(std::get<int>(v));
+            e.modified<Component>();
+        });
+    field.enumNames = std::move(enumNames);
+    return field;
+}
+
 ComponentDescriptor describeSceneEnvironment()
 {
     auto d = makeComponentDescriptor<SceneEnvironmentComponent>("SceneEnvironment");
@@ -243,17 +259,9 @@ ComponentDescriptor describeSceneEnvironment()
     };
 
     // Background
-    auto bgMode = makeField(
-        "backgroundMode",
-        FieldType::Enum,
-        [](flecs::entity e) -> FieldValue { return static_cast<int>(e.get<SceneEnvironmentComponent>().backgroundMode); },
-        [](flecs::entity e, const FieldValue &v) {
-            auto c = e.get<SceneEnvironmentComponent>();
-            c.backgroundMode = static_cast<Rendering::BackgroundMode>(std::get<int>(v));
-            e.set(c);
-        });
-    bgMode.enumNames = {"ClearColor", "CustomColor", "Sky"};
-    add("Background", "Mode", std::move(bgMode));
+    add("Background", "Mode",
+        makeEnumField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundMode>(
+            "backgroundMode", {"ClearColor", "CustomColor", "Sky"}));
     add("Background", "Color",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::backgroundColor>(
             "backgroundColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
@@ -271,17 +279,9 @@ ComponentDescriptor describeSceneEnvironment()
             "skyRotationDegrees", FieldType::Float, -360.0f, 360.0f, 1.0f));
 
     // Ambient Light
-    auto ambientSrc = makeField(
-        "ambientSource",
-        FieldType::Enum,
-        [](flecs::entity e) -> FieldValue { return static_cast<int>(e.get<SceneEnvironmentComponent>().ambientSource); },
-        [](flecs::entity e, const FieldValue &v) {
-            auto c = e.get<SceneEnvironmentComponent>();
-            c.ambientSource = static_cast<Rendering::AmbientLightSource>(std::get<int>(v));
-            e.set(c);
-        });
-    ambientSrc.enumNames = {"Sky", "Color", "Disabled"};
-    add("Ambient Light", "Source", std::move(ambientSrc));
+    add("Ambient Light", "Source",
+        makeEnumField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientSource>(
+            "ambientSource", {"Sky", "Color", "Disabled"}));
     add("Ambient Light", "Color",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::ambientColor>(
             "ambientColor", FieldType::Color, 0.0f, 1.0f, 0.02f));
@@ -306,17 +306,9 @@ ComponentDescriptor describeSceneEnvironment()
             "fogHeightFalloff", FieldType::Float, 0.0f, 5.0f, 0.02f));
 
     // Tonemap
-    auto tonemap = makeField(
-        "tonemapMode",
-        FieldType::Enum,
-        [](flecs::entity e) -> FieldValue { return static_cast<int>(e.get<SceneEnvironmentComponent>().tonemapMode); },
-        [](flecs::entity e, const FieldValue &v) {
-            auto c = e.get<SceneEnvironmentComponent>();
-            c.tonemapMode = static_cast<Rendering::TonemapMode>(std::get<int>(v));
-            e.set(c);
-        });
-    tonemap.enumNames = {"Linear", "Reinhard", "Filmic", "ACES"};
-    add("Tonemap", "Mode", std::move(tonemap));
+    add("Tonemap", "Mode",
+        makeEnumField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapMode>(
+            "tonemapMode", {"Linear", "Reinhard", "Filmic", "ACES"}));
     add("Tonemap", "Exposure",
         makeField<SceneEnvironmentComponent, &SceneEnvironmentComponent::tonemapExposure>(
             "tonemapExposure", FieldType::Float, 0.05f, 16.0f, 0.05f));

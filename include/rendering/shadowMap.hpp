@@ -18,6 +18,11 @@ inline constexpr unsigned int MAX_SHADOW_CASCADES = 4;
 class ShadowMap
 {
   public:
+    ShadowMap() = default;
+    ~ShadowMap() { destroy(); }
+    ShadowMap(const ShadowMap &) = delete;
+    ShadowMap &operator=(const ShadowMap &) = delete;
+
     void init(unsigned int resolution, unsigned int cascadeCount, const std::filesystem::path &engineResourceRoot);
     void configure(unsigned int resolution, unsigned int cascadeCount);
     void updateCascades(const RenderView &view, const glm::vec3 &lightDirection);

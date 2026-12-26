@@ -92,4 +92,7 @@ struct SceneUniforms
 };
 
 static_assert(sizeof(SceneUniforms) == 1088, "SceneUniforms must match the std140 shader layout");
+
+#undef a4
+#undef a16
 } // namespace Cthulhu::Rendering

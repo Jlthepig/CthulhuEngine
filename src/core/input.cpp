@@ -10,6 +10,8 @@ using KalaHeaders::KalaLog::LogType;
 
 namespace
 {
+bool liveKeys[GLFW_KEY_LAST + 1] = {};
+
 void addEdge(std::uint16_t &count) noexcept
 {
     if (count < UINT16_MAX)
@@ -41,6 +43,7 @@ void Input::shutdown()
     windowHandle = nullptr;
     enabled = true;
 
+    std::memset(liveKeys, 0, sizeof(liveKeys));
     std::memset(currentKeys, 0, sizeof(currentKeys));
     std::memset(previousKeys, 0, sizeof(previousKeys));
     std::memset(currentMouseButtons, 0, sizeof(currentMouseButtons));
@@ -105,6 +108,7 @@ void Input::setKeyState(int key, bool down) noexcept
     if (key < GLFW_KEY_SPACE || key > GLFW_KEY_LAST)
         return;
 
+    liveKeys[key] = down;
     currentKeys[key] = down;
 }
 
@@ -120,10 +124,11 @@ void Input::update()
 
     const bool focused = glfwGetWindowAttrib(windowHandle, GLFW_FOCUSED) == GLFW_TRUE;
 
-    for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; ++key)
+    if (!focused)
     {
-        currentKeys[key] = focused && glfwGetKey(windowHandle, key) == GLFW_PRESS;
+        std::memset(liveKeys, 0, sizeof(liveKeys));
     }
+    memcpy(currentKeys, liveKeys, sizeof(currentKeys));
 
     for (int button = 0; button <= GLFW_MOUSE_BUTTON_LAST; ++button)
     {
@@ -181,10 +186,11 @@ void Input::mouse_callback([[maybe_unused]] GLFWwindow *window, double xposIn, d
         firstMouse = false;
     }
 
-    float xoffset = xpos - lastX;
-    float yoffset = lastY - ypos;
-    mouseDeltaX += xoffset;
-    mouseDeltaY += yoffset;
+    if (enabled)
+    {
+        mouseDeltaX += xpos - lastX;
+        mouseDeltaY += lastY - ypos;
+    }
     lastX = xpos;
     lastY = ypos;
 }
@@ -220,9 +226,15 @@ void Input::key_callback([[maybe_unused]] GLFWwindow *window,
         return;
 
     if (action == GLFW_PRESS)
+    {
+        liveKeys[key] = true;
         addEdge(keyEdges[key].presses);
+    }
     else if (action == GLFW_RELEASE)
+    {
+        liveKeys[key] = false;
         addEdge(keyEdges[key].releases);
+    }
 }
 
 Input::ButtonEdges Input::getKeyEdges(int key) noexcept
@@ -247,9 +259,10 @@ void Input::clearButtonEdges() noexcept
 
 void Input::scroll_callback([[maybe_unused]] GLFWwindow *window,
                             [[maybe_unused]] double xoffset,
-                            [[maybe_unused]] double yoffset)
+                            double yoffset)
 {
-    scrollDeltaY += static_cast<float>(yoffset);
+    if (enabled)
+        scrollDeltaY += static_cast<float>(yoffset);
 }
 
 float Input::getScrollDeltaY()

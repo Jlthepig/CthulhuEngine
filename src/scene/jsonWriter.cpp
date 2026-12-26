@@ -228,9 +228,11 @@ bool writeField(JsonWriter &w,
             w.endObject();
             return true;
         }
-        case FieldType::EntityRef:
-            w.value(entityIdToString(std::get<EntityId>(value)));
+        case FieldType::EntityRef: {
+            const EntityId id = std::get<EntityId>(value);
+            w.value(id.isValid() ? entityIdToString(id) : std::string{});
             return true;
+        }
     }
     return false;
 }

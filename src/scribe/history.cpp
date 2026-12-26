@@ -23,6 +23,7 @@ void History::record(std::unique_ptr<Command> command)
         if (undoStack.back().command->isEmpty())
         {
             undoStack.pop_back();
+            mergeOpen = false;
         }
         return;
     }

@@ -7,14 +7,6 @@
 #include <GLFW/glfw3.h>
 #include <glad.h>
 
-using std::make_unique;
-using std::unique_ptr;
-
-namespace Cthulhu::Scene
-{
-class Camera;
-}
-
 namespace Cthulhu::Core
 {
 enum class WindowMode
@@ -56,21 +48,13 @@ class Window
     void show();
     void focus();
     void setWindowMode(WindowMode newMode);
-    void setCamera(Cthulhu::Scene::Camera *cam);
-
-    static void mouse_callback(GLFWwindow *window, double xposIn, double yposIn);
-    static void mouse_button_callback(GLFWwindow *window, int button, int action, int mods);
 
   private:
     void centerOn(const Window &parent);
     GLFWmonitor *getCurrentMonitor() const;
 
     GLFWwindow *glfWwindow = nullptr;
-    Cthulhu::Scene::Camera *camera = nullptr;
     glm::vec2 windowSize = glm::vec2(1920.0f, 1080.0f);
-    bool firstMouse = true;
-    float lastX = windowSize.x / 2.0f;
-    float lastY = windowSize.y / 2.0f;
 
     WindowMode currentMode = WindowMode::Windowed;
     int cachedX = 0;

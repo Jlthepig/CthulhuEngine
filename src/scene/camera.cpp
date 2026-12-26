@@ -23,7 +23,7 @@ using KalaHeaders::KalaLog::LogType;
 
 namespace Cthulhu::Scene
 {
-static std::vector<unique_ptr<Camera>> cameraContainer;
+static std::vector<std::unique_ptr<Camera>> cameraContainer;
 
 std::string_view gameCameraMessage(GameCameraStatus status)
 {
@@ -133,7 +133,7 @@ GameCameraStatus Camera::updateFromScene(Scene &scene)
 
 Camera *Camera::init()
 {
-    unique_ptr<Camera> camera = std::make_unique<Camera>();
+    std::unique_ptr<Camera> camera = std::make_unique<Camera>();
     Camera *camera_ptr = camera.get();
     camera_ptr->position = glm::vec3(0.0f, 0.0f, 3.0f);
     camera_ptr->front = glm::vec3(0.0f, 0.0f, -1.0f);
@@ -147,8 +147,8 @@ Camera *Camera::init()
     camera_ptr->updateFrontVector();
 
     cameraContainer.push_back(std::move(camera));
-    return camera_ptr;
     Log::Print("CAMERA INITIALIZED SUCCESSFULLY", "ENGINE", LogType::LOG_SUCCESS);
+    return camera_ptr;
 }
 
 void Camera::updateFrontVector()
@@ -240,7 +240,10 @@ void Camera::processKeyboard(double deltaTime)
 {
     float currentSpeed = speed * deltaTime;
 
-    glm::vec3 right = glm::normalize(glm::cross(front, up));
+    glm::vec3 right = glm::cross(front, up);
+    if (glm::dot(right, right) < 1.0e-8f)
+        right = glm::cross(front, glm::vec3(0.0f, 0.0f, 1.0f));
+    right = glm::normalize(right);
 
     if (Core::Input::isKeyPressed(GLFW_KEY_ESCAPE))
         glfwSetInputMode(Core::Input::getWindowHandle(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);

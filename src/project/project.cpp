@@ -93,6 +93,15 @@ std::optional<std::filesystem::path> Project::resolveResourcePath(std::string_vi
         return std::nullopt;
     }
 
+    for (const auto &part : relativePath)
+    {
+        if (part == "..")
+        {
+            Log::Print("RESOURCE PATH CANNOT CONTAIN '..': " + std::string(resourcePath), "Project", LogType::LOG_ERROR);
+            return std::nullopt;
+        }
+    }
+
     std::error_code error;
     const std::filesystem::path canonicalRoot = std::filesystem::weakly_canonical(rootPath, error);
     if (error)
@@ -278,7 +287,12 @@ std::optional<Project> Project::createProject(const std::filesystem::path &reque
 
     root = root.lexically_normal();
 
-    const bool rootAlreadyExisted = std::filesystem::exists(root);
+    const bool rootAlreadyExisted = std::filesystem::exists(root, error);
+    if (error)
+    {
+        Log::Print("FAILED TO INSPECT PROJECT DIRECTORY: " + root.string(), "Project", LogType::LOG_ERROR);
+        return std::nullopt;
+    }
 
     auto rollback = [&]() {
         std::error_code cleanupError;
@@ -295,7 +309,7 @@ std::optional<Project> Project::createProject(const std::filesystem::path &reque
 
     if (std::filesystem::exists(root, error))
     {
-        if (error || !std::filesystem::is_directory(root))
+        if (error || !std::filesystem::is_directory(root, error) || error)
         {
             Log::Print("PROJECT DESTINATION IS NOT A VALID DIRECTORY: " + root.string(), "Project", LogType::LOG_ERROR);
             return std::nullopt;

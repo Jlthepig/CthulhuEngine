@@ -57,7 +57,10 @@ class CreateEntityCommand final : public Command
 
     Result revert(Context &context) override
     {
-        context.scene.destroyEntity(id);
+        if (!context.scene.destroyEntity(id))
+        {
+            return Result::failed("ENTITY DOES NOT EXIST");
+        }
         context.emit(ChangeType::EntityDestroyed, id);
         return Result::applied();
     }
@@ -106,6 +109,10 @@ class RenameEntityCommand final : public Command
 
     Result revert(Context &context) override
     {
+        if (!context.scene.isEntityAlive(id))
+        {
+            return Result::failed("ENTITY DOES NOT EXIST");
+        }
         context.scene.renameEntity(id, oldName);
         context.emit(ChangeType::EntityRenamed, id);
         return Result::applied();

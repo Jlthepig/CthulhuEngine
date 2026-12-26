@@ -35,6 +35,8 @@
 using KalaHeaders::KalaLog::Log;
 using KalaHeaders::KalaLog::LogType;
 
+namespace 
+{
 static void joltTrace(const char *inFMT, ...)
 {
     va_list list;
@@ -43,6 +45,23 @@ static void joltTrace(const char *inFMT, ...)
     vsnprintf(buffer, sizeof(buffer), inFMT, list);
     va_end(list);
     Log::Print(buffer, "Jolt", LogType::LOG_INFO);
+}
+
+static bool isFiniteVec3(const glm::vec3 &v) noexcept
+{
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+static std::optional<glm::quat> normalizeQuat(const glm::quat &q) noexcept
+{
+    if (!std::isfinite(q.w) || !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z))
+        return std::nullopt;
+    const float lenSq = glm::dot(q, q);
+    if (!std::isfinite(lenSq) || lenSq <= 0.0f)
+        return std::nullopt;
+    return glm::normalize(q);
+}
+
 }
 
 namespace Cthulhu::Physics
@@ -121,10 +140,7 @@ bool PhysicsWorld::init(const PhysicsConfig &config)
             JPH::ContactConstraintManager::cMaxContactConstraintsLimit &&
         config.collisionSteps > 0 && config.maxStepsPerUpdate > 0 && std::isfinite(config.fixedDeltaTime) &&
         config.fixedDeltaTime > 0.0f && std::isfinite(1.0f / config.fixedDeltaTime) &&
-        std::isfinite(config.maxDeltaTime) && config.maxDeltaTime >= config.fixedDeltaTime &&
-        std::isfinite(config.groundWidth) && config.groundWidth > 0.0f && std::isfinite(config.groundHeight) &&
-        config.groundHeight > 0.0f && std::isfinite(config.groundDepth) && config.groundDepth > 0.0f &&
-        std::isfinite(config.groundFriction) && config.groundFriction >= 0.0f;
+        std::isfinite(config.maxDeltaTime) && config.maxDeltaTime >= config.fixedDeltaTime;
 
     if (!validConfig)
     {
@@ -211,8 +227,12 @@ std::optional<uint32_t> PhysicsWorld::addStaticBox(glm::vec3 position, glm::quat
         return std::nullopt;
     }
 
-    if (!std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f || !std::isfinite(halfExtent.y) || halfExtent.y <= 0.0f ||
-        !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f)
+    if (!isFiniteVec3(position) || !std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f ||
+        !std::isfinite(halfExtent.y) || halfExtent.y <= 0.0f || !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f)
+        return std::nullopt;
+
+    const auto normRot = normalizeQuat(rotation);
+    if (!normRot)
         return std::nullopt;
 
     JPH::BodyInterface &bodyInterface = physicsSystem->GetBodyInterface();
@@ -223,7 +243,7 @@ std::optional<uint32_t> PhysicsWorld::addStaticBox(glm::vec3 position, glm::quat
         return std::nullopt;
     }
 
-    JPH::Quat joltRotation(rotation.x, rotation.y, rotation.z, rotation.w);
+    JPH::Quat joltRotation(normRot->x, normRot->y, normRot->z, normRot->w);
     JPH::BodyCreationSettings bodySettings(shapeResult.Get(),
                                            JPH::RVec3(position.x, position.y, position.z),
                                            joltRotation,
@@ -244,14 +264,19 @@ std::optional<uint32_t> PhysicsWorld::addDynamicBox(glm::vec3 position,
                                                     float mass)
 {
     if (!physicsSystem)
-    { /* error */
+    {
         return std::nullopt;
     }
 
     if (!std::isfinite(mass) || mass <= 0.0f)
         return std::nullopt;
-    if (!std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f || !std::isfinite(halfExtent.y) || halfExtent.y <= 0.0f ||
-        !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f)
+
+    if (!isFiniteVec3(position) || !std::isfinite(halfExtent.x) || halfExtent.x <= 0.0f ||
+        !std::isfinite(halfExtent.y) || halfExtent.y <= 0.0f || !std::isfinite(halfExtent.z) || halfExtent.z <= 0.0f)
+        return std::nullopt;
+
+    const auto normRot = normalizeQuat(rotation);
+    if (!normRot)
         return std::nullopt;
 
     JPH::BodyInterface &bodyInterface = physicsSystem->GetBodyInterface();
@@ -262,7 +287,7 @@ std::optional<uint32_t> PhysicsWorld::addDynamicBox(glm::vec3 position,
         return std::nullopt;
     }
 
-    JPH::Quat joltRotation(rotation.x, rotation.y, rotation.z, rotation.w);
+    JPH::Quat joltRotation(normRot->x, normRot->y, normRot->z, normRot->w);
     JPH::BodyCreationSettings bodySettings(shapeResult.Get(),
                                            JPH::RVec3(position.x, position.y, position.z),
                                            joltRotation,
@@ -283,12 +308,19 @@ std::optional<uint32_t> PhysicsWorld::addDynamicBox(glm::vec3 position,
 RaycastHitInfo PhysicsWorld::raycast(const glm::vec3 &origin, const glm::vec3 &direction, float maxDistance)
 {
     RaycastHitInfo result;
-    if (!physicsSystem)
+
+    if (!physicsSystem || !isFiniteVec3(origin) || !isFiniteVec3(direction) || !std::isfinite(maxDistance) ||
+        maxDistance <= 0.0f)
         return result;
+
+    const float dirLenSq = glm::dot(direction, direction);
+    if (!std::isfinite(dirLenSq) || dirLenSq <= 1e-12f)
+        return result;
+    const glm::vec3 unitDir = direction / std::sqrt(dirLenSq);
 
     JPH::RRayCast ray;
     ray.mOrigin = JPH::RVec3(origin.x, origin.y, origin.z);
-    ray.mDirection = JPH::RVec3(direction.x, direction.y, direction.z) * maxDistance;
+    ray.mDirection = JPH::RVec3(unitDir.x, unitDir.y, unitDir.z) * maxDistance;
 
     JPH::RayCastResult hit;
 
@@ -326,11 +358,15 @@ float PhysicsWorld::getInterpolationAlpha()
 BodyTransform PhysicsWorld::getBodyTransform(uint32_t bodyIdValue)
 {
     BodyTransform result;
-    if (!physicsSystem)
+
+    if (!physicsSystem || (bodyIdValue & JPH::BodyID::cBroadPhaseBit) != 0)
+        return result;
+
+    const JPH::BodyID bodyId(bodyIdValue);
+    if (!physicsSystem->GetBodyLockInterface().TryGetBody(bodyId))
         return result;
 
     JPH::BodyInterface &bodyInterface = physicsSystem->GetBodyInterface();
-    JPH::BodyID bodyId(bodyIdValue);
 
     JPH::RVec3 pos = bodyInterface.GetPosition(bodyId);
     JPH::Quat rot = bodyInterface.GetRotation(bodyId);

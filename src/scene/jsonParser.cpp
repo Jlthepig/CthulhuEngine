@@ -463,8 +463,15 @@ std::optional<ParsedScene> JsonParser::parseScene(const std::string &path)
     result.name = nameResult.value();
 
     // << entities >>
+    auto entitiesResult = doc["entities"].get_array();
+    if (entitiesResult.error())
+    {
+        Log::Print("SCENE FILE IS MISSING entities ARRAY: " + path, "SceneParser", LogType::LOG_ERROR);
+        return std::nullopt;
+    }
+
     std::unordered_set<EntityId, EntityIdHash> parsedEntityIds;
-    for (auto entityJson : doc["entities"].get_array())
+    for (auto entityJson : entitiesResult.value())
     {
         ParsedEntity entity;
 

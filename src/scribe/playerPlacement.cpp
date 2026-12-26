@@ -113,6 +113,9 @@ class PlacePlayerCommand final : public Command
     {
         auto &scene = context.scene;
 
+        if (!scene.isEntityAlive(cameraId) || !scene.isEntityAlive(playerId))
+            return Result::failed("PLAYER ENTITIES DO NOT EXIST");
+
         for (const auto id : demoted)
         {
             if (const auto entity = scene.findEntity(id); entity && entity->has<Scene::CameraComponent>())

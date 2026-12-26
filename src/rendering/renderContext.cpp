@@ -156,6 +156,12 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, pointLightsSSBO_);
 
     glGenBuffers(1, &spotLightsSSBO_);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, spotLightsSSBO_);
+    if (maxSpotLightCount_ > 0)
+    {
+        spotLightBufferCapacity_ = 1;
+        glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(sizeof(SpotLightGPU)), nullptr, GL_DYNAMIC_DRAW);
+    }
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, spotLightsSSBO_);
 
     glGenBuffers(1, &areaLightsSSBO_);
@@ -387,21 +393,26 @@ std::size_t RenderContext::uploadPointLights(std::span<const PointLight> pointLi
         pointLightStorage_[i].attenuation = glm::vec4(light.constant, light.linear, light.quadratic, shadowSlot);
     }
 
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, pointLightsSSBO_);
-    if (activeCount > pointLightBufferCapacity_)
-    {
-        const std::size_t doubledCapacity = pointLightBufferCapacity_ == 0 ? 1 : pointLightBufferCapacity_ * 2;
-        pointLightBufferCapacity_ = std::min(maxPointLightCount_, std::max(activeCount, doubledCapacity));
-        const GLsizeiptr bufferSize = static_cast<GLsizeiptr>(pointLightBufferCapacity_ * sizeof(PointLightGPU));
-        glBufferData(GL_SHADER_STORAGE_BUFFER, bufferSize, nullptr, GL_DYNAMIC_DRAW);
-    }
-    if (activeCount > 0)
-    {
-        const GLsizeiptr dataSize = static_cast<GLsizeiptr>(activeCount * sizeof(PointLightGPU));
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, dataSize, pointLightStorage_.data());
-    }
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, pointLightsSSBO_);
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    const auto uploadSsbo = [](GLuint ssbo, GLuint binding, std::size_t activeCount, std::size_t &capacity,
+                               std::size_t maxCount, std::size_t elemSize, const void *data) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo);
+        if (activeCount > capacity)
+        {
+            const std::size_t doubled = capacity == 0 ? 1 : capacity * 2;
+            capacity = std::min(maxCount, std::max(activeCount, doubled));
+            glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(capacity * elemSize), nullptr,
+                         GL_DYNAMIC_DRAW);
+        }
+        if (activeCount > 0)
+        {
+            glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, static_cast<GLsizeiptr>(activeCount * elemSize), data);
+        }
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, ssbo);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    };
+
+    uploadSsbo(pointLightsSSBO_, 1, activeCount, pointLightBufferCapacity_, maxPointLightCount_, sizeof(PointLightGPU),
+               pointLightStorage_.data());
 
     return activeCount;
 }
@@ -446,8 +457,8 @@ std::size_t RenderContext::uploadSpotLights(std::span<const SpotLight> spotLight
         const float range = light.range > 0.01f ? light.range : 12.0f;
         const float dirLen = glm::length(light.direction);
         const glm::vec3 dir = dirLen > 1e-4f ? (light.direction / dirLen) : glm::vec3(0.0f, -1.0f, 0.0f);
-        const float innerDeg = std::clamp(light.innerConeDegrees, 0.5f, 89.0f);
-        const float outerDeg = std::clamp(std::max(light.outerConeDegrees, innerDeg + 0.5f), 1.0f, 89.5f);
+        const float innerDeg = std::clamp(light.innerConeDegrees, 0.5f, 84.5f);
+        const float outerDeg = std::clamp(std::max(light.outerConeDegrees, innerDeg + 0.5f), 1.0f, 85.0f);
         const float innerCos = std::cos(glm::radians(innerDeg));
         const float outerCos = std::cos(glm::radians(outerDeg));
 
@@ -464,21 +475,25 @@ std::size_t RenderContext::uploadSpotLights(std::span<const SpotLight> spotLight
         spotLightStorage_[i].outerCosShadowPad = glm::vec4(outerCos, shadowSlot, 0.0f, 0.0f);
     }
 
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, spotLightsSSBO_);
-    if (activeCount > spotLightBufferCapacity_)
-    {
-        const std::size_t doubledCapacity = spotLightBufferCapacity_ == 0 ? 1 : spotLightBufferCapacity_ * 2;
-        spotLightBufferCapacity_ = std::min(maxSpotLightCount_, std::max(activeCount, doubledCapacity));
-        const GLsizeiptr bufferSize = static_cast<GLsizeiptr>(spotLightBufferCapacity_ * sizeof(SpotLightGPU));
-        glBufferData(GL_SHADER_STORAGE_BUFFER, bufferSize, nullptr, GL_DYNAMIC_DRAW);
-    }
-    if (activeCount > 0)
-    {
-        const GLsizeiptr dataSize = static_cast<GLsizeiptr>(activeCount * sizeof(SpotLightGPU));
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, dataSize, spotLightStorage_.data());
-    }
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, spotLightsSSBO_);
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    const auto uploadSsbo = [](GLuint ssbo, GLuint binding, std::size_t activeCount, std::size_t &capacity,
+                               std::size_t maxCount, std::size_t elemSize, const void *data) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo);
+        if (activeCount > capacity)
+        {
+            const std::size_t doubled = capacity == 0 ? 1 : capacity * 2;
+            capacity = std::min(maxCount, std::max(activeCount, doubled));
+            glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(capacity * elemSize), nullptr,
+                         GL_DYNAMIC_DRAW);
+        }
+        if (activeCount > 0)
+        {
+            glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, static_cast<GLsizeiptr>(activeCount * elemSize), data);
+        }
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, ssbo);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    };
+    uploadSsbo(spotLightsSSBO_, 2, activeCount, spotLightBufferCapacity_, maxSpotLightCount_, sizeof(SpotLightGPU),
+               spotLightStorage_.data());
 
     return activeCount;
 }
@@ -529,15 +544,15 @@ std::size_t RenderContext::uploadAreaLights(std::span<const AreaLight> areaLight
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, areaLightsSSBO_);
     if (activeCount > areaLightBufferCapacity_)
     {
-        const std::size_t doubledCapacity = areaLightBufferCapacity_ == 0 ? 1 : areaLightBufferCapacity_ * 2;
-        areaLightBufferCapacity_ = std::min(maxAreaLightCount_, std::max(activeCount, doubledCapacity));
-        const GLsizeiptr bufferSize = static_cast<GLsizeiptr>(areaLightBufferCapacity_ * sizeof(AreaLightGPU));
-        glBufferData(GL_SHADER_STORAGE_BUFFER, bufferSize, nullptr, GL_DYNAMIC_DRAW);
+        const std::size_t doubled = areaLightBufferCapacity_ == 0 ? 1 : areaLightBufferCapacity_ * 2;
+        areaLightBufferCapacity_ = std::min(maxAreaLightCount_, std::max(activeCount, doubled));
+        glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(areaLightBufferCapacity_ * sizeof(AreaLightGPU)),
+                     nullptr, GL_DYNAMIC_DRAW);
     }
     if (activeCount > 0)
     {
-        const GLsizeiptr dataSize = static_cast<GLsizeiptr>(activeCount * sizeof(AreaLightGPU));
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, dataSize, areaLightStorage_.data());
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, static_cast<GLsizeiptr>(activeCount * sizeof(AreaLightGPU)),
+                        areaLightStorage_.data());
     }
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, areaLightsSSBO_);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
@@ -1079,31 +1094,30 @@ void RenderContext::bindMaterialAsset(Shader &shader,
     shader.setFloat("uNormalStrength", asset.normalStrength);
     shader.setVec3("uEmissiveFactor", asset.emissiveColor * asset.emissiveIntensity);
 
+    // Resolve all textures before binding units (cache-miss loads touch the active GL_TEXTURE_2D unit).
     const GLuint baseTex = resolveMaterialTexture(asset.albedoTexture, true, project, defaultDataTexture_);
+    const GLuint mrTex = resolveMaterialOrmTexture(asset, project);
+    const GLuint normalTex = resolveMaterialTexture(asset.normalTexture, false, project, defaultNormalTexture_);
+    const GLuint emissiveTex = resolveMaterialTexture(asset.emissiveTexture, true, project, defaultDataTexture_);
+
     if (cachedBaseTex_ != baseTex)
     {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, baseTex);
         cachedBaseTex_ = baseTex;
     }
-
-    const GLuint mrTex = resolveMaterialOrmTexture(asset, project);
     if (cachedMrTex_ != mrTex)
     {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, mrTex);
         cachedMrTex_ = mrTex;
     }
-
-    const GLuint normalTex = resolveMaterialTexture(asset.normalTexture, false, project, defaultNormalTexture_);
     if (cachedNormalTex_ != normalTex)
     {
         glActiveTexture(GL_TEXTURE7);
         glBindTexture(GL_TEXTURE_2D, normalTex);
         cachedNormalTex_ = normalTex;
     }
-
-    const GLuint emissiveTex = resolveMaterialTexture(asset.emissiveTexture, true, project, defaultDataTexture_);
     if (cachedEmissiveTex_ != emissiveTex)
     {
         glActiveTexture(GL_TEXTURE13);
@@ -1132,26 +1146,25 @@ void RenderContext::bindPrepassMaterialAsset(Shader &shader,
     shader.setVec2("uUvTiling", asset.uvTiling);
     shader.setFloat("uNormalStrength", asset.normalStrength);
 
-    if (asset.alphaMode == AlphaMode::Mask)
-    {
-        const GLuint baseTex = resolveMaterialTexture(asset.albedoTexture, true, project, defaultDataTexture_);
-        if (cachedBaseTex_ != baseTex)
-        {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, baseTex);
-            cachedBaseTex_ = baseTex;
-        }
-    }
-
+    // Resolve all textures before binding units (cache-miss loads touch the active GL_TEXTURE_2D unit).
+    const GLuint baseTex = asset.alphaMode == AlphaMode::Mask
+                               ? resolveMaterialTexture(asset.albedoTexture, true, project, defaultDataTexture_)
+                               : 0;
     const GLuint mrTex = resolveMaterialOrmTexture(asset, project);
+    const GLuint normalTex = resolveMaterialTexture(asset.normalTexture, false, project, defaultNormalTexture_);
+
+    if (asset.alphaMode == AlphaMode::Mask && cachedBaseTex_ != baseTex)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, baseTex);
+        cachedBaseTex_ = baseTex;
+    }
     if (cachedMrTex_ != mrTex)
     {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, mrTex);
         cachedMrTex_ = mrTex;
     }
-
-    const GLuint normalTex = resolveMaterialTexture(asset.normalTexture, false, project, defaultNormalTexture_);
     if (cachedNormalTex_ != normalTex)
     {
         glActiveTexture(GL_TEXTURE7);
@@ -1162,6 +1175,8 @@ void RenderContext::bindPrepassMaterialAsset(Shader &shader,
 
 void RenderContext::shutdown()
 {
+    clearMaterialTextureCache();
+    materialTextureCacheDirty_ = false;
     skybox_.destroy();
     lastRequestedSkyKey_.clear();
     defaultSkyHdrPath_.clear();

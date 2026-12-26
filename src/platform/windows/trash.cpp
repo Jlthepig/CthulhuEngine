@@ -200,7 +200,7 @@ bool moveToTrash(const std::filesystem::path &file)
         CoUninitialize();
     }
 
-    return ok && !std::filesystem::exists(full, error);
+    return ok && !std::filesystem::exists(full, error) && !error;
 }
 } // namespace Cthulhu::Core::Platform
 

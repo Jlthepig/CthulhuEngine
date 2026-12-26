@@ -203,7 +203,7 @@ void Audio::destroyClip(AudioClipData *clip)
 
     stopClipSounds(clip);
 
-    if (clip->hasTemplate)
+    if (g_audioReady && clip->hasTemplate)
     {
         ma_sound_uninit(&clip->sound);
     }

@@ -104,6 +104,10 @@ std::optional<FieldValue> toFieldValue(const FieldDescriptor &field,
         case FieldType::EntityRef:
             if (text)
             {
+                if (text->empty())
+                {
+                    return FieldValue{EntityId{}};
+                }
                 if (auto id = entityIdFromString(*text))
                 {
                     return FieldValue{*id};
@@ -243,6 +247,14 @@ bool SceneLoader::load(const std::string &path, Scene &scene, const Assets::Asse
         return false;
     }
 
+    const SceneSnapshot previous = scene.captureScene();
+    scene.clear();
+
+    auto failAndRestore = [&]() -> bool {
+        scene.restoreScene(previous);
+        return false;
+    };
+
     scene.setName(parsed->name);
 
     Log::Print("Loading scene: " + parsed->name, "SceneLoader", LogType::LOG_INFO);
@@ -256,7 +268,7 @@ bool SceneLoader::load(const std::string &path, Scene &scene, const Assets::Asse
             Log::Print("FAILED TO CREATE ENTITY FROM SCENE: " + entityIdToString(parsedEntity.id),
                        "SceneLoader",
                        LogType::LOG_ERROR);
-            return false;
+            return failAndRestore();
         }
     }
 
@@ -272,13 +284,13 @@ bool SceneLoader::load(const std::string &path, Scene &scene, const Assets::Asse
             Log::Print("ENTITY REFERENCES MISSING PARENT: " + entityIdToString(*parsedEntity.parentId),
                        "SceneLoader",
                        LogType::LOG_ERROR);
-            return false;
+            return failAndRestore();
         }
 
         if (!scene.setParent(parsedEntity.id, *parsedEntity.parentId))
         {
             Log::Print("FAILED TO RESTORE ENTITY HIERARCHY", "SceneLoader", LogType::LOG_ERROR);
-            return false;
+            return failAndRestore();
         }
     }
 
@@ -289,7 +301,7 @@ bool SceneLoader::load(const std::string &path, Scene &scene, const Assets::Asse
         if (!entity || !applyComponents(*entity, parsedEntity, *scene.getComponentRegistry(), registry, true))
         {
             Log::Print("FAILED TO LOAD COMPONENTS OF: " + parsedEntity.name, "SceneLoader", LogType::LOG_ERROR);
-            return false;
+            return failAndRestore();
         }
     }
 
@@ -299,13 +311,13 @@ bool SceneLoader::load(const std::string &path, Scene &scene, const Assets::Asse
         if (!entity || !applyComponents(*entity, parsedEntity, *scene.getComponentRegistry(), registry, false))
         {
             Log::Print("FAILED TO LOAD COMPONENTS OF: " + parsedEntity.name, "SceneLoader", LogType::LOG_ERROR);
-            return false;
+            return failAndRestore();
         }
     }
 
     if (!restoreSiblingOrders(parsed->entities, scene))
     {
-        return false;
+        return failAndRestore();
     }
 
     scene.setDirectionalLight(parsed->directionalLight);
@@ -315,6 +327,7 @@ bool SceneLoader::load(const std::string &path, Scene &scene, const Assets::Asse
         scene.addPointLight(pl);
     }
 
+    scene.markClean();
     return true;
 }
 } // namespace Cthulhu::Scene

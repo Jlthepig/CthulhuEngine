@@ -158,6 +158,7 @@ bool Engine::init(const std::filesystem::path &projectFilePath, bool maximised)
     if (!executableDirectory)
     {
         Log::Print("FAILED TO DETERMINE EXECUTABLE DIRECTORY", "ENGINE", LogType::LOG_ERROR);
+        shutdown();
         return false;
     }
 
@@ -166,6 +167,7 @@ bool Engine::init(const std::filesystem::path &projectFilePath, bool maximised)
     if (!std::filesystem::is_directory(engineResourceRoot))
     {
         Log::Print("ENGINE RESOURCE DIRECTORY NOT FOUND: " + engineResourceRoot.string(), "ENGINE", LogType::LOG_ERROR);
+        shutdown();
         return false;
     }
 
@@ -174,6 +176,7 @@ bool Engine::init(const std::filesystem::path &projectFilePath, bool maximised)
     if (!glfwInit())
     {
         Log::Print("CANNOT INITIALIZE GLFW", "ENGINE", LogType::LOG_ERROR);
+        shutdown();
         return false;
     }
     else

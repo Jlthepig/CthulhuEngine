@@ -46,10 +46,6 @@ struct PhysicsConfig
     int collisionSteps{1};
     int maxStepsPerUpdate{16};
     float maxDeltaTime{0.25f};
-    float groundWidth{100.0f};
-    float groundHeight{0.5f};
-    float groundDepth{100.0f};
-    float groundFriction{0.8f};
 };
 
 class PhysicsWorld

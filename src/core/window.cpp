@@ -12,7 +12,7 @@ using KalaHeaders::KalaLog::LogType;
 
 namespace Cthulhu::Core
 {
-static std::vector<unique_ptr<Window>> windowContainer;
+static std::vector<std::unique_ptr<Window>> windowContainer;
 
 Window::~Window()
 {
@@ -154,7 +154,9 @@ void Window::setWindowMode(WindowMode newMode)
         }
         case WindowMode::Borderless: {
             GLFWmonitor *monitor = getCurrentMonitor();
-            const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+            const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+            if (!monitor || !mode)
+                return;
             glfwSetWindowMonitor(glfWwindow, monitor, 0, 0, mode->width, mode->height, 0);
             glfwSetWindowAttrib(glfWwindow, GLFW_DECORATED, GLFW_FALSE);
             // update state
@@ -163,7 +165,9 @@ void Window::setWindowMode(WindowMode newMode)
         }
         case WindowMode::ExclusiveFullscreen: {
             GLFWmonitor *monitor = getCurrentMonitor();
-            const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+            const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+            if (!monitor || !mode)
+                return;
             glfwSetWindowMonitor(glfWwindow, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
             // update state
             windowSize = glm::vec2(mode->width, mode->height);

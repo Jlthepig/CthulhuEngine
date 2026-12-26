@@ -313,6 +313,27 @@ bool ComponentRegistry::apply(flecs::entity entity, const std::vector<ComponentS
         return false;
     }
 
+    auto isValidSnapshotValue = [](const FieldDescriptor &fd, const FieldValue &value) -> bool {
+        if (!fieldValueMatches(fd.type, value))
+            return false;
+        switch (fd.type)
+        {
+            case FieldType::Float:
+                return std::isfinite(std::get<float>(value));
+            case FieldType::Vec3:
+            case FieldType::Color: {
+                const auto &v = std::get<glm::vec3>(value);
+                return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+            }
+            case FieldType::Enum: {
+                const int idx = std::get<int>(value);
+                return idx >= 0 && idx < static_cast<int>(fd.enumNames.size());
+            }
+            default:
+                return true;
+        }
+    };
+
     for (const auto &c : components)
     {
         const ComponentDescriptor *d = find(c.component);
@@ -331,7 +352,7 @@ bool ComponentRegistry::apply(flecs::entity entity, const std::vector<ComponentS
         for (const auto &f : c.fields)
         {
             const FieldDescriptor *fd = findField(*d, f.field);
-            if (!fd || !fieldValueMatches(fd->type, f.value))
+            if (!fd || !isValidSnapshotValue(*fd, f.value))
             {
                 Log::Print("SNAPSHOT HAS BAD FIELD: " + c.component + "." + f.field, "Components", LogType::LOG_ERROR);
                 return false;

@@ -1,4 +1,7 @@
 #include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
 #include <string>
 
 #include "log_utils.hpp"
@@ -51,6 +54,9 @@ bool ProjectWriter::write(const std::filesystem::path &path, const ProjectConfig
         Log::Print("FAILED TO OPEN TEMPORARY PROJECT FILE", "ProjectWriter", LogType::LOG_ERROR);
         return false;
     }
+
+    file.imbue(std::locale::classic());
+    file << std::setprecision(std::numeric_limits<float>::max_digits10);
 
     file << "name = \"" << escapeString(config.name) << "\"\n\n";
     file << "windowWidth = " << config.windowWidth << '\n';

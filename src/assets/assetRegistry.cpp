@@ -22,23 +22,33 @@ constexpr int64_t REGISTRY_FORMAT_VERSION = 1;
 
 std::string escapeJson(std::string_view text)
 {
+    static constexpr char hex[] = "0123456789abcdef";
     std::string out;
     out.reserve(text.size());
     for (char c : text)
     {
+        const auto byte = static_cast<unsigned char>(c);
         switch (c)
         {
-            case '"':
-                out += "\\\"";
-                break;
-            case '\\':
-                out += "\\\\";
-                break;
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
             default:
-                if (static_cast<unsigned char>(c) >= 0x20)
+                if (byte < 0x20)
+                {
+                    out += "\\u00";
+                    out += hex[(byte >> 4) & 0xF];
+                    out += hex[byte & 0xF];
+                }
+                else
                 {
                     out += c;
                 }
+                break;
         }
     }
     return out;
@@ -162,6 +172,19 @@ bool AssetRegistry::save() const
     });
 
     // preventing a mid write crash to corrupt registry
+    std::error_code dirError;
+    if (!file.parent_path().empty())
+    {
+        std::filesystem::create_directories(file.parent_path(), dirError);
+        if (dirError)
+        {
+            Log::Print("FAILED TO CREATE DIRECTORY FOR ASSET REGISTRY: " + file.string(),
+                       "AssetRegistry",
+                       LogType::LOG_ERROR);
+            return false;
+        }
+    }
+
     auto temp = file;
     temp += ".tmp";
     {
@@ -193,6 +216,9 @@ bool AssetRegistry::save() const
         if (!out.good())
         {
             Log::Print("FAILED WHILE WRITING ASSET REGISTRY", "AssetRegistry", LogType::LOG_ERROR);
+            out.close();
+            std::error_code cleanupError;
+            std::filesystem::remove(temp, cleanupError);
             return false;
         }
     }

@@ -10,6 +10,11 @@ namespace Cthulhu::Rendering
 class PointLightShadowMap
 {
   public:
+    PointLightShadowMap() = default;
+    ~PointLightShadowMap() { destroy(); }
+    PointLightShadowMap(const PointLightShadowMap &) = delete;
+    PointLightShadowMap &operator=(const PointLightShadowMap &) = delete;
+
     void init(unsigned int width, unsigned int height, const std::filesystem::path &engineResourceRoot);
     void configure(unsigned int resolution);
     std::size_t ensureCapacity(std::size_t requestedCubeCount);

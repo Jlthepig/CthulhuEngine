@@ -8,9 +8,6 @@
 
 #include "entityId.hpp"
 
-using std::make_unique;
-using std::unique_ptr;
-
 namespace Cthulhu::Scene
 {
 

@@ -15,6 +15,11 @@ namespace Cthulhu::Rendering
 class SpotLightShadowMap
 {
   public:
+    SpotLightShadowMap() = default;
+    ~SpotLightShadowMap() { destroy(); }
+    SpotLightShadowMap(const SpotLightShadowMap &) = delete;
+    SpotLightShadowMap &operator=(const SpotLightShadowMap &) = delete;
+
     void init(unsigned int resolution, const std::filesystem::path &engineResourceRoot);
     void configure(unsigned int resolution);
     std::size_t ensureCapacity(std::size_t requestedSpotCount);

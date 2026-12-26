@@ -105,6 +105,30 @@ bool Texture::loadPackedORM(const std::filesystem::path &ormPath,
         unsigned char *pixels = nullptr;
         int w = 0;
         int h = 0;
+        DecodedImage() = default;
+        DecodedImage(const DecodedImage &) = delete;
+        DecodedImage &operator=(const DecodedImage &) = delete;
+        DecodedImage(DecodedImage &&other) noexcept : pixels(other.pixels), w(other.w), h(other.h)
+        {
+            other.pixels = nullptr;
+            other.w = 0;
+            other.h = 0;
+        }
+        DecodedImage &operator=(DecodedImage &&other) noexcept
+        {
+            if (this != &other)
+            {
+                if (pixels)
+                    stbi_image_free(pixels);
+                pixels = other.pixels;
+                w = other.w;
+                h = other.h;
+                other.pixels = nullptr;
+                other.w = 0;
+                other.h = 0;
+            }
+            return *this;
+        }
         ~DecodedImage()
         {
             if (pixels)

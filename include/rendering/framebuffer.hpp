@@ -7,6 +7,11 @@ namespace Cthulhu::Rendering
 class Framebuffer
 {
   public:
+    Framebuffer() = default;
+    ~Framebuffer() { destroy(); }
+    Framebuffer(const Framebuffer &) = delete;
+    Framebuffer &operator=(const Framebuffer &) = delete;
+
     bool create(unsigned int width, unsigned int height, GLenum colorInternalFormat = GL_RGBA16F, bool withDepthStencil = true);
     bool resize(unsigned int width, unsigned int height);
     void bind();

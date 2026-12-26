@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -175,6 +176,7 @@ bool saveWeaponDefinitionFile(const std::filesystem::path &filePath, const Weapo
             return false;
         }
 
+        out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<float>::max_digits10);
         out << "{\n"
             << "    \"format_version\": " << WEAPON_DEFINITION_FORMAT_VERSION << ",\n"
