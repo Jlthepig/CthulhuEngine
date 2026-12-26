@@ -6,10 +6,12 @@
 
 Cthulhu is a custom 3D game engine written in **C++** for the sole purpose of building **first-person shooter games**.
 
-The long-term goal is to create a serious, editor-driven FPS engine with a focused scope rather than a general-purpose engine.  
+The ultimate vision is to create a serious, editor-driven FPS engine with a focused scope rather than a general-purpose engine.  
 This will allow Cthulhu to excel at its job.
 
 I plan to work on this until my last breath.
+
+Cthulhu will ultimately pave the way for making my greatest masterpiece! 
 
 I'm currently 16 years old.
 
