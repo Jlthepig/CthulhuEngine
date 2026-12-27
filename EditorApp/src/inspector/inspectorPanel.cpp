@@ -133,6 +133,21 @@ void styleCompactSlider(Context &ctx, NodeHandle slider, const EditorThemeSpec &
     style.disabled.border = spec.base.textDisabled.withAlpha(0.35f);
 }
 
+bool fieldValuesEqual(const Scene::FieldValue &a, const Scene::FieldValue &b)
+{
+    if (a.index() != b.index())
+        return false;
+    if (const auto *fa = std::get_if<float>(&a))
+        return std::fabs(*fa - std::get<float>(b)) <= 1e-4f;
+    if (const auto *va = std::get_if<glm::vec3>(&a))
+    {
+        const glm::vec3 &vb = std::get<glm::vec3>(b);
+        return std::fabs(va->x - vb.x) <= 1e-4f && std::fabs(va->y - vb.y) <= 1e-4f &&
+               std::fabs(va->z - vb.z) <= 1e-4f;
+    }
+    return a == b;
+}
+
 Color transformAxisColor(std::size_t axis, const EditorThemeSpec &spec)
 {
     if (axis == 0)
@@ -348,6 +363,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
     addComponentButton = {};
     bindings.clear();
     removeBindings.clear();
+    resetBindings.clear();
     sections.clear();
     const EditorThemeSpec &spec = *themeSpec;
     componentNames.clear();
@@ -584,13 +600,25 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                                     std::move(options)});
             };
 
+            const auto addReset = [&](NodeHandle targetRow, bool hasSlider = false) {
+                if (!field.defaultValue)
+                    return;
+                auto [btn, icon] = createResetButton(ctx, targetRow, spec, hasSlider);
+                const bool show = !engine.isPlaying() && !fieldValuesEqual(*currentValue, *field.defaultValue);
+                ctx.setVisible(btn, show);
+                ctx.setEnabled(btn, !engine.isPlaying());
+                resetBindings.push_back({btn, icon, component.name, field.name, *field.defaultValue});
+            };
+
             // Boolean controls
             if (field.type == Scene::FieldType::Bool)
             {
-                const NodeHandle control = ctx.createCheckbox(row(fieldLabel), "", std::get<bool>(*currentValue));
+                const NodeHandle boolRow = row(fieldLabel);
+                const NodeHandle control = ctx.createCheckbox(boolRow, "", std::get<bool>(*currentValue));
                 fitInspectorControl(ctx, control);
                 styleCheckboxControl(ctx, control, spec);
                 bind(control, 0);
+                addReset(boolRow);
                 continue;
             }
 
@@ -717,16 +745,19 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 {
                     addNumeric(numericRow, static_cast<double>(std::get<int>(*currentValue)), 0);
                 }
+                addReset(numericRow, showSlider);
                 continue;
             }
 
             // Text controls
             if (field.type == Scene::FieldType::String)
             {
-                const NodeHandle control = ctx.createTextInput(row(fieldLabel), std::get<std::string>(*currentValue));
+                const NodeHandle textRow = row(fieldLabel);
+                const NodeHandle control = ctx.createTextInput(textRow, std::get<std::string>(*currentValue));
                 fitInspectorControl(ctx, control);
                 styleInputField(ctx, control, spec);
                 bind(control, 0);
+                addReset(textRow);
                 continue;
             }
 
@@ -767,7 +798,8 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
             }
 
             const int selectedIndex = findChoiceIndex(options, *currentValue);
-            const NodeHandle control = ctx.createComboBox(row(fieldLabel), labels, selectedIndex);
+            const NodeHandle choiceRow = row(fieldLabel);
+            const NodeHandle control = ctx.createComboBox(choiceRow, labels, selectedIndex);
             fitInspectorControl(ctx, control);
             const bool isMissing = selectedIndex >= 0 && static_cast<std::size_t>(selectedIndex) < labels.size() &&
                                    labelIndicatesMissing(labels[static_cast<std::size_t>(selectedIndex)]);
@@ -810,6 +842,7 @@ void InspectorPanel::rebuild(Context &ctx, Engine &engine, Scene::Scene *scene)
                 iconLayout.maxSize = Vec2{IconSize, IconSize};
             }
             bind(control, 0, std::move(options), editButton, editIcon);
+            addReset(choiceRow);
         }
     }
 

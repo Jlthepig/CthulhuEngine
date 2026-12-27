@@ -58,6 +58,7 @@ struct FieldDescriptor
     float sliderMin = 0.0f;
     float sliderMax = 0.0f;
     FieldHint hint = FieldHint::None;
+    std::optional<FieldValue> defaultValue;
 
     std::vector<std::string> enumNames;
     Assets::AssetType assetType = Assets::AssetType::Unknown;
@@ -133,13 +134,9 @@ class ComponentRegistry
                                         float step = 0.0f);
 
 template <typename T, auto Member>
-[[nodiscard]] FieldDescriptor makeField(std::string name,
-                                        FieldType type,
-                                        float min = 0.0f,
-                                        float max = 0.0f,
-                                        float step = 0.0f)
+[[nodiscard]] FieldDescriptor makeField(std::string name, FieldType type, float min = 0.0f, float max = 0.0f, float step = 0.0f)
 {
-    return makeField(
+    auto field = makeField(
         std::move(name),
         type,
         [](flecs::entity entity) -> FieldValue { return entity.get<T>().*Member; },
@@ -152,6 +149,8 @@ template <typename T, auto Member>
         min,
         max,
         step);
+    field.defaultValue = FieldValue{T{}.*Member};
+    return field;
 }
 
 template <typename T> [[nodiscard]] ComponentDescriptor makeComponentDescriptor(std::string name)

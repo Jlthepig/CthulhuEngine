@@ -311,6 +311,39 @@ void styleGhostButton(Context &ctx, NodeHandle button, const EditorThemeSpec &sp
     style.disabled.text = spec.base.textDisabled;
 }
 
+IconButton createResetButton(Context &ctx,
+                             NodeHandle parent,
+                             const EditorThemeSpec &spec,
+                             bool alignTop)
+{
+    IconButton result;
+    result.button = ctx.createButton(parent, "");
+    ctx.setTooltip(result.button, "Reset to default");
+
+    auto layout = ctx.layoutStyle(result.button);
+    layout.mode = LayoutMode::Horizontal;
+    layout.padding = Padding{};
+    layout.horizontalAlignment = Alignment::Center;
+    layout.verticalAlignment = alignTop ? Alignment::Start : Alignment::Center;
+    layout.minSize = Vec2{20.0f, ControlHeight};
+    layout.preferredSize = Vec2{20.0f, ControlHeight};
+    layout.maxSize = Vec2{20.0f, ControlHeight};
+
+    result.icon = ctx.createIcon(result.button, "refresh");
+    ctx.setIconSize(result.icon, SmallIconSize);
+    styleResetButton(ctx, result, spec);
+    return result;
+}
+
+void styleResetButton(Context &ctx, const IconButton &reset, const EditorThemeSpec &spec)
+{
+    if (!ctx.isValid(reset.button))
+        return;
+    styleGhostButton(ctx, reset.button, spec);
+    ctx.style(reset.button).focusRing = FocusRingStyle{};
+    ctx.setIconColor(reset.icon, spec.base.textMuted);
+}
+
 void styleButtonRole(Context &ctx, NodeHandle button, ButtonRole role, const EditorThemeSpec &spec)
 {
     const Theme &theme = spec.base;

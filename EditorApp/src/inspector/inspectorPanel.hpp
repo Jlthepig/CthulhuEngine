@@ -129,7 +129,16 @@ class InspectorPanel
         octogui::NodeHandle button{};
         std::string component;
     };
+    struct ResetBinding
+    {
+        octogui::NodeHandle button{};
+        octogui::NodeHandle icon{};
+        std::string component;
+        std::string field;
+        Scene::FieldValue defaultValue{};
+    };
 
+    std::vector<ResetBinding> resetBindings;
     std::vector<RemoveBinding> removeBindings;
     std::vector<octogui::NodeHandle> labelNodes;
     octogui::NodeHandle entityNameLabel{};

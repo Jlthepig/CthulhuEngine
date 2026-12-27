@@ -69,6 +69,15 @@ void styleGhostButton(octogui::Context &ctx,
                       octogui::NodeHandle button,
                       const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Dark));
 
+IconButton createResetButton(octogui::Context &ctx,
+                             octogui::NodeHandle parent,
+                             const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Dark),
+                             bool alignTop = false);
+
+void styleResetButton(octogui::Context &ctx,
+                      const IconButton &reset,
+                      const EditorThemeSpec &spec = editorThemeSpec(EditorThemeId::Dark));
+
 enum class ButtonRole
 {
     Neutral, // standard raised button

@@ -7,6 +7,7 @@
 
 #include "OctoGui/Context.h"
 #include "editorTheme.hpp"
+#include "editorPanels.hpp"
 #include "projectRendering.hpp"
 
 namespace Cthulhu::Scribe
@@ -39,6 +40,7 @@ class ProjectRenderingEditor
     using Context = octogui::Context;
 
     void syncControls(Context &ctx);
+    void syncResetButtons(Context &ctx, bool canEdit);
 
     Project::ProjectRenderingSettings saved{};
     Project::ProjectRenderingSettings draft{};
@@ -52,6 +54,7 @@ class ProjectRenderingEditor
     Handle ssaoQualityCombo{};
     Handle ssrQualityCombo{};
     std::array<Handle, 3> clearColorInputs{};
+    std::array<IconButton, 9> resetButtons{};
     Handle revertButton{};
     Handle noticeLabel{};
 

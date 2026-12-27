@@ -72,6 +72,7 @@ class MaterialAssetEditor final : public AssetEditor
     void recompileAndPreview(octogui::Context &ctx, Engine &engine);
     void refreshTextureChoices(octogui::Context &ctx, Engine &engine);
     void syncDetailsFromSelection(octogui::Context &ctx);
+    void syncResetButtons(octogui::Context &ctx, bool canEdit);
     void syncDraftFromDetails(octogui::Context &ctx, Engine &engine);
     [[nodiscard]] Assets::MaterialGraphNode *findSelectedDataNode() noexcept;
     [[nodiscard]] bool isOutputPinConnected(uint32_t pinIndex) const noexcept;
@@ -135,6 +136,7 @@ class MaterialAssetEditor final : public AssetEditor
     std::array<octogui::NodeHandle, 3> emissiveColorInputs{};
     octogui::NodeHandle emissiveIntensityInput{};
     std::array<octogui::NodeHandle, 2> uvTilingInputs{};
+    std::array<IconButton, 11> resetButtons{};
 
     // Selected node controls
     octogui::NodeHandle nodeNameRow{}, nodeNameInput{};

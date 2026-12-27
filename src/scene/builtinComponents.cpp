@@ -65,6 +65,7 @@ ComponentDescriptor describePhysics()
             e.set(c);
         });
     type.enumNames = {"Static", "Dynamic"}; // HAS TO match PhysicsBodyType order >> IMPORTANT
+    type.defaultValue = FieldValue{static_cast<int>(PhysicsComponent{}.type)};
     d.fields.push_back(std::move(type));
 
     d.fields.push_back(
@@ -282,6 +283,7 @@ FieldDescriptor makeEnumField(std::string name, std::vector<std::string> enumNam
             e.modified<Component>();
         });
     field.enumNames = std::move(enumNames);
+    field.defaultValue = FieldValue{static_cast<int>(Component{}.*Member)};
     return field;
 }
 

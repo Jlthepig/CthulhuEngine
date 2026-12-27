@@ -358,12 +358,15 @@ void MaterialAssetEditor::build(Context &ctx, NodeHandle parent)
         styleInputField(ctx, alphaModeCombo, spec);
         ctx.layoutStyle(alphaModeCombo).preferredSize = Vec2{0.0f, ControlHeight};
         ctx.layoutStyle(alphaModeCombo).maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
+        resetButtons[0] = createResetButton(ctx, r1, spec);
 
         const NodeHandle r2 = addRow(ctx, surfaceSection.body, "Alpha Cutoff", fieldLabels);
         alphaCutoffInput = addFloatBox(ctx, r2, draft.alphaCutoff, 0.0, 1.0, 0.05, spec);
+        resetButtons[1] = createResetButton(ctx, r2, spec);
 
         const NodeHandle r3 = addRow(ctx, surfaceSection.body, "Double Sided", fieldLabels);
         doubleSidedCheck = ctx.createCheckbox(r3, "", draft.doubleSided);
+        resetButtons[2] = createResetButton(ctx, r3, spec);
     }
 
     // 3. Manual Fallbacks (used when Output pin is unconnected)
@@ -372,29 +375,37 @@ void MaterialAssetEditor::build(Context &ctx, NodeHandle parent)
         const NodeHandle rBase = addRow(ctx, manualSection.body, "Base Color", fieldLabels);
         for (std::size_t i = 0; i < 4; ++i)
             baseColorInputs[i] = addFloatBox(ctx, rBase, draft.baseColorFactor[static_cast<int>(i)], 0.0, 10.0, 0.05, spec, 38.0f);
+        resetButtons[3] = createResetButton(ctx, rBase, spec);
 
         const NodeHandle rMet = addRow(ctx, manualSection.body, "Metallic", fieldLabels);
         metallicInput = addFloatBox(ctx, rMet, draft.metallicFactor, 0.0, 1.0, 0.05, spec);
+        resetButtons[4] = createResetButton(ctx, rMet, spec);
 
         const NodeHandle rRgh = addRow(ctx, manualSection.body, "Roughness", fieldLabels);
         roughnessInput = addFloatBox(ctx, rRgh, draft.roughnessFactor, 0.0, 1.0, 0.05, spec);
+        resetButtons[5] = createResetButton(ctx, rRgh, spec);
 
         const NodeHandle rAo = addRow(ctx, manualSection.body, "AO Strength", fieldLabels);
         aoStrengthInput = addFloatBox(ctx, rAo, draft.aoStrength, 0.0, 1.0, 0.05, spec);
+        resetButtons[6] = createResetButton(ctx, rAo, spec);
 
         const NodeHandle rNorm = addRow(ctx, manualSection.body, "Normal Strength", fieldLabels);
         normalStrengthInput = addFloatBox(ctx, rNorm, draft.normalStrength, 0.0, 10.0, 0.05, spec);
+        resetButtons[7] = createResetButton(ctx, rNorm, spec);
 
         const NodeHandle rEm = addRow(ctx, manualSection.body, "Emissive RGB", fieldLabels);
         for (std::size_t i = 0; i < 3; ++i)
             emissiveColorInputs[i] = addFloatBox(ctx, rEm, draft.emissiveColor[static_cast<int>(i)], 0.0, 10.0, 0.05, spec, 44.0f);
+        resetButtons[8] = createResetButton(ctx, rEm, spec);
 
         const NodeHandle rEmI = addRow(ctx, manualSection.body, "Emissive Power", fieldLabels);
         emissiveIntensityInput = addFloatBox(ctx, rEmI, draft.emissiveIntensity, 0.0, 100.0, 0.1, spec);
+        resetButtons[9] = createResetButton(ctx, rEmI, spec);
 
         const NodeHandle rUv = addRow(ctx, manualSection.body, "UV Tiling", fieldLabels);
         uvTilingInputs[0] = addFloatBox(ctx, rUv, draft.uvTiling.x, 0.001, 1000.0, 0.1, spec, 54.0f);
         uvTilingInputs[1] = addFloatBox(ctx, rUv, draft.uvTiling.y, 0.001, 1000.0, 0.1, spec, 54.0f);
+        resetButtons[10] = createResetButton(ctx, rUv, spec);
     }
 
     rebuildGraphWidget(ctx);
@@ -406,6 +417,8 @@ void MaterialAssetEditor::applyTheme(Context &ctx, const EditorThemeSpec &spec)
     styleComponentSection(ctx, nodeSection, spec);
     styleComponentSection(ctx, surfaceSection, spec);
     styleComponentSection(ctx, manualSection, spec);
+    for (const auto &reset : resetButtons)
+        styleResetButton(ctx, reset, spec);
     for (NodeHandle lbl : fieldLabels)
     {
         if (ctx.isValid(lbl))
@@ -831,6 +844,41 @@ void MaterialAssetEditor::syncDetailsFromSelection(Context &ctx)
     syncingUi = false;
 }
 
+void MaterialAssetEditor::syncResetButtons(Context &ctx, bool canEdit)
+{
+    const Assets::MaterialAsset defaults{};
+    const auto vec4Diff = [](const glm::vec4 &a, const glm::vec4 &b) {
+        return glm::length(a - b) > 1e-4f;
+    };
+    const auto vec3Diff = [](const glm::vec3 &a, const glm::vec3 &b) {
+        return glm::length(a - b) > 1e-4f;
+    };
+    const auto vec2Diff = [](const glm::vec2 &a, const glm::vec2 &b) {
+        return glm::length(a - b) > 1e-4f;
+    };
+    const std::array<bool, 11> modified{
+        draft.alphaMode != defaults.alphaMode,
+        std::fabs(draft.alphaCutoff - defaults.alphaCutoff) > 1e-4f,
+        draft.doubleSided != defaults.doubleSided,
+        !isOutputPinConnected(0) && vec4Diff(draft.baseColorFactor, defaults.baseColorFactor),
+        !isOutputPinConnected(1) && std::fabs(draft.metallicFactor - defaults.metallicFactor) > 1e-4f,
+        !isOutputPinConnected(2) && std::fabs(draft.roughnessFactor - defaults.roughnessFactor) > 1e-4f,
+        !isOutputPinConnected(3) && std::fabs(draft.aoStrength - defaults.aoStrength) > 1e-4f,
+        !isOutputPinConnected(4) && std::fabs(draft.normalStrength - defaults.normalStrength) > 1e-4f,
+        !isOutputPinConnected(5) && vec3Diff(draft.emissiveColor, defaults.emissiveColor),
+        !isOutputPinConnected(5) && std::fabs(draft.emissiveIntensity - defaults.emissiveIntensity) > 1e-4f,
+        !isOutputPinConnected(6) && vec2Diff(draft.uvTiling, defaults.uvTiling),
+    };
+
+    for (std::size_t i = 0; i < resetButtons.size(); ++i)
+    {
+        if (!ctx.isValid(resetButtons[i].button))
+            continue;
+        ctx.setVisible(resetButtons[i].button, canEdit && modified[i]);
+        ctx.setEnabled(resetButtons[i].button, canEdit);
+    }
+}
+
 void MaterialAssetEditor::syncDraftFromDetails(Context &ctx, Engine &engine)
 {
     if (syncingUi)
@@ -1010,6 +1058,7 @@ void MaterialAssetEditor::update(Context &ctx, Engine &engine, Scribe::Session &
     updateSectionToggle(ctx, nodeSection);
     updateSectionToggle(ctx, surfaceSection);
     updateSectionToggle(ctx, manualSection);
+    syncResetButtons(ctx, canEdit);
 
     ctx.setEnabled(graphWidget, canEdit);
     ctx.setEnabled(addTexBtn, canEdit);
@@ -1025,6 +1074,34 @@ void MaterialAssetEditor::update(Context &ctx, Engine &engine, Scribe::Session &
 
     if (canEdit)
     {
+        const Assets::MaterialAsset defaults{};
+        for (std::size_t i = 0; i < resetButtons.size(); ++i)
+        {
+            if (!ctx.isEnabled(resetButtons[i].button))
+                continue;
+            if (!ctx.isClicked(resetButtons[i].button))
+                continue;
+
+            switch (i)
+            {
+                case 0: draft.alphaMode = defaults.alphaMode; break;
+                case 1: draft.alphaCutoff = defaults.alphaCutoff; break;
+                case 2: draft.doubleSided = defaults.doubleSided; break;
+                case 3: draft.baseColorFactor = defaults.baseColorFactor; break;
+                case 4: draft.metallicFactor = defaults.metallicFactor; break;
+                case 5: draft.roughnessFactor = defaults.roughnessFactor; break;
+                case 6: draft.aoStrength = defaults.aoStrength; break;
+                case 7: draft.normalStrength = defaults.normalStrength; break;
+                case 8: draft.emissiveColor = defaults.emissiveColor; break;
+                case 9: draft.emissiveIntensity = defaults.emissiveIntensity; break;
+                case 10: draft.uvTiling = defaults.uvTiling; break;
+            }
+            syncDetailsFromSelection(ctx);
+            recompileAndPreview(ctx, engine);
+            syncResetButtons(ctx, canEdit);
+            return;
+        }
+
         if (ctx.isClicked(addTexBtn))
             spawnNode(ctx, Assets::MaterialNodeKind::TextureSample, Vec2{120.0f, 120.0f}, engine);
         else if (ctx.isClicked(addScalarBtn))
@@ -1182,6 +1259,7 @@ void MaterialAssetEditor::update(Context &ctx, Engine &engine, Scribe::Session &
     {
         syncDraftFromDetails(ctx, engine);
     }
+    syncResetButtons(ctx, canEdit);
 }
 
 bool MaterialAssetEditor::save(Context &ctx, Engine &, Scribe::Session &session, std::string &error)

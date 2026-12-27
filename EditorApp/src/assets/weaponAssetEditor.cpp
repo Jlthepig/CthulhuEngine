@@ -51,7 +51,8 @@ NodeHandle addNumericField(Context &ctx,
                            double maxValue,
                            double step,
                            const EditorThemeSpec &spec,
-                           NodeHandle &labelOut)
+                           NodeHandle &labelOut,
+                           IconButton &resetOut)
 {
     const NodeHandle row = addFieldRow(ctx, parent, labelText, labelOut);
     const NodeHandle input = ctx.createNumericInput(row, initialValue, type);
@@ -64,6 +65,7 @@ NodeHandle addNumericField(Context &ctx,
     layout.minSize = Vec2{110.0f, ControlHeight};
     layout.preferredSize = Vec2{0.0f, ControlHeight};
     layout.maxSize = Vec2{InfiniteLayoutSize, ControlHeight};
+    resetOut = createResetButton(ctx, row, spec);
     return input;
 }
 
@@ -163,7 +165,8 @@ void WeaponAssetEditor::build(Context &ctx, NodeHandle parent)
                                     1000.0,
                                     0.5,
                                     spec,
-                                    fieldLabels[0]);
+                                    fieldLabels[0],
+                                    resetButtons[0]);
     maxRangeInput = addNumericField(ctx,
                                     combatSection.body,
                                     "Max Range (m)",
@@ -173,7 +176,8 @@ void WeaponAssetEditor::build(Context &ctx, NodeHandle parent)
                                     10000.0,
                                     5.0,
                                     spec,
-                                    fieldLabels[1]);
+                                    fieldLabels[1],
+                                    resetButtons[1]);
     damageInput = addNumericField(ctx,
                                   combatSection.body,
                                   "Damage",
@@ -183,7 +187,8 @@ void WeaponAssetEditor::build(Context &ctx, NodeHandle parent)
                                   100000.0,
                                   1.0,
                                   spec,
-                                  fieldLabels[2]);
+                                  fieldLabels[2],
+                                  resetButtons[2]);
 
     ammoSection = createComponentSection(ctx, detailsScroll, "sliders", "Ammunition", false, spec);
     magazineSizeInput = addNumericField(ctx,
@@ -195,7 +200,8 @@ void WeaponAssetEditor::build(Context &ctx, NodeHandle parent)
                                         10000.0,
                                         1.0,
                                         spec,
-                                        fieldLabels[3]);
+                                        fieldLabels[3],
+                                        resetButtons[3]);
     startingReserveInput = addNumericField(ctx,
                                            ammoSection.body,
                                            "Starting Reserve",
@@ -205,7 +211,8 @@ void WeaponAssetEditor::build(Context &ctx, NodeHandle parent)
                                            100000.0,
                                            5.0,
                                            spec,
-                                           fieldLabels[4]);
+                                           fieldLabels[4],
+                                           resetButtons[4]);
     reloadTimeInput = addNumericField(ctx,
                                       ammoSection.body,
                                       "Reload Time (s)",
@@ -215,7 +222,8 @@ void WeaponAssetEditor::build(Context &ctx, NodeHandle parent)
                                       60.0,
                                       0.1,
                                       spec,
-                                      fieldLabels[5]);
+                                      fieldLabels[5],
+                                      resetButtons[5]);
 
     // Right column: compact live Derived Stats summary card
     const NodeHandle statsColumn = ctx.createContainer(parent);
@@ -288,6 +296,8 @@ void WeaponAssetEditor::applyTheme(Context &ctx, const EditorThemeSpec &spec)
 {
     styleComponentSection(ctx, combatSection, spec);
     styleComponentSection(ctx, ammoSection, spec);
+    for (const auto &reset : resetButtons)
+        styleResetButton(ctx, reset, spec);
 
     for (NodeHandle label : fieldLabels)
         ctx.style(label).all.text = spec.base.textMuted;
@@ -313,6 +323,27 @@ void WeaponAssetEditor::applyTheme(Context &ctx, const EditorThemeSpec &spec)
         ctx.style(val).all.text = spec.base.text;
 }
 
+void WeaponAssetEditor::syncResetButtons(Context &ctx, bool canEdit)
+{
+    const Assets::WeaponDefinition defaults{};
+    const std::array<bool, 6> modified{
+        std::fabs(draft.fireRate - defaults.fireRate) > 1e-4f,
+        std::fabs(draft.maxRange - defaults.maxRange) > 1e-4f,
+        std::fabs(draft.damage - defaults.damage) > 1e-4f,
+        draft.magazineSize != defaults.magazineSize,
+        draft.startingReserve != defaults.startingReserve,
+        std::fabs(draft.reloadTime - defaults.reloadTime) > 1e-4f,
+    };
+
+    for (std::size_t i = 0; i < resetButtons.size(); ++i)
+    {
+        if (!ctx.isValid(resetButtons[i].button))
+            continue;
+        ctx.setVisible(resetButtons[i].button, canEdit && modified[i]);
+        ctx.setEnabled(resetButtons[i].button, canEdit);
+    }
+}
+
 void WeaponAssetEditor::update(Context &ctx, Engine &, Scribe::Session &, bool canEdit)
 {
     updateSectionToggle(ctx, combatSection);
@@ -322,19 +353,45 @@ void WeaponAssetEditor::update(Context &ctx, Engine &, Scribe::Session &, bool c
          {fireRateInput, maxRangeInput, damageInput, magazineSizeInput, startingReserveInput, reloadTimeInput})
         ctx.setEnabled(input, canEdit);
 
+    syncResetButtons(ctx, canEdit);
     if (!canEdit)
         return;
+
+    const Assets::WeaponDefinition defaults{};
+    for (std::size_t i = 0; i < resetButtons.size(); ++i)
+    {
+        if (!ctx.isEnabled(resetButtons[i].button))
+            continue;
+        if (!ctx.isClicked(resetButtons[i].button))
+            continue;
+
+        switch (i)
+        {
+            case 0: draft.fireRate = defaults.fireRate; break;
+            case 1: draft.maxRange = defaults.maxRange; break;
+            case 2: draft.damage = defaults.damage; break;
+            case 3: draft.magazineSize = defaults.magazineSize; break;
+            case 4: draft.startingReserve = defaults.startingReserve; break;
+            case 5: draft.reloadTime = defaults.reloadTime; break;
+        }
+        syncInputsFromDraft(ctx);
+        refreshDerivedStats(ctx);
+        syncResetButtons(ctx, canEdit);
+        return;
+    }
 
     const Assets::WeaponDefinition previous = draft;
     syncDraftFromInputs(ctx);
     if (draft != previous)
         refreshDerivedStats(ctx);
+    syncResetButtons(ctx, canEdit);
 }
 
 bool WeaponAssetEditor::save(Context &ctx, Engine &, Scribe::Session &session, std::string &error)
 {
     syncDraftFromInputs(ctx);
     refreshDerivedStats(ctx);
+    syncResetButtons(ctx, true);
 
     if (!Assets::isValidWeaponDefinition(draft))
     {
@@ -360,6 +417,7 @@ bool WeaponAssetEditor::revert(Context &ctx, Engine &engine, std::string &error)
 
     syncInputsFromDraft(ctx);
     refreshDerivedStats(ctx);
+    syncResetButtons(ctx, true);
     return true;
 }
 

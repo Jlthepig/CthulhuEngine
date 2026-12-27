@@ -55,6 +55,7 @@ class WeaponAssetEditor final : public AssetEditor
     void syncInputsFromDraft(octogui::Context &ctx);
     void syncDraftFromInputs(const octogui::Context &ctx);
     void refreshDerivedStats(octogui::Context &ctx);
+    void syncResetButtons(octogui::Context &ctx, bool canEdit);
 
     Assets::AssetId id{};
     std::string path;
@@ -69,6 +70,7 @@ class WeaponAssetEditor final : public AssetEditor
     octogui::NodeHandle fireRateInput{}, maxRangeInput{}, damageInput{};
     octogui::NodeHandle magazineSizeInput{}, startingReserveInput{}, reloadTimeInput{};
     std::array<octogui::NodeHandle, 6> fieldLabels{};
+    std::array<IconButton, 6> resetButtons{};
 
     octogui::NodeHandle statsCard{}, statsHeading{}, statsSeparator{};
     std::array<octogui::NodeHandle, 5> statNameLabels{};

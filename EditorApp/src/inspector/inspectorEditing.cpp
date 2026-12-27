@@ -91,6 +91,29 @@ void InspectorPanel::processEvents(Context &ctx,
             continue;
         }
 
+        const auto resetBinding = std::find_if(resetBindings.begin(), resetBindings.end(), [&](const ResetBinding &candidate) {
+            return ctx.isValid(candidate.button) && candidate.button == event.target;
+        });
+        if (resetBinding != resetBindings.end() && event.type == octogui::UIEventType::Clicked)
+        {
+            if (!engine.isPlaying() && selectedEntity)
+            {
+                const auto result = session.setField(*selectedEntity,
+                                                     resetBinding->component,
+                                                     resetBinding->field,
+                                                     resetBinding->defaultValue);
+                if (!result.ok())
+                {
+                    Log::Print("RESET FIELD FAILED: " + result.error, "Editor", LogType::LOG_ERROR);
+                }
+                else
+                {
+                    session.endMerge();
+                }
+            }
+            continue;
+        }
+
         if (event.target == addComponentButton && event.type == octogui::UIEventType::Clicked)
         {
             if (!engine.isPlaying() && selectedEntity && ctx.isValid(addComponentCombo))
@@ -506,6 +529,30 @@ void InspectorPanel::refreshValues(Context &ctx, Engine &engine)
                 ctx.setComboBoxSelectedIndex(binding.control, index);
             }
         }
+    }
+
+    auto valuesMatch = [](const Scene::FieldValue &a, const Scene::FieldValue &b) -> bool {
+        if (a.index() != b.index())
+            return false;
+        if (const auto *fa = std::get_if<float>(&a))
+            return std::fabs(*fa - std::get<float>(b)) <= 1e-4f;
+        if (const auto *va = std::get_if<glm::vec3>(&a))
+        {
+            const glm::vec3 &vb = std::get<glm::vec3>(b);
+            return std::fabs(va->x - vb.x) <= 1e-4f && std::fabs(va->y - vb.y) <= 1e-4f &&
+                   std::fabs(va->z - vb.z) <= 1e-4f;
+        }
+        return a == b;
+    };
+
+    for (const ResetBinding &reset : resetBindings)
+    {
+        if (!ctx.isValid(reset.button))
+            continue;
+        const auto current = registry.getField(*entity, reset.component, reset.field);
+        const bool show = !playing && current && !valuesMatch(*current, reset.defaultValue);
+        ctx.setVisible(reset.button, show);
+        ctx.setEnabled(reset.button, !playing);
     }
 }
 } // namespace Cthulhu::Editor

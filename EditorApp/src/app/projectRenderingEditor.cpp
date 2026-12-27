@@ -95,16 +95,20 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
     const auto pipelineSection = ctx.createCollapsibleSection(page, "Pipeline", true);
     const auto pipelineBody = ctx.collapsibleSectionContent(pipelineSection);
 
-    pipelineCombo = ctx.createComboBox(addLabeledRow(pipelineBody, "Active Pipeline"), {"Kraken (Forward+)"}, 0);
+    const auto pipelineRow = addLabeledRow(pipelineBody, "Active Pipeline");
+    pipelineCombo = ctx.createComboBox(pipelineRow, {"Kraken (Forward+)"}, 0);
     configureComboLayout(ctx, pipelineCombo);
+    resetButtons[0] = createResetButton(ctx, pipelineRow, *themeSpec);
 
     // Anti-Aliasing
     const auto aaSection = ctx.createCollapsibleSection(page, "Anti-Aliasing", true);
     const auto aaBody = ctx.collapsibleSectionContent(aaSection);
-    aaModeCombo = ctx.createComboBox(addLabeledRow(aaBody, "Mode"),
+    const auto aaRow = addLabeledRow(aaBody, "Mode");
+    aaModeCombo = ctx.createComboBox(aaRow,
                                      {"Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "MSAA 16x"},
                                      1);
     configureComboLayout(ctx, aaModeCombo);
+    resetButtons[1] = createResetButton(ctx, aaRow, *themeSpec);
 
     // Shadows
     const auto shadowSection = ctx.createCollapsibleSection(page, "Shadows", true);
@@ -113,29 +117,41 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
     const std::vector<std::string> resLabels{"256", "512", "1024", "2048", "4096"};
     const std::vector<std::string> cascadeLabels{"1", "2", "3", "4"};
 
-    dirShadowResCombo = ctx.createComboBox(addLabeledRow(shadowBody, "Directional Resolution"), resLabels, 3);
+    const auto dirResRow = addLabeledRow(shadowBody, "Directional Resolution");
+    dirShadowResCombo = ctx.createComboBox(dirResRow, resLabels, 3);
     configureComboLayout(ctx, dirShadowResCombo);
+    resetButtons[2] = createResetButton(ctx, dirResRow, *themeSpec);
 
-    dirShadowCascadesCombo = ctx.createComboBox(addLabeledRow(shadowBody, "Directional Cascades"), cascadeLabels, 3);
+    const auto cascadeRow = addLabeledRow(shadowBody, "Directional Cascades");
+    dirShadowCascadesCombo = ctx.createComboBox(cascadeRow, cascadeLabels, 3);
     configureComboLayout(ctx, dirShadowCascadesCombo);
+    resetButtons[3] = createResetButton(ctx, cascadeRow, *themeSpec);
 
-    localShadowResCombo = ctx.createComboBox(addLabeledRow(shadowBody, "Local Shadow Resolution"), resLabels, 2);
+    const auto localResRow = addLabeledRow(shadowBody, "Local Shadow Resolution");
+    localShadowResCombo = ctx.createComboBox(localResRow, resLabels, 2);
     configureComboLayout(ctx, localShadowResCombo);
+    resetButtons[4] = createResetButton(ctx, localResRow, *themeSpec);
 
     // Screen-Space Effects
     const auto effectsSection = ctx.createCollapsibleSection(page, "Screen-Space Effects", true);
     const auto effectsBody = ctx.collapsibleSectionContent(effectsSection);
 
     const std::vector<std::string> aoTechniqueLabels{"SSAO", "CORTAO"};
-    aoTechniqueCombo = ctx.createComboBox(addLabeledRow(effectsBody, "AO Technique"), aoTechniqueLabels, 0);
+    const auto aoTechRow = addLabeledRow(effectsBody, "AO Technique");
+    aoTechniqueCombo = ctx.createComboBox(aoTechRow, aoTechniqueLabels, 0);
     configureComboLayout(ctx, aoTechniqueCombo);
+    resetButtons[5] = createResetButton(ctx, aoTechRow, *themeSpec);
 
     const std::vector<std::string> qualityLabels{"Off", "Low", "Medium", "High"};
-    ssaoQualityCombo = ctx.createComboBox(addLabeledRow(effectsBody, "SSAO Quality"), qualityLabels, 2);
+    const auto ssaoRow = addLabeledRow(effectsBody, "SSAO Quality");
+    ssaoQualityCombo = ctx.createComboBox(ssaoRow, qualityLabels, 2);
     configureComboLayout(ctx, ssaoQualityCombo);
+    resetButtons[6] = createResetButton(ctx, ssaoRow, *themeSpec);
 
-    ssrQualityCombo = ctx.createComboBox(addLabeledRow(effectsBody, "SSR Quality"), qualityLabels, 2);
+    const auto ssrRow = addLabeledRow(effectsBody, "SSR Quality");
+    ssrQualityCombo = ctx.createComboBox(ssrRow, qualityLabels, 2);
     configureComboLayout(ctx, ssrQualityCombo);
+    resetButtons[7] = createResetButton(ctx, ssrRow, *themeSpec);
 
     // Default Fallback Environment
     const auto fallbackSection = ctx.createCollapsibleSection(page, "Fallback Environment", true);
@@ -154,6 +170,7 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
         ctx.setNumericRange(clearColorInputs[i], 0.0, 1.0);
         ctx.setNumericStep(clearColorInputs[i], 0.02);
     }
+    resetButtons[8] = createResetButton(ctx, clearRow, *themeSpec);
 
     syncControls(ctx);
     applyTheme(ctx, *themeSpec);
@@ -166,6 +183,8 @@ void ProjectRenderingEditor::applyTheme(Context &ctx, const EditorThemeSpec &spe
         return;
 
     styleButtonRole(ctx, revertButton, ButtonRole::Ghost, spec);
+    for (const auto &reset : resetButtons)
+        styleResetButton(ctx, reset, spec);
     for (const Handle label : staticMutedLabels)
         ctx.style(label).all.text = spec.base.textMuted;
 
@@ -208,6 +227,34 @@ void ProjectRenderingEditor::syncControls(Context &ctx)
     }
 }
 
+void ProjectRenderingEditor::syncResetButtons(Context &ctx, bool canEdit)
+{
+    const ProjectRenderingSettings defaults{};
+    const bool colorDiff =
+        std::abs(draft.clearColor[0] - defaults.clearColor[0]) > 1e-4f ||
+        std::abs(draft.clearColor[1] - defaults.clearColor[1]) > 1e-4f ||
+        std::abs(draft.clearColor[2] - defaults.clearColor[2]) > 1e-4f;
+    const std::array<bool, 9> modified{
+        draft.pipeline != defaults.pipeline,
+        draft.aaMode != defaults.aaMode,
+        draft.directionalShadowResolution != defaults.directionalShadowResolution,
+        draft.directionalShadowCascades != defaults.directionalShadowCascades,
+        draft.localShadowResolution != defaults.localShadowResolution,
+        draft.aoTechnique != defaults.aoTechnique,
+        draft.ssaoQuality != defaults.ssaoQuality,
+        draft.ssrQuality != defaults.ssrQuality,
+        colorDiff,
+    };
+
+    for (std::size_t i = 0; i < resetButtons.size(); ++i)
+    {
+        if (!ctx.isValid(resetButtons[i].button))
+            continue;
+        ctx.setVisible(resetButtons[i].button, canEdit && modified[i]);
+        ctx.setEnabled(resetButtons[i].button, canEdit);
+    }
+}
+
 void ProjectRenderingEditor::setEditable(Context &ctx, bool canEdit)
 {
     if (!ctx.isValid(pipelineCombo))
@@ -229,13 +276,16 @@ void ProjectRenderingEditor::setEditable(Context &ctx, bool canEdit)
         ctx.setEnabled(input, canEdit);
 
     ctx.setEnabled(revertButton, canEdit && dirty());
+    syncResetButtons(ctx, canEdit);
 }
 
 void ProjectRenderingEditor::appendControls(std::vector<NodeHandle> &controls) const
 {
+    controls.insert(controls.end(), {revertButton});
+    for (const auto &reset : resetButtons)
+        controls.push_back(reset.button);
     controls.insert(controls.end(),
-                    {revertButton,
-                     pipelineCombo,
+                    {pipelineCombo,
                      aaModeCombo,
                      dirShadowResCombo,
                      dirShadowCascadesCombo,
@@ -258,6 +308,33 @@ void ProjectRenderingEditor::update(Context &ctx, NodeHandle activated, bool can
     if (revertChosen)
     {
         revert(ctx);
+        return;
+    }
+
+    const ProjectRenderingSettings defaults{};
+    for (std::size_t i = 0; i < resetButtons.size(); ++i)
+    {
+        if (!ctx.isEnabled(resetButtons[i].button))
+            continue;
+        if (!ctx.isClicked(resetButtons[i].button) && activated != resetButtons[i].button)
+            continue;
+
+        switch (i)
+        {
+            case 0: draft.pipeline = defaults.pipeline; break;
+            case 1: draft.aaMode = defaults.aaMode; break;
+            case 2: draft.directionalShadowResolution = defaults.directionalShadowResolution; break;
+            case 3: draft.directionalShadowCascades = defaults.directionalShadowCascades; break;
+            case 4: draft.localShadowResolution = defaults.localShadowResolution; break;
+            case 5: draft.aoTechnique = defaults.aoTechnique; break;
+            case 6: draft.ssaoQuality = defaults.ssaoQuality; break;
+            case 7: draft.ssrQuality = defaults.ssrQuality; break;
+            case 8: draft.clearColor = defaults.clearColor; break;
+        }
+        syncControls(ctx);
+        syncResetButtons(ctx, canEdit);
+        showNotice(ctx, {}, false);
+        ctx.setEnabled(revertButton, dirty());
         return;
     }
 
@@ -310,6 +387,7 @@ void ProjectRenderingEditor::update(Context &ctx, NodeHandle activated, bool can
     }
 
     ctx.setEnabled(revertButton, dirty());
+    syncResetButtons(ctx, canEdit);
 }
 
 std::string ProjectRenderingEditor::apply(Context &ctx, Scribe::Session &session)
@@ -324,6 +402,7 @@ std::string ProjectRenderingEditor::apply(Context &ctx, Scribe::Session &session
     saved = draft;
     syncControls(ctx);
     ctx.setEnabled(revertButton, false);
+    syncResetButtons(ctx, true);
     showNotice(ctx, "Saved rendering settings.", false);
     return {};
 }
@@ -333,6 +412,7 @@ void ProjectRenderingEditor::revert(Context &ctx)
     draft = saved;
     syncControls(ctx);
     ctx.setEnabled(revertButton, false);
+    syncResetButtons(ctx, true);
     showNotice(ctx, "Reverted unsaved rendering changes.", false);
 }
 
