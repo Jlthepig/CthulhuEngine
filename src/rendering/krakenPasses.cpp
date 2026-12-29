@@ -1171,6 +1171,163 @@ void ForwardTransparentPass::shutdown()
     transparentShader_.destroy();
 }
 
+// <<<< BloomPass >>>>
+
+bool BloomPass::init(RenderContext &ctx)
+{
+    if (!downsampleShader_.loadCompute(ctx.engineResourcePath("shaders/bloom_downsample.comp")))
+    {
+        return false;
+    }
+    if (!upsampleShader_.loadCompute(ctx.engineResourcePath("shaders/bloom_upsample.comp")))
+    {
+        return false;
+    }
+    return true;
+}
+
+bool BloomPass::ensureMips(unsigned int width, unsigned int height)
+{
+    if (width < 2 || height < 2)
+    {
+        return false;
+    }
+    if (sourceWidth_ == width && sourceHeight_ == height && !mips_.empty())
+    {
+        return true;
+    }
+
+    destroyMips();
+    sourceWidth_ = width;
+    sourceHeight_ = height;
+
+    constexpr unsigned int kMaxBloomMips = 6;
+    unsigned int mipW = std::max(1u, width / 2u);
+    unsigned int mipH = std::max(1u, height / 2u);
+
+    for (unsigned int i = 0; i < kMaxBloomMips && (mipW >= 2u && mipH >= 2u); ++i)
+    {
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, static_cast<GLsizei>(mipW), static_cast<GLsizei>(mipH));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        mips_.push_back({tex, mipW, mipH});
+
+        mipW = std::max(1u, mipW / 2u);
+        mipH = std::max(1u, mipH / 2u);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return !mips_.empty();
+}
+
+void BloomPass::destroyMips()
+{
+    for (const BloomMip &mip : mips_)
+    {
+        if (mip.texture != 0)
+        {
+            glDeleteTextures(1, &mip.texture);
+        }
+    }
+    mips_.clear();
+    sourceWidth_ = 0;
+    sourceHeight_ = 0;
+}
+
+void BloomPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    const auto &env = scene.environment;
+    if (!env.glowEnabled || env.glowIntensity <= 0.0f || view.width < 2 || view.height < 2)
+    {
+        ctx.setActiveBloomTexture(0);
+        return;
+    }
+
+    if (!ensureMips(view.width, view.height))
+    {
+        ctx.setActiveBloomTexture(0);
+        return;
+    }
+
+    const GLuint hdrTex = ctx.sceneFramebuffer().getColorTexture();
+    if (hdrTex == 0)
+    {
+        ctx.setActiveBloomTexture(0);
+        return;
+    }
+
+    downsampleShader_.use();
+    downsampleShader_.setInt("uSrcTex", 0);
+    downsampleShader_.setFloat("uThreshold", std::max(env.glowThreshold, 0.0f));
+    downsampleShader_.setFloat("uSoftKnee", std::clamp(env.glowSoftKnee, 0.0f, 1.0f));
+
+    GLuint srcTex = hdrTex;
+    unsigned int srcW = view.width;
+    unsigned int srcH = view.height;
+
+    for (std::size_t i = 0; i < mips_.size(); ++i)
+    {
+        const BloomMip &dst = mips_[i];
+        downsampleShader_.setInt("uMipLevel", static_cast<int>(i));
+        downsampleShader_.setVec2("uDstSize", glm::vec2(static_cast<float>(dst.width), static_cast<float>(dst.height)));
+        downsampleShader_.setVec2("uSrcTexelSize",
+                                  glm::vec2(1.0f / static_cast<float>(srcW), 1.0f / static_cast<float>(srcH)));
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, srcTex);
+        glBindImageTexture(0, dst.texture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+
+        const GLuint groupsX = (dst.width + 7u) / 8u;
+        const GLuint groupsY = (dst.height + 7u) / 8u;
+        downsampleShader_.dispatch(groupsX, groupsY, 1);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+        srcTex = dst.texture;
+        srcW = dst.width;
+        srcH = dst.height;
+    }
+
+    upsampleShader_.use();
+    upsampleShader_.setInt("uSrcTex", 0);
+    upsampleShader_.setFloat("uFilterRadius", 1.0f);
+
+    for (std::size_t i = mips_.size() - 1; i > 0; --i)
+    {
+        const BloomMip &src = mips_[i];
+        const BloomMip &dst = mips_[i - 1];
+
+        upsampleShader_.setVec2("uDstSize", glm::vec2(static_cast<float>(dst.width), static_cast<float>(dst.height)));
+        upsampleShader_.setVec2("uSrcTexelSize",
+                                glm::vec2(1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height)));
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, src.texture);
+        glBindImageTexture(0, dst.texture, 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA16F);
+
+        const GLuint groupsX = (dst.width + 7u) / 8u;
+        const GLuint groupsY = (dst.height + 7u) / 8u;
+        upsampleShader_.dispatch(groupsX, groupsY, 1);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+    }
+
+    glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA16F);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    ctx.setActiveBloomTexture(mips_[0].texture);
+}
+
+void BloomPass::shutdown()
+{
+    destroyMips();
+    downsampleShader_.destroy();
+    upsampleShader_.destroy();
+}
+
 // <<<< PostProcessPass >>>>
 
 bool PostProcessPass::init(RenderContext &ctx)
@@ -1183,6 +1340,7 @@ bool PostProcessPass::init(RenderContext &ctx)
 
     postProcessShader_.use();
     postProcessShader_.setInt("uHdrScene", 0);
+    postProcessShader_.setInt("uBloomTex", 1);
     glGenVertexArrays(1, &fullscreenVAO_);
     return fullscreenVAO_ != 0;
 }
@@ -1206,12 +1364,21 @@ void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, cons
     postProcessShader_.setFloat("uContrast", std::max(scene.environment.colorContrast, 0.0f));
     postProcessShader_.setFloat("uSaturation", std::max(scene.environment.colorSaturation, 0.0f));
     postProcessShader_.setVec3("uColorTint", glm::max(scene.environment.colorTint, glm::vec3(0.0f)));
+
+    const GLuint bloomTex = ctx.getActiveBloomTexture();
+    const float bloomIntensity = (bloomTex != 0 && scene.environment.glowEnabled) ? std::max(scene.environment.glowIntensity, 0.0f ) : 0.0f;
+    postProcessShader_.setFloat("uBloomIntensity", bloomIntensity);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getColorTexture());
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, bloomIntensity > 0.0f ? bloomTex : ctx.getDefaultWhiteTexture());
 
     glBindVertexArray(fullscreenVAO_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
 
     // Carry scene depth/stencil into output target for editor grid, preview, and outlines.

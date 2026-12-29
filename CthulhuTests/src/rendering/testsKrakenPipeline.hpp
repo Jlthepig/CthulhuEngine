@@ -177,6 +177,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             "ForwardGeometryPass",
             "SkyboxPass",
             "ForwardTransparentPass",
+            "BloomPass",
             "PostProcessPass",
             "EditorScenePass",
             "DebugLinePass",
@@ -1097,6 +1098,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             const auto placed = session.placeSceneEnvironment();
             if (placed.ok())
             {
+                (void)session.setField(placed.id, "SceneEnvironment", "glowEnabled", CS::FieldValue{false});
                 (void)session.setField(placed.id,
                                        "SceneEnvironment",
                                        "backgroundMode",
@@ -1184,6 +1186,76 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               defaultLinear && tonemapOk && fogOk && glClean,
               "KP20 Tonemap modes (Linear/AgX/ACES/PBRNeutral), Exposure, and Scene Fog pipeline");
+    }
+
+    // KP21: 4b.16 Glow / Bloom pass (mip-chain downsample + tent upsample + PostProcess composite).
+    {
+        auto &renderer = engine.getRenderer();
+        auto sampleOutputCenterRgb = [&]() -> glm::vec3 {
+            const GLuint tex = renderer.getContext().outputFramebuffer().getColorTexture();
+            GLint w = 0, h = 0;
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+            if (w <= 0 || h <= 0)
+            {
+                glBindTexture(GL_TEXTURE_2D, 0);
+                return glm::vec3(0.0f);
+            }
+            std::vector<unsigned char> pixels(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u, 0);
+            glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glBindTexture(GL_TEXTURE_2D, 0);
+            const std::size_t idx =
+                (static_cast<std::size_t>(h / 2) * static_cast<std::size_t>(w) + static_cast<std::size_t>(w / 2)) * 4u;
+            return glm::vec3(pixels[idx], pixels[idx + 1], pixels[idx + 2]) / 255.0f;
+        };
+        const auto previousMode = engine.getWorldMode();
+        engine.setWorldMode(WorldMode::Edit);
+        const bool createdScene = engine.createEmptyScene("V_Bloom4b16");
+        bool bloomOk = false;
+        if (createdScene && engine.getActiveScene())
+        {
+            Scribe::Session session(engine);
+            const auto placed = session.placeSceneEnvironment();
+            if (placed.ok())
+            {
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "backgroundMode",
+                                       CS::FieldValue{static_cast<int>(Rendering::BackgroundMode::CustomColor)});
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "backgroundColor",
+                                       CS::FieldValue{glm::vec3(1.0f, 0.4f, 0.1f)});
+                (void)session.setField(placed.id, "SceneEnvironment", "backgroundEnergy", CS::FieldValue{3.0f});
+                (void)session.setField(placed.id,
+                                       "SceneEnvironment",
+                                       "tonemapMode",
+                                       CS::FieldValue{static_cast<int>(Rendering::TonemapMode::ACES)});
+                (void)session.setField(placed.id, "SceneEnvironment", "tonemapExposure", CS::FieldValue{0.4f});
+                (void)session.setField(placed.id, "SceneEnvironment", "fogEnabled", CS::FieldValue{false});
+                // 1. Disabled -> no active bloom texture
+                (void)session.setField(placed.id, "SceneEnvironment", "glowEnabled", CS::FieldValue{false});
+                engine.refreshSceneTransforms();
+                engine.render();
+                const bool offTexOk = renderer.getContext().getActiveBloomTexture() == 0;
+                const glm::vec3 noBloomRgb = sampleOutputCenterRgb();
+                // 2. Enabled with threshold 1.0 -> active bloom texture created & brightens HDR output
+                (void)session.setField(placed.id, "SceneEnvironment", "glowEnabled", CS::FieldValue{true});
+                (void)session.setField(placed.id, "SceneEnvironment", "glowThreshold", CS::FieldValue{1.0f});
+                (void)session.setField(placed.id, "SceneEnvironment", "glowIntensity", CS::FieldValue{0.8f});
+                (void)session.setField(placed.id, "SceneEnvironment", "glowSoftKnee", CS::FieldValue{0.5f});
+                engine.refreshSceneTransforms();
+                engine.render();
+                const bool onTexOk = renderer.getContext().getActiveBloomTexture() != 0;
+                const glm::vec3 withBloomRgb = sampleOutputCenterRgb();
+                bloomOk = offTexOk && onTexOk && (withBloomRgb.r > noBloomRgb.r + 0.02f);
+            }
+        }
+        const bool glClean = glGetError() == GL_NO_ERROR;
+        engine.setWorldMode(previousMode);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r, bloomOk && glClean, "KP21 BloomPass mip-chain downsample/upsample and PostProcess composite");
     }
 }
 } // namespace Cthulhu::Validation

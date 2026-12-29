@@ -1,0 +1,97 @@
+#version 430 core
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0) uniform sampler2D uSrcTex;
+layout(rgba16f, binding = 0) writeonly uniform image2D uDstImg;
+
+//  ▄▀▀ ▄▀▄ █▀▄   █▀▄ █   ▄▀▄ ▄▀▄ █▄ ▄█
+//  ▀▄▄ ▀▄▀ █▄▀   █▀▄ █▄▄ ▀▄▀ ▀▄▀ █ ▀ █  // ADV. WARFARE BLOOM
+
+uniform vec2 uDstSize;
+uniform vec2 uSrcTexelSize;
+uniform float uThreshold;
+uniform float uSoftKnee;
+uniform int uMipLevel;
+
+float luminance(vec3 c)
+{
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float karisWeight(vec3 c)
+{
+    return 1.0 / (1.0 + luminance(c));
+}
+
+vec3 prefilter(vec3 color)
+{
+    color = clamp(color, vec3(0.0), vec3(65000.0));
+    float brightness = max(color.r, max(color.g, color.b));
+    float threshold = max(uThreshold, 0.0);
+    float knee = threshold * clamp(uSoftKnee, 0.0, 1.0);
+    float soft = brightness - threshold + knee;
+    soft = clamp(soft, 0.0, 2.0 * knee);
+    soft = soft * soft / (4.0 * knee + 1e-5);
+    float contribution = max(soft, brightness - threshold) / max(brightness, 1e-5);
+    return color * max(contribution, 0.0);
+}
+
+vec3 sampleSrc(vec2 uv)
+{
+    vec3 c = texture(uSrcTex, uv).rgb;
+    return (uMipLevel == 0) ? prefilter(c) : max(c, vec3(0.0));
+}
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    if (coord.x >= int(uDstSize.x) || coord.y >= int(uDstSize.y))
+        return;
+
+    vec2 uv = (vec2(coord) + 0.5) / uDstSize;
+    float x = uSrcTexelSize.x;
+    float y = uSrcTexelSize.y;
+
+    vec3 a = sampleSrc(vec2(uv.x - 2.0 * x, uv.y + 2.0 * y));
+    vec3 b = sampleSrc(vec2(uv.x,           uv.y + 2.0 * y));
+    vec3 c = sampleSrc(vec2(uv.x + 2.0 * x, uv.y + 2.0 * y));
+
+    vec3 d = sampleSrc(vec2(uv.x - 2.0 * x, uv.y));
+    vec3 e = sampleSrc(vec2(uv.x,           uv.y));
+    vec3 f = sampleSrc(vec2(uv.x + 2.0 * x, uv.y));
+
+    vec3 g = sampleSrc(vec2(uv.x - 2.0 * x, uv.y - 2.0 * y));
+    vec3 h = sampleSrc(vec2(uv.x,           uv.y - 2.0 * y));
+    vec3 i = sampleSrc(vec2(uv.x + 2.0 * x, uv.y - 2.0 * y));
+
+    vec3 j = sampleSrc(vec2(uv.x - x, uv.y + y));
+    vec3 k = sampleSrc(vec2(uv.x + x, uv.y + y));
+    vec3 l = sampleSrc(vec2(uv.x - x, uv.y - y));
+    vec3 m = sampleSrc(vec2(uv.x + x, uv.y - y));
+
+    vec3 result;
+    if (uMipLevel == 0)
+    {
+        vec3 g0 = (a + b + d + e) * 0.25;
+        vec3 g1 = (b + c + e + f) * 0.25;
+        vec3 g2 = (d + e + g + h) * 0.25;
+        vec3 g3 = (e + f + h + i) * 0.25;
+        vec3 g4 = (j + k + l + m) * 0.25;
+
+        float w0 = karisWeight(g0) * 0.125;
+        float w1 = karisWeight(g1) * 0.125;
+        float w2 = karisWeight(g2) * 0.125;
+        float w3 = karisWeight(g3) * 0.125;
+        float w4 = karisWeight(g4) * 0.5;
+        result = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / max(w0 + w1 + w2 + w3 + w4, 1e-5);
+    }
+    else
+    {
+        result  = e * 0.125;
+        result += (a + c + g + i) * 0.03125;
+        result += (b + d + f + h) * 0.0625;
+        result += (j + k + l + m) * 0.125;
+    }
+
+    imageStore(uDstImg, coord, vec4(max(result, vec3(0.0)), 1.0));
+}

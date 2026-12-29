@@ -242,6 +242,16 @@ class RenderContext
         return defaultDataTexture_;
     }
 
+    void setActiveBloomTexture(GLuint texture) noexcept
+    {
+        activeBloomTexture_ = texture;
+    }
+
+    [[nodiscard]] GLuint getActiveBloomTexture() const noexcept
+    {
+        return activeBloomTexture_;
+    }
+
   private:
     RenderConfig config_{};
 
@@ -277,6 +287,7 @@ class RenderContext
     GLuint ltcMagTexture_ = 0;
 
     GLuint activeAOTexture_ = 0;
+    GLuint activeBloomTexture_ = 0;
 
     std::vector<PointLightGPU> pointLightStorage_{};
     std::size_t pointLightBufferCapacity_ = 0;

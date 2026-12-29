@@ -4,6 +4,8 @@ in vec2 TexCoord;
 out vec4 FragColor;
 
 uniform sampler2D uHdrScene;
+uniform sampler2D uBloomTex;
+uniform float uBloomIntensity;
 uniform int uTonemapMode;   // 0 = Linear, 1 = AgX, 2 = ACES, 3 = PBR Neutral
 uniform float uExposure;
 uniform float uWhitePoint;
@@ -111,6 +113,11 @@ vec3 tonemapPBRNeutral(vec3 color)
 void main()
 {
     vec3 color = max(texture(uHdrScene, TexCoord).rgb, vec3(0.0));
+    if (uBloomIntensity > 0.0)
+    {
+        vec3 bloom = max(texture(uBloomTex, TexCoord).rgb, vec3(0.0));
+        color += bloom * uBloomIntensity;
+    }
     color *= max(uExposure, 0.0);
 
     if (uTonemapMode == 1)

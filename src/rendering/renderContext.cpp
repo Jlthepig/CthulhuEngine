@@ -330,6 +330,7 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
     uploadedTiledCullingState_ = false;
     resetMaterialBindCache();
     activeAOTexture_ = defaultDataTexture_;
+    activeBloomTexture_ = 0;
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -1202,6 +1203,7 @@ void RenderContext::shutdown()
         defaultDataTexture_ = 0;
     }
     activeAOTexture_ = 0;
+    activeBloomTexture_ = 0;
     if (defaultNormalTexture_ != 0)
     {
         glDeleteTextures(1, &defaultNormalTexture_);

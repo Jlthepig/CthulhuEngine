@@ -161,6 +161,35 @@ class ForwardTransparentPass final : public RenderPass
     Shader transparentShader_{};
 };
 
+class BloomPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "BloomPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    struct BloomMip
+    {
+        GLuint texture = 0;
+        unsigned int width = 0;
+        unsigned int height = 0;
+    };
+
+    bool ensureMips(unsigned int width, unsigned int height);
+    void destroyMips();
+
+    Shader downsampleShader_{};
+    Shader upsampleShader_{};
+    std::vector<BloomMip> mips_{};
+    unsigned int sourceWidth_ = 0;
+    unsigned int sourceHeight_ = 0;
+};
+
 class PostProcessPass final : public RenderPass
 {
   public:
