@@ -16,8 +16,8 @@ void SpotLightShadowMap::init(unsigned int resolution, const std::filesystem::pa
     glGenFramebuffers(1, &depthMapFBO);
     allocateTextureArray(1);
 
-    depthShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/depth.vertex"),
-                     Utils::pathToUtf8(engineResourceRoot / "shaders/depth.fragment"));
+    depthShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/forward/shadow_depth.glsl"),
+                     "#define PASS_STANDARD");
     initialized = true;
 }
 

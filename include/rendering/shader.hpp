@@ -23,7 +23,8 @@ class Shader
     Shader(const Shader &) = delete;
     Shader &operator=(const Shader &) = delete;
 
-    bool load(const std::string &vertexPath, const std::string &fragmentPath);
+    bool load(const std::string &shaderPath, std::string_view definesPrefix = {});
+    bool loadSeparate(const std::string &vertexPath, const std::string &fragmentPath, std::string_view definesPrefix = {});
     bool loadCompute(const std::string &computePath, std::string_view definesPrefix = {});
     void use();
     void dispatch(GLuint groupsX, GLuint groupsY = 1, GLuint groupsZ = 1) const;

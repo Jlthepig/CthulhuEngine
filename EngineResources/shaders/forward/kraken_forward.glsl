@@ -1,4 +1,54 @@
 #version 430 core
+
+#include "../common/scene_data.glsl"
+
+#ifdef STAGE_VERTEX
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+layout (location = 2) in vec2 aTexCoord;
+layout (location = 3) in vec4 aTangent;
+
+invariant gl_Position;
+
+out vec2 TexCoord;
+out vec3 FragPos;
+out mat3 TBN;
+
+
+
+uniform mat4 model;
+uniform mat4 uNormalMatrix;
+uniform float uModelHandedness;
+
+void main()
+{
+    gl_Position = projection * view * model * vec4(aPos, 1.0);
+    TexCoord = aTexCoord;
+    FragPos = vec3(model * vec4(aPos, 1.0));
+    
+    vec3 N = mat3(uNormalMatrix) * aNormal;
+    N = dot(N, N) > 0.00000001 ? normalize(N) : vec3(0.0, 1.0, 0.0);
+
+    vec3 T = mat3(model) * aTangent.xyz;
+    T -= dot(T, N) * N;
+
+    if (dot(T, T) < 0.00000001) {
+        vec3 up = abs(N.y) < 0.999
+            ? vec3(0.0, 1.0, 0.0)
+            : vec3(1.0, 0.0, 0.0);
+        T = normalize(cross(up, N));
+    } else {
+        T = normalize(T);
+    }
+
+    float tangentHandedness = aTangent.w < 0.0 ? -1.0 : 1.0;
+    vec3 B = cross(N, T) * tangentHandedness * uModelHandedness;
+
+    TBN = mat3(T, B, N);
+}
+#endif
+
+#ifdef STAGE_FRAGMENT
 out vec4 FragColor;
 
 in vec2 TexCoord;
@@ -36,35 +86,7 @@ struct TileLightList {
     uint indices[MAX_LIGHTS_PER_TILE];
 };
 
-layout(std140, binding = 0) uniform SceneData {
-    mat4 view;
-    mat4 projection;
-    vec3 viewPos;
-    vec3 lightDir;
-    float lightIntensity;
-    float fogDensity;
-    float fogHeightFalloff;
-    int pointLightCount;
-    vec3 lightColor;
-    vec3 fogColor;
-    int pointShadowCount;
-    float pointShadowFarPlane;
-    int spotLightCount;
-    int tileCountX;
-    int tileCountY;
-    int tiledCullingEnabled;
-    int screenWidth;
-    int screenHeight;
-    int areaLightCount;
-    vec4 ambientColorEnergy; // rgb = ambientColor, w = ambientEnergy
-    vec4 envSkyParams;       // x = skyRotationRadians, y = ambientSkyMix, z = ambientSource, w = backgroundEnergy
-    mat4 cascadeMatrices[4];
-    vec4 cascadeSplits;
-    vec4 cascadeTexelSizes;
-    vec4 shadowParams;       // x = cascadeCount, y = dirCastShadows, z = shadowFar, w = spotShadowCount
-    mat4 spotShadowMatrices[8];
-    vec4 fogParams;          // x = fogStart, y = fogHeight, z = fogSunScatter, w = fogSkyAffect
-};
+
 
 layout(std430, binding = 1) readonly buffer PointLightBuffer {
     PointLight pointLights[];
@@ -670,3 +692,4 @@ void main() {
     float outAlpha = (uAlphaMode == 2) ? baseSample.a : 1.0;
     FragColor = vec4(color, outAlpha);
 }
+#endif

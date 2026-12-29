@@ -1,4 +1,6 @@
 #version 430 core
+
+#ifdef PASS_DOWNSAMPLE
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(binding = 0) uniform sampler2D uSrcTex;
@@ -95,3 +97,45 @@ void main()
 
     imageStore(uDstImg, coord, vec4(max(result, vec3(0.0)), 1.0));
 }
+#endif
+
+#ifdef PASS_UPSAMPLE
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0) uniform sampler2D uSrcTex;
+layout(rgba16f, binding = 0) uniform image2D uDstImg;
+
+//  ▄▀▀ ▄▀▄ █▀▄   █▀▄ █   ▄▀▄ ▄▀▄ █▄ ▄█
+//  ▀▄▄ ▀▄▀ █▄▀   █▀▄ █▄▄ ▀▄▀ ▀▄▀ █ ▀ █  // ADV. WARFARE BLOOM
+
+uniform vec2 uDstSize;
+uniform vec2 uSrcTexelSize;
+uniform float uFilterRadius;
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    if (coord.x >= int(uDstSize.x) || coord.y >= int(uDstSize.y))
+        return;
+
+    vec2 uv = (vec2(coord) + 0.5) / uDstSize;
+    float x = uSrcTexelSize.x * uFilterRadius;
+    float y = uSrcTexelSize.y * uFilterRadius;
+
+    vec3 a = texture(uSrcTex, vec2(uv.x - x, uv.y + y)).rgb;
+    vec3 b = texture(uSrcTex, vec2(uv.x,     uv.y + y)).rgb;
+    vec3 c = texture(uSrcTex, vec2(uv.x + x, uv.y + y)).rgb;
+
+    vec3 d = texture(uSrcTex, vec2(uv.x - x, uv.y)).rgb;
+    vec3 e = texture(uSrcTex, vec2(uv.x,     uv.y)).rgb;
+    vec3 f = texture(uSrcTex, vec2(uv.x + x, uv.y)).rgb;
+
+    vec3 g = texture(uSrcTex, vec2(uv.x - x, uv.y - y)).rgb;
+    vec3 h = texture(uSrcTex, vec2(uv.x,     uv.y - y)).rgb;
+    vec3 i = texture(uSrcTex, vec2(uv.x + x, uv.y - y)).rgb;
+
+    vec3 upsampled = (e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i)) * (1.0 / 16.0);
+    vec3 current = imageLoad(uDstImg, coord).rgb;
+    imageStore(uDstImg, coord, vec4(max(current + upsampled, vec3(0.0)), 1.0));
+}
+#endif

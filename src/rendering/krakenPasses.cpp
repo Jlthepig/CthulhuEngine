@@ -342,8 +342,7 @@ void ShadowPass::shutdown()
 
 bool DepthPrepass::init(RenderContext &ctx)
 {
-    if (!prepassShader_.load(ctx.engineResourcePath("shaders/depth_prepass.vertex"),
-                             ctx.engineResourcePath("shaders/depth_prepass.fragment")))
+    if (!prepassShader_.load(ctx.engineResourcePath("shaders/forward/depth_prepass.glsl")))
     {
         return false;
     }
@@ -430,7 +429,7 @@ void DepthPrepass::shutdown()
 
 bool TileLightCullPass::init(RenderContext &ctx)
 {
-    if (!cullShader_.loadCompute(ctx.engineResourcePath("shaders/light_cull.comp")))
+    if (!cullShader_.loadCompute(ctx.engineResourcePath("shaders/forward/light_cull.comp")))
     {
         return false;
     }
@@ -472,9 +471,10 @@ void TileLightCullPass::shutdown()
 
 bool AmbientOcclusionPass::init(RenderContext &ctx)
 {
-    if (!ssaoShader_.loadCompute(ctx.engineResourcePath("shaders/ssao.comp")) ||
-        !blurShader_.loadCompute(ctx.engineResourcePath("shaders/ao_bilateral_blur.comp")) ||
-        !aoTemporalShader_.loadCompute(ctx.engineResourcePath("shaders/ao_temporal.comp")))
+    const std::string aoPath = ctx.engineResourcePath("shaders/ao/ao.comp");
+    if (!ssaoShader_.loadCompute(aoPath, "#define PASS_SSAO") ||
+        !blurShader_.loadCompute(aoPath, "#define PASS_BILATERAL_BLUR") ||
+        !aoTemporalShader_.loadCompute(aoPath, "#define PASS_TEMPORAL"))
     {
         ssaoShader_.destroy();
         blurShader_.destroy();
@@ -575,9 +575,9 @@ bool AmbientOcclusionPass::ensureCortaoResources(RenderContext &ctx)
 
     if (!cortaoShadersLoaded_)
     {
-        const std::string prepassPath = ctx.engineResourcePath("shaders/cortao/cortao_prepass.comp");
-        const std::string mainPath = ctx.engineResourcePath("shaders/cortao/cortao_main.comp");
-        const std::string filterPath = ctx.engineResourcePath("shaders/cortao/cortao_filter.comp");
+        const std::string prepassPath = ctx.engineResourcePath("shaders/ao/cortao/cortao_prepass.comp");
+        const std::string mainPath = ctx.engineResourcePath("shaders/ao/cortao/cortao_main.comp");
+        const std::string filterPath = ctx.engineResourcePath("shaders/ao/cortao/cortao_filter.comp");
 
         if (!cortaoPrepassShader_.loadCompute(prepassPath) ||
             !cortaoMainShaders_[0].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 6") ||
@@ -981,8 +981,9 @@ void AmbientOcclusionPass::shutdown()
 
 bool SsrPass::init(RenderContext &ctx)
 {
-    if (!traceShader_.loadCompute(ctx.engineResourcePath("shaders/ssr_trace.comp")) ||
-        !resolveShader_.loadCompute(ctx.engineResourcePath("shaders/ssr_resolve.comp")))
+    const std::string ssrPath = ctx.engineResourcePath("shaders/post/ssr.comp");
+    if (!traceShader_.loadCompute(ssrPath, "#define PASS_TRACE") ||
+        !resolveShader_.loadCompute(ssrPath, "#define PASS_RESOLVE"))
     {
         shutdown();
         return false;
@@ -1253,8 +1254,7 @@ void drawForwardQueue(RenderContext &ctx,
 
 bool ForwardGeometryPass::init(RenderContext &ctx)
 {
-    if (!basicShader_.load(ctx.engineResourcePath("shaders/basic.vertex"),
-                           ctx.engineResourcePath("shaders/basic.fragment")))
+    if (!basicShader_.load(ctx.engineResourcePath("shaders/forward/kraken_forward.glsl")))
     {
         return false;
     }
@@ -1337,8 +1337,7 @@ void SkyboxPass::shutdown()
 
 bool ForwardTransparentPass::init(RenderContext &ctx)
 {
-    if (!transparentShader_.load(ctx.engineResourcePath("shaders/basic.vertex"),
-                                 ctx.engineResourcePath("shaders/basic.fragment")))
+    if (!transparentShader_.load(ctx.engineResourcePath("shaders/forward/kraken_forward.glsl")))
     {
         return false;
     }
@@ -1388,11 +1387,12 @@ void ForwardTransparentPass::shutdown()
 
 bool BloomPass::init(RenderContext &ctx)
 {
-    if (!downsampleShader_.loadCompute(ctx.engineResourcePath("shaders/bloom_downsample.comp")))
+    const std::string bloomPath = ctx.engineResourcePath("shaders/post/bloom.comp");
+    if (!downsampleShader_.loadCompute(bloomPath, "#define PASS_DOWNSAMPLE"))
     {
         return false;
     }
-    if (!upsampleShader_.loadCompute(ctx.engineResourcePath("shaders/bloom_upsample.comp")))
+    if (!upsampleShader_.loadCompute(bloomPath, "#define PASS_UPSAMPLE"))
     {
         return false;
     }
@@ -1547,8 +1547,7 @@ void BloomPass::shutdown()
 
 bool PostProcessPass::init(RenderContext &ctx)
 {
-    if (!postProcessShader_.load(ctx.engineResourcePath("shaders/postprocess.vertex"),
-                                 ctx.engineResourcePath("shaders/postprocess.fragment")))
+    if (!postProcessShader_.load(ctx.engineResourcePath("shaders/post/postprocess.glsl")))
     {
         return false;
     }
@@ -1621,10 +1620,10 @@ void PostProcessPass::shutdown()
 
 bool SmaaPass::init(RenderContext &ctx)
 {
-    const std::string vertPath = ctx.engineResourcePath("shaders/postprocess.vertex");
-    if (!edgeShader_.load(vertPath, ctx.engineResourcePath("shaders/smaa_edges.fragment")) ||
-        !weightShader_.load(vertPath, ctx.engineResourcePath("shaders/smaa_weights.fragment")) ||
-        !blendShader_.load(vertPath, ctx.engineResourcePath("shaders/smaa_blend.fragment")))
+    const std::string smaaPath = ctx.engineResourcePath("shaders/post/smaa.glsl");
+    if (!edgeShader_.load(smaaPath, "#define PASS_EDGES") ||
+        !weightShader_.load(smaaPath, "#define PASS_WEIGHTS") ||
+        !blendShader_.load(smaaPath, "#define PASS_BLEND"))
     {
         return false;
     }
@@ -1878,9 +1877,8 @@ void SmaaPass::shutdown()
 
 bool EditorScenePass::init(RenderContext &ctx)
 {
-    gridShader_.load(ctx.engineResourcePath("shaders/grid.vertex"), ctx.engineResourcePath("shaders/grid.fragment"));
-    previewShader_.load(ctx.engineResourcePath("shaders/outline.vertex"),
-                        ctx.engineResourcePath("shaders/outline.fragment"));
+    gridShader_.load(ctx.engineResourcePath("shaders/editor/grid.glsl"));
+    previewShader_.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_OUTLINE");
     grid_.setupGrid();
     return true;
 }
@@ -1951,8 +1949,7 @@ void EditorScenePass::shutdown()
 
 bool DebugLinePass::init(RenderContext &ctx)
 {
-    lineShader_.load(ctx.engineResourcePath("shaders/debugLine.vertex"),
-                     ctx.engineResourcePath("shaders/debugLine.fragment"));
+    lineShader_.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_DEBUG_LINE");
     glGenVertexArrays(1, &lineVAO_);
     glGenBuffers(1, &lineVBO_);
     glBindVertexArray(lineVAO_);
@@ -2053,11 +2050,10 @@ void DebugLinePass::shutdown()
 
 bool EditorOverlayPass::init(RenderContext &ctx)
 {
-    outlineShader_.load(ctx.engineResourcePath("shaders/outline.vertex"),
-                        ctx.engineResourcePath("shaders/outline.fragment"));
+    const std::string primsPath = ctx.engineResourcePath("shaders/editor/editor_primitives.glsl");
+    outlineShader_.load(primsPath, "#define PASS_OUTLINE");
 
-    if (overlayShader_.load(ctx.engineResourcePath("shaders/overlay.vertex"),
-                            ctx.engineResourcePath("shaders/overlay.fragment")))
+    if (overlayShader_.load(primsPath, "#define PASS_OVERLAY"))
     {
         glGenVertexArrays(1, &overlayVAO_);
         glGenBuffers(1, &overlayVBO_);
@@ -2083,8 +2079,7 @@ bool EditorOverlayPass::init(RenderContext &ctx)
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
 
-    if (billboardShader_.load(ctx.engineResourcePath("shaders/gizmo_billboard.vertex"),
-                             ctx.engineResourcePath("shaders/gizmo_billboard.fragment")))
+    if (billboardShader_.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_GIZMO_BILLBOARD"))
     {
         billboardShader_.use();
         billboardShader_.setInt("uIconAtlas", 0);

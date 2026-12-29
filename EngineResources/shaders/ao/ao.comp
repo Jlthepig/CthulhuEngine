@@ -1,0 +1,296 @@
+#version 430 core
+
+#ifdef PASS_SSAO
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(r8, binding = 0) uniform restrict writeonly image2D uOutputAO;
+
+uniform sampler2D uDepthTexture;
+uniform sampler2D uViewNormalTexture;
+
+uniform mat4 uProjection;
+uniform mat4 uInverseProjection;
+uniform int uScreenWidth;
+uniform int uScreenHeight;
+uniform int uSampleCount;
+uniform float uRadius;
+uniform float uBias;
+uniform float uIntensity;
+
+const float PI = 3.14159265359;
+const float GOLDEN_ANGLE = 2.39996322973;
+
+float interleavedGradientNoise(vec2 pixel)
+{
+    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+    return fract(magic.z * fract(dot(pixel, magic.xy)));
+}
+
+vec3 reconstructViewPos(vec2 uv, float depth)
+{
+    vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 viewPos = uInverseProjection * ndc;
+    return viewPos.xyz / max(abs(viewPos.w), 1e-6) * sign(viewPos.w);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= uScreenWidth || pixel.y >= uScreenHeight)
+    {
+        return;
+    }
+
+    float depth = texelFetch(uDepthTexture, pixel, 0).r;
+    if (depth >= 1.0)
+    {
+        imageStore(uOutputAO, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+
+    vec2 screenSize = vec2(float(uScreenWidth), float(uScreenHeight));
+    vec2 uv = (vec2(pixel) + 0.5) / screenSize;
+    vec3 fragPos = reconstructViewPos(uv, depth);
+
+    vec3 normalRaw = texelFetch(uViewNormalTexture, pixel, 0).xyz;
+    float nLenSq = dot(normalRaw, normalRaw);
+    if (nLenSq < 1e-6)
+    {
+        imageStore(uOutputAO, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    vec3 N = normalRaw * inversesqrt(nLenSq);
+
+    // Random rotated tangent basis per pixel
+    float noiseAngle = interleavedGradientNoise(vec2(pixel)) * 2.0 * PI;
+    vec3 randVec = vec3(cos(noiseAngle), sin(noiseAngle), 0.0);
+    vec3 T = randVec - N * dot(randVec, N);
+    if (dot(T, T) < 1e-6)
+    {
+        vec3 up = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        T = normalize(cross(up, N));
+    }
+    else
+    {
+        T = normalize(T);
+    }
+    vec3 B = cross(N, T);
+    mat3 TBN = mat3(T, B, N);
+
+    int samples = clamp(uSampleCount, 8, 64);
+    float radius = max(uRadius, 0.05);
+    float bias = max(uBias, 0.001);
+    float occlusion = 0.0;
+
+    for (int i = 0; i < samples; ++i)
+    {
+        float fi = (float(i) + 0.5) / float(samples);
+        float phi = float(i) * GOLDEN_ANGLE;
+        float cosTheta = sqrt(1.0 - fi);
+        float sinTheta = sqrt(fi);
+        vec3 hemiDir = vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+
+        float scale = mix(0.1, 1.0, fi * fi);
+        vec3 samplePos = fragPos + (TBN * hemiDir) * (radius * scale);
+
+        vec4 clip = uProjection * vec4(samplePos, 1.0);
+        if (clip.w <= 1e-5)
+        {
+            continue;
+        }
+        vec2 sampleUV = (clip.xy / clip.w) * 0.5 + 0.5;
+        if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 || sampleUV.y > 1.0)
+        {
+            continue;
+        }
+
+        float sampleDepth = textureLod(uDepthTexture, sampleUV, 0.0).r;
+        if (sampleDepth >= 1.0)
+        {
+            continue;
+        }
+
+        vec3 occluderPos = reconstructViewPos(sampleUV, sampleDepth);
+        float rangeCheck = smoothstep(0.0, 1.0, radius / max(abs(fragPos.z - occluderPos.z), 1e-4));
+        if (occluderPos.z >= samplePos.z + bias)
+        {
+            occlusion += rangeCheck;
+        }
+    }
+
+    float ao = clamp(1.0 - (occlusion / float(samples)), 0.0, 1.0);
+    ao = pow(ao, max(uIntensity, 0.01));
+    imageStore(uOutputAO, pixel, vec4(ao, 0.0, 0.0, 0.0));
+}
+#endif
+
+#ifdef PASS_BILATERAL_BLUR
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(rg16f, binding = 0) uniform restrict writeonly image2D uOutputAO;
+
+uniform sampler2D uInputAO;
+uniform sampler2D uDepthTexture;
+uniform sampler2D uViewNormalTexture;
+
+uniform ivec2 uDirection; // (1, 0) horizontal, (0, 1) vertical
+uniform int uScreenWidth;
+uniform int uScreenHeight;
+uniform float uNearPlane;
+uniform float uFarPlane;
+
+const float WEIGHTS[5] = float[5](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+
+float linearizeDepth(float d)
+{
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uNearPlane * uFarPlane) / max(uFarPlane + uNearPlane - z * (uFarPlane - uNearPlane), 1e-5);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= uScreenWidth || pixel.y >= uScreenHeight)
+    {
+        return;
+    }
+
+    float centerDepthRaw = texelFetch(uDepthTexture, pixel, 0).r;
+    if (centerDepthRaw >= 1.0)
+    {
+        imageStore(uOutputAO, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+
+    float centerAO = texelFetch(uInputAO, pixel, 0).r;
+    float centerLinZ = linearizeDepth(centerDepthRaw);
+    vec3 centerNormal = texelFetch(uViewNormalTexture, pixel, 0).xyz;
+    float depthSigma = max(centerLinZ * 0.035, 0.02);
+
+    float aoSum = centerAO * WEIGHTS[0];
+    float weightSum = WEIGHTS[0];
+
+    for (int r = 1; r <= 4; ++r)
+    {
+        for (int s = -1; s <= 1; s += 2)
+        {
+            ivec2 samplePixel = clamp(pixel + uDirection * (r * s), ivec2(0), ivec2(uScreenWidth - 1, uScreenHeight - 1));
+            float sampleDepthRaw = texelFetch(uDepthTexture, samplePixel, 0).r;
+            if (sampleDepthRaw >= 1.0)
+            {
+                continue;
+            }
+
+            float sampleLinZ = linearizeDepth(sampleDepthRaw);
+            vec3 sampleNormal = texelFetch(uViewNormalTexture, samplePixel, 0).xyz;
+
+            float dz = (sampleLinZ - centerLinZ) / depthSigma;
+            float depthWeight = exp(-0.5 * dz * dz);
+            float normalWeight = pow(max(dot(centerNormal, sampleNormal), 0.0), 12.0);
+            float w = WEIGHTS[r] * depthWeight * normalWeight;
+
+            aoSum += texelFetch(uInputAO, samplePixel, 0).r * w;
+            weightSum += w;
+        }
+    }
+
+    float result = clamp(aoSum / max(weightSum, 1e-5), 0.0, 1.0);
+    imageStore(uOutputAO, pixel, vec4(result, 0.0, 0.0, 0.0));
+}
+#endif
+
+#ifdef PASS_TEMPORAL
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(rg16f, binding = 0) uniform restrict writeonly image2D uOutputAO;
+
+uniform sampler2D uCurrentAO;
+uniform sampler2D uHistoryAO;
+uniform sampler2D uDepthTexture;
+
+uniform mat4 uInvViewProjection;
+uniform mat4 uPrevViewProjection;
+uniform int uScreenWidth;
+uniform int uScreenHeight;
+uniform int uHistoryValid;
+uniform float uNearPlane;
+uniform float uFarPlane;
+
+float linearizeDepth(float d)
+{
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uNearPlane * uFarPlane) / max(uFarPlane + uNearPlane - z * (uFarPlane - uNearPlane), 1e-5);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= uScreenWidth || pixel.y >= uScreenHeight)
+    {
+        return;
+    }
+
+    float depth = texelFetch(uDepthTexture, pixel, 0).r;
+    if (depth >= 1.0)
+    {
+        imageStore(uOutputAO, pixel, vec4(1.0, uFarPlane, 0.0, 0.0));
+        return;
+    }
+
+    float currLinZ = linearizeDepth(depth);
+    float currentAO = texelFetch(uCurrentAO, pixel, 0).r;
+    if (uHistoryValid == 0)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec2 screenSize = vec2(float(uScreenWidth), float(uScreenHeight));
+    vec2 uv = (vec2(pixel) + 0.5) / screenSize;
+
+    // Reproject current world position into previous frame's clip space
+    vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 worldPos = uInvViewProjection * ndc;
+    if (abs(worldPos.w) < 1e-6)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+    worldPos /= worldPos.w;
+
+    vec4 prevClip = uPrevViewProjection * worldPos;
+    if (prevClip.w <= 1e-5)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec2 prevUV = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
+    if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    // For perspective projection, prevClip.w == positive linear depth in the previous frame
+    float expectedPrevLinZ = prevClip.w;
+    vec2 hist = textureLod(uHistoryAO, prevUV, 0.0).rg;
+    float historyAO = hist.r;
+    float prevLinZ = hist.g;
+
+    // Depth-based disocclusion test (no noisy 3x3 single-frame clamping)
+    float relDepthDiff = abs(prevLinZ - expectedPrevLinZ) / max(expectedPrevLinZ, 0.05);
+    if (relDepthDiff > 0.05)
+    {
+        imageStore(uOutputAO, pixel, vec4(currentAO, currLinZ, 0.0, 0.0));
+        return;
+    }
+
+    // Smooth, unbiased temporal accumulation in 16-bit float
+    float motionPixels = length((prevUV - uv) * screenSize);
+    float alpha = mix(0.05, 0.18, clamp(motionPixels * 0.25, 0.0, 1.0));
+    float resolved = mix(historyAO, currentAO, alpha);
+
+    imageStore(uOutputAO, pixel, vec4(resolved, currLinZ, 0.0, 0.0));
+}
+#endif

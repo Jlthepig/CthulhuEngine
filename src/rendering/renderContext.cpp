@@ -202,7 +202,7 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
 void RenderContext::generateBrdfLUT()
 {
     Shader brdfShader;
-    brdfShader.load(engineResourcePath("shaders/brdf.vertex"), engineResourcePath("shaders/brdf.fragment"));
+    brdfShader.load(engineResourcePath("shaders/environment/ibl.glsl"), "#define PASS_BRDF");
 
     glGenTextures(1, &brdfLUTTexture_);
     glBindTexture(GL_TEXTURE_2D, brdfLUTTexture_);
@@ -1243,8 +1243,7 @@ bool RenderContext::ensureMsaaResolveResources()
 
     if (msaaResolveShader_.getId() == 0)
     {
-        if (!msaaResolveShader_.load(engineResourcePath("shaders/postprocess.vertex"),
-                                     engineResourcePath("shaders/msaa_resolve.fragment")))
+        if (!msaaResolveShader_.load(engineResourcePath("shaders/post/msaa_resolve.glsl"), "#define PASS_COLOR"))
         {
             return false;
         }
@@ -1254,8 +1253,7 @@ bool RenderContext::ensureMsaaResolveResources()
 
     if (msaaPrepassResolveShader_.getId() == 0)
     {
-        if (!msaaPrepassResolveShader_.load(engineResourcePath("shaders/postprocess.vertex"),
-                                            engineResourcePath("shaders/msaa_resolve_prepass.fragment")))
+        if (!msaaPrepassResolveShader_.load(engineResourcePath("shaders/post/msaa_resolve.glsl"), "#define PASS_PREPASS"))
         {
             return false;
         }

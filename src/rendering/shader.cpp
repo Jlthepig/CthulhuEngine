@@ -61,7 +61,86 @@ std::string preprocessGlslIncludes(const std::string &source, const std::filesys
 
 namespace Cthulhu::Rendering
 {
-bool Shader::load(const std::string &vertexPath, const std::string &fragmentPath)
+namespace
+{
+bool compileAndLinkGraphicsProgram(const std::string &vertexSource,
+                                   const std::string &fragmentSource,
+                                   const std::string &vertexLabel,
+                                   const std::string &fragmentLabel,
+                                   unsigned int &outProgram)
+{
+    const char *rawVertex = vertexSource.c_str();
+    const char *rawFragment = fragmentSource.c_str();
+
+    unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
+    glShaderSource(vertexShader, 1, &rawVertex, nullptr);
+    glCompileShader(vertexShader);
+
+    unsigned int fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(fragmentShader, 1, &rawFragment, nullptr);
+    glCompileShader(fragmentShader);
+
+    GLint success = 0;
+    GLchar infoLog[512]{};
+
+    glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &success);
+    if (!success)
+    {
+        Log::Print("VERTEX SHADER COMPILE FAILED: " + vertexLabel, "Shader", LogType::LOG_ERROR);
+        glGetShaderInfoLog(vertexShader, 512, nullptr, infoLog);
+        printf("%s\n", infoLog);
+
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
+        return false;
+    }
+    Log::Print("VERTEX SHADER COMPILE SUCCESS: " + vertexLabel, "Shader", LogType::LOG_SUCCESS);
+
+    glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &success);
+    if (!success)
+    {
+        Log::Print("FRAGMENT SHADER COMPILE FAILED: " + fragmentLabel, "Shader", LogType::LOG_ERROR);
+        glGetShaderInfoLog(fragmentShader, 512, nullptr, infoLog);
+        printf("%s\n", infoLog);
+
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
+        return false;
+    }
+    Log::Print("FRAGMENT SHADER COMPILE SUCCESS: " + fragmentLabel, "Shader", LogType::LOG_SUCCESS);
+
+    outProgram = glCreateProgram();
+    glAttachShader(outProgram, vertexShader);
+    glAttachShader(outProgram, fragmentShader);
+    glLinkProgram(outProgram);
+
+    glGetProgramiv(outProgram, GL_LINK_STATUS, &success);
+    if (!success)
+    {
+        Log::Print("SHADER PROGRAM LINKING FAILED: " + vertexLabel + " | " + fragmentLabel,
+                   "ShaderProgram",
+                   LogType::LOG_ERROR);
+        glGetProgramInfoLog(outProgram, 512, nullptr, infoLog);
+        printf("%s\n", infoLog);
+
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
+        glDeleteProgram(outProgram);
+        outProgram = 0;
+        return false;
+    }
+
+    Log::Print("SHADER PROGRAM LINKING SUCCESS ID: " + std::to_string(outProgram) + " (" + vertexLabel + ")",
+               "ShaderProgram",
+               LogType::LOG_SUCCESS);
+
+    glDeleteShader(vertexShader);
+    glDeleteShader(fragmentShader);
+    return true;
+}
+} // namespace
+
+bool Shader::loadSeparate(const std::string &vertexPath, const std::string &fragmentPath, std::string_view definesPrefix)
 {
     if (isLoaded)
     {
@@ -72,10 +151,10 @@ bool Shader::load(const std::string &vertexPath, const std::string &fragmentPath
     }
 
     uniformCache.clear();
-    std::string vertexShaderSource = Utils::FileReader::readFile(vertexPath);
-    std::string fragmentShaderSource = Utils::FileReader::readFile(fragmentPath);
+    const std::string rawVertexSource = Utils::FileReader::readFile(vertexPath);
+    const std::string rawFragmentSource = Utils::FileReader::readFile(fragmentPath);
 
-    if (vertexShaderSource.empty() || fragmentShaderSource.empty())
+    if (rawVertexSource.empty() || rawFragmentSource.empty())
     {
         Log::Print("SHADER SOURCE FILE IS EMPTY OR MISSING: " + vertexPath + " | " + fragmentPath,
                    "Shader",
@@ -83,88 +162,60 @@ bool Shader::load(const std::string &vertexPath, const std::string &fragmentPath
         return false;
     }
 
-    unsigned int vertexShader;
-    unsigned int fragmentShader;
-    const char *rawVertex = vertexShaderSource.c_str();
-    const char *rawFragment = fragmentShaderSource.c_str();
+    const std::string vertexShaderSource =
+        preprocessGlslIncludes(rawVertexSource, std::filesystem::path(vertexPath).parent_path(), definesPrefix);
+    const std::string fragmentShaderSource =
+        preprocessGlslIncludes(rawFragmentSource, std::filesystem::path(fragmentPath).parent_path(), definesPrefix);
 
-    // Vertex Shader
-    vertexShader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vertexShader, 1, &rawVertex, NULL);
-    glCompileShader(vertexShader);
-
-    // Fragment Shader
-    fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fragmentShader, 1, &rawFragment, NULL);
-    glCompileShader(fragmentShader);
-
-    GLint success;
-    GLchar infoLog[512];
-
-    glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &success);
-    if (!success)
+    if (!compileAndLinkGraphicsProgram(vertexShaderSource, fragmentShaderSource, vertexPath, fragmentPath, shaderProgram))
     {
-        Log::Print("VERTEX SHADER COMPILE FAILED: " + vertexPath, "Shader", LogType::LOG_ERROR);
-        glGetShaderInfoLog(vertexShader, 512, NULL, infoLog);
-        printf("%s\n", infoLog);
-
-        glDeleteShader(vertexShader);
-        glDeleteShader(fragmentShader);
         return false;
     }
-    else
-    {
-        Log::Print("VERTEX SHADER COMPILE SUCCESS: " + vertexPath, "Shader", LogType::LOG_SUCCESS);
-    }
 
-    glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &success);
-    if (!success)
-    {
-        Log::Print("FRAGMENT SHADER COMPILE FAILED: " + fragmentPath, "Shader", LogType::LOG_ERROR);
-        glGetShaderInfoLog(fragmentShader, 512, NULL, infoLog);
-        printf("%s\n", infoLog);
+    isLoaded = true;
+    return true;
+}
 
-        glDeleteShader(vertexShader);
-        glDeleteShader(fragmentShader);
+bool Shader::load(const std::string &shaderPath, std::string_view definesPrefix)
+{
+    if (isLoaded)
+    {
+        Log::Print("SHADER IS ALREADY LOADED, DESTROY BEFORE RELOADING: " + shaderPath,
+                   "Shader",
+                   LogType::LOG_WARNING);
         return false;
     }
-    else
+
+    uniformCache.clear();
+    const std::string rawSource = Utils::FileReader::readFile(shaderPath);
+    if (rawSource.empty())
     {
-        Log::Print("FRAGMENT SHADER COMPILE SUCCESS: " + fragmentPath, "Shader", LogType::LOG_SUCCESS);
-    }
-
-    // Program Linking
-    shaderProgram = glCreateProgram();
-    glAttachShader(shaderProgram, vertexShader);
-    glAttachShader(shaderProgram, fragmentShader);
-    glLinkProgram(shaderProgram);
-
-    glGetProgramiv(shaderProgram, GL_LINK_STATUS, &success);
-    if (!success)
-    {
-        Log::Print("SHADER PROGRAM LINKING FAILED: " + vertexPath + " | " + fragmentPath,
-                   "ShaderProgram",
-                   LogType::LOG_ERROR);
-        glGetProgramInfoLog(shaderProgram, 512, NULL, infoLog);
-        printf("%s\n", infoLog);
-
-        glDeleteShader(vertexShader);
-        glDeleteShader(fragmentShader);
-
-        glDeleteProgram(shaderProgram);
-        shaderProgram = 0;
-
+        Log::Print("SHADER SOURCE FILE IS EMPTY OR MISSING: " + shaderPath, "Shader", LogType::LOG_ERROR);
         return false;
     }
-    else
+
+    const std::filesystem::path shaderDir = std::filesystem::path(shaderPath).parent_path();
+    std::string vertexDefines = "#define STAGE_VERTEX\n";
+    std::string fragmentDefines = "#define STAGE_FRAGMENT\n";
+    if (!definesPrefix.empty())
     {
-        Log::Print("SHADER PROGRAM LINKING SUCCESS ID: " + std::to_string(shaderProgram) + " (" + vertexPath + ")",
-                   "ShaderProgram",
-                   LogType::LOG_SUCCESS);
+        vertexDefines.append(definesPrefix);
+        vertexDefines.push_back('\n');
+        fragmentDefines.append(definesPrefix);
+        fragmentDefines.push_back('\n');
     }
 
-    glDeleteShader(vertexShader);
-    glDeleteShader(fragmentShader);
+    const std::string vertexShaderSource = preprocessGlslIncludes(rawSource, shaderDir, vertexDefines);
+    const std::string fragmentShaderSource = preprocessGlslIncludes(rawSource, shaderDir, fragmentDefines);
+
+    if (!compileAndLinkGraphicsProgram(vertexShaderSource,
+                                       fragmentShaderSource,
+                                       shaderPath + " [VERT]",
+                                       shaderPath + " [FRAG]",
+                                       shaderProgram))
+    {
+        return false;
+    }
 
     isLoaded = true;
     return true;

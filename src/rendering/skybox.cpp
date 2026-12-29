@@ -164,14 +164,11 @@ void Skybox::load(const std::filesystem::path &engineRoot, const std::filesystem
 
     engineResourceRoot = engineRoot;
 
-    equirectShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/equirect.vertex"),
-                        Utils::pathToUtf8(engineResourceRoot / "shaders/equirect.fragment"));
-    skyboxShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/skybox.vertex"),
-                      Utils::pathToUtf8(engineResourceRoot / "shaders/skybox.fragment"));
-    irradianceShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/irradiance.vertex"),
-                          Utils::pathToUtf8(engineResourceRoot / "shaders/irradiance.fragment"));
-    prefilterShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/prefilter.vertex"),
-                         Utils::pathToUtf8(engineResourceRoot / "shaders/prefilter.fragment"));
+    const std::string iblPath = Utils::pathToUtf8(engineResourceRoot / "shaders/environment/ibl.glsl");
+    equirectShader.load(iblPath, "#define PASS_EQUIRECT");
+    skyboxShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/environment/skybox.glsl"));
+    irradianceShader.load(iblPath, "#define PASS_IRRADIANCE");
+    prefilterShader.load(iblPath, "#define PASS_PREFILTER");
 
     glGenFramebuffers(1, &captureFBO);
     glGenRenderbuffers(1, &captureRBO);

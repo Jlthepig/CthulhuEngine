@@ -19,8 +19,8 @@ void ShadowMap::init(unsigned int resolution, unsigned int cascadeCount, const s
     glGenFramebuffers(1, &depthMapFBO);
     allocateTextureArray();
 
-    depthShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/depth.vertex"),
-                     Utils::pathToUtf8(engineResourceRoot / "shaders/depth.fragment"));
+    depthShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/forward/shadow_depth.glsl"),
+                     "#define PASS_STANDARD");
     initialized = true;
 }
 

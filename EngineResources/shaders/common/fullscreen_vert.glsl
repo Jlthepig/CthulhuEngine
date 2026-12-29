@@ -1,5 +1,3 @@
-#version 430 core
-
 out vec2 TexCoord;
 
 void main()

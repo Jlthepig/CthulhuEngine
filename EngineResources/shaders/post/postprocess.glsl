@@ -1,5 +1,10 @@
 #version 430 core
 
+#ifdef STAGE_VERTEX
+#include "../common/fullscreen_vert.glsl"
+#endif
+
+#ifdef STAGE_FRAGMENT
 in vec2 TexCoord;
 out vec4 FragColor;
 
@@ -148,3 +153,4 @@ void main()
 
     FragColor = vec4(linearToSrgb(color), 1.0);
 }
+#endif

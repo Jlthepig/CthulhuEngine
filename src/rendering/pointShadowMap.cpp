@@ -39,8 +39,8 @@ void PointLightShadowMap::init(unsigned int width, unsigned int height, const st
     glReadBuffer(GL_NONE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    depthShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/point_depth.vertex"),
-                     Utils::pathToUtf8(engineResourceRoot / "shaders/point_depth.fragment"));
+    depthShader.load(Utils::pathToUtf8(engineResourceRoot / "shaders/forward/shadow_depth.glsl"),
+                     "#define PASS_POINT");
 }
 
 void PointLightShadowMap::configure(unsigned int resolution)

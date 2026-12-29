@@ -1,4 +1,64 @@
 #version 430 core
+
+#ifdef STAGE_VERTEX
+#include "../common/fullscreen_vert.glsl"
+#endif
+
+#ifdef STAGE_FRAGMENT
+#ifdef PASS_EDGES
+in vec2 TexCoord;
+out vec2 OutEdges;
+
+uniform sampler2D uColorTex;
+uniform vec4 uRtMetrics; // (1/w, 1/h, w, h)
+
+// Official SMAA 1x Ultra Color Edge Detection (consistent SMAA.hlsl Y-down UV convention)
+const float SMAA_THRESHOLD = 0.05;
+const float SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR = 2.0;
+
+void main()
+{
+    vec2 px = uRtMetrics.xy;
+    vec3 C       = texture(uColorTex, TexCoord).rgb;
+    vec3 Cleft   = texture(uColorTex, TexCoord + vec2(-px.x, 0.0)).rgb;
+    vec3 Ctop    = texture(uColorTex, TexCoord + vec2(0.0, -px.y)).rgb;
+
+    vec4 delta;
+    vec3 t = abs(C - Cleft);
+    delta.x = max(max(t.r, t.g), t.b);
+    t = abs(C - Ctop);
+    delta.y = max(max(t.r, t.g), t.b);
+
+    vec2 edges = step(vec2(SMAA_THRESHOLD), delta.xy);
+    if (dot(edges, vec2(1.0)) == 0.0)
+        discard;
+
+    vec3 Cright  = texture(uColorTex, TexCoord + vec2(px.x, 0.0)).rgb;
+    t = abs(C - Cright);
+    delta.z = max(max(t.r, t.g), t.b);
+
+    vec3 Cbottom = texture(uColorTex, TexCoord + vec2(0.0, px.y)).rgb;
+    t = abs(C - Cbottom);
+    delta.w = max(max(t.r, t.g), t.b);
+
+    vec2 maxDelta = max(delta.xy, delta.zw);
+
+    vec3 Cleftleft = texture(uColorTex, TexCoord + vec2(-2.0 * px.x, 0.0)).rgb;
+    t = abs(Cleft - Cleftleft);
+    delta.z = max(max(t.r, t.g), t.b);
+
+    vec3 Ctoptop = texture(uColorTex, TexCoord + vec2(0.0, -2.0 * px.y)).rgb;
+    t = abs(Ctop - Ctoptop);
+    delta.w = max(max(t.r, t.g), t.b);
+
+    maxDelta = max(maxDelta.xy, delta.zw);
+    float finalDelta = max(maxDelta.x, maxDelta.y);
+    edges.xy *= step(finalDelta, SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR * delta.xy);
+
+    OutEdges = edges;
+}
+#endif
+#ifdef PASS_WEIGHTS
 in vec2 TexCoord;
 out vec4 OutWeights;
 
@@ -285,3 +345,45 @@ void main()
 
     OutWeights = weights;
 }
+#endif
+#ifdef PASS_BLEND
+in vec2 TexCoord;
+out vec4 FragColor;
+
+uniform sampler2D uColorTex;
+uniform sampler2D uBlendTex;
+uniform vec4 uRtMetrics; // (1/w, 1/h, w, h)
+
+// Official SMAA 1x Neighborhood Blending (consistent SMAA.hlsl Y-down UV convention)
+void main()
+{
+    vec2 px = uRtMetrics.xy;
+    vec4 a;
+    a.x  = texture(uBlendTex, TexCoord + vec2(px.x, 0.0)).a;  // Right
+    a.y  = texture(uBlendTex, TexCoord + vec2(0.0, px.y)).g;  // Bottom
+    a.wz = texture(uBlendTex, TexCoord).xz;                   // Top / Left
+
+    if (dot(a, vec4(1.0)) < 1e-5)
+    {
+        FragColor = textureLod(uColorTex, TexCoord, 0.0);
+        return;
+    }
+
+    bool h = max(a.x, a.z) > max(a.y, a.w);
+    vec4 blendingOffset = vec4(0.0, a.y, 0.0, a.w);
+    vec2 blendingWeight = a.yw;
+    if (h)
+    {
+        blendingOffset = vec4(a.x, 0.0, a.z, 0.0);
+        blendingWeight = a.xz;
+    }
+    blendingWeight /= dot(blendingWeight, vec2(1.0));
+
+    vec4 blendingCoord = blendingOffset * vec4(px.xy, -px.xy) + TexCoord.xyxy;
+
+    vec4 color = blendingWeight.x * textureLod(uColorTex, blendingCoord.xy, 0.0);
+    color += blendingWeight.y * textureLod(uColorTex, blendingCoord.zw, 0.0);
+    FragColor = color;
+}
+#endif
+#endif
