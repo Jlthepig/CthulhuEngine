@@ -90,7 +90,8 @@ bool ProjectWriter::write(const std::filesystem::path &path, const ProjectConfig
 
     file << "\nrendering.version = " << renderingFormatVersion << '\n';
     file << "rendering.pipeline = " << renderPipelineToToken(config.rendering.pipeline) << '\n';
-    file << "rendering.aa = " << antiAliasingToToken(config.rendering.aaMode) << '\n';
+    file << "rendering.smaa = " << (config.rendering.smaaEnabled ? "true" : "false") << '\n';
+    file << "rendering.msaa = " << msaaModeToToken(config.rendering.msaaMode) << '\n';
     file << "rendering.shadow.directional_resolution = " << config.rendering.directionalShadowResolution << '\n';
     file << "rendering.shadow.cascades = " << config.rendering.directionalShadowCascades << '\n';
     file << "rendering.shadow.local_resolution = " << config.rendering.localShadowResolution << '\n';

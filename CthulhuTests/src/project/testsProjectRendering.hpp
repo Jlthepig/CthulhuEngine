@@ -36,12 +36,16 @@ inline void validateProjectRendering(Engine &engine, const std::filesystem::path
 
     const auto &file = project->getProjectFilePath();
     const ProjectRenderingSettings defaults{};
-    check(r, project->getConfig().rendering == defaults, "PR1 defaults match expected Kraken Forward+ baseline");
+    check(r,
+          ProjectRenderingSettings{}.smaaEnabled && ProjectRenderingSettings{}.msaaMode == MsaaMode::Off &&
+              project->getConfig().rendering == defaults,
+          "PR1 defaults match expected Kraken Forward+ baseline with SMAA");
 
     // PR2: Edit all rendering fields, persist, unrelated details save, reopen & verify.
     ProjectRenderingSettings edited{};
     edited.pipeline = RenderPipelineType::KrakenForwardPlus;
-    edited.aaMode = AntiAliasingMode::MSAA16x;
+    edited.smaaEnabled = false;
+    edited.msaaMode = MsaaMode::MSAA16x;
     edited.directionalShadowResolution = 4096;
     edited.directionalShadowCascades = 3;
     edited.localShadowResolution = 512;
@@ -54,7 +58,8 @@ inline void validateProjectRendering(Engine &engine, const std::filesystem::path
     const auto reopened = saved ? ProjectFile::open(file) : std::nullopt;
     const bool roundTripOk =
         reopened.has_value() && reopened->getConfig().rendering.pipeline == edited.pipeline &&
-        reopened->getConfig().rendering.aaMode == edited.aaMode &&
+        reopened->getConfig().rendering.smaaEnabled == edited.smaaEnabled &&
+        reopened->getConfig().rendering.msaaMode == edited.msaaMode &&
         reopened->getConfig().rendering.directionalShadowResolution == 4096 &&
         reopened->getConfig().rendering.directionalShadowCascades == 3 &&
         reopened->getConfig().rendering.localShadowResolution == 512 &&
@@ -116,6 +121,12 @@ inline void validateProjectRendering(Engine &engine, const std::filesystem::path
     check(r,
           badVersionRejected && badEnumRejected && dupKeyRejected && unknownKeyRejected && missingVersionRejected,
           "PR5 corrupt rendering.* records fail project parsing");
+    bool legacySmaa = false;
+    MsaaMode legacyMsaa = MsaaMode::MSAA4x;
+    const bool legacyFxaaOk = parseLegacyAntiAliasing("fxaa", legacySmaa, legacyMsaa);
+    check(r,
+          legacyFxaaOk && legacySmaa && legacyMsaa == MsaaMode::Off,
+          "PR5 legacy fxaa token parses as SMAA");
 
     // PR6: Scribe::Session::setProjectRendering updates live Renderer in Edit mode and refuses in Play mode.
     if (const auto *liveProj = engine.getProject())

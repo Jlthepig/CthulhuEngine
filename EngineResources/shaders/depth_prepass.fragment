@@ -12,16 +12,37 @@ uniform float uRoughnessFactor;
 uniform float uNormalStrength;
 uniform int uAlphaMode;
 uniform float uAlphaCutoff;
+uniform int uMsaaSamples;
 uniform vec2 uUvTiling;
 
 void main()
 {
     vec2 uv = TexCoord * uUvTiling;
+    gl_SampleMask[0] = ~0;
 
     if (uAlphaMode == 1)
     {
-        float alpha = texture(uTexture, uv).a * uBaseColorFactor.a;
-        if (alpha < uAlphaCutoff)
+        float rawAlpha = texture(uTexture, uv).a * uBaseColorFactor.a;
+        // Compensate for box-filtered mipmap alpha attenuation so distant foliage stays full
+        float mipLevel = max(textureQueryLod(uTexture, uv).x, 0.0);
+        float alpha = clamp(rawAlpha * (1.0 + mipLevel * 0.25), 0.0, 1.0);
+
+        if (uMsaaSamples > 1)
+        {
+            float cov = clamp((alpha - uAlphaCutoff) / max(fwidth(alpha), 1e-4) + 0.5, 0.0, 1.0);
+            // Interleaved Gradient Noise rotates the sample mask per-pixel so stacked leaves never collide
+            float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            int count = int(clamp(floor(cov * float(uMsaaSamples) + ign), 0.0, float(uMsaaSamples)));
+            if (count <= 0)
+            {
+                discard;
+            }
+            int rot = int(floor(ign * float(uMsaaSamples))) % uMsaaSamples;
+            int mask = (1 << count) - 1;
+            int allBits = (1 << uMsaaSamples) - 1;
+            gl_SampleMask[0] = ((mask << rot) | (mask >> (uMsaaSamples - rot))) & allBits;
+        }
+        else if (alpha < uAlphaCutoff)
         {
             discard;
         }

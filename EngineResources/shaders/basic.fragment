@@ -108,6 +108,7 @@ uniform float uRoughnessFactor;
 uniform float uNormalStrength;
 uniform int uAlphaMode;
 uniform float uAlphaCutoff;
+uniform int uSkipAlphaMaskTest;
 uniform int uUseTiledLighting;
 
 uniform samplerCubeArray uPointShadowMaps;
@@ -474,9 +475,14 @@ void main() {
     vec2 uv = TexCoord * uUvTiling;
 
     vec4 baseSample = texture(uTexture, uv) * uBaseColorFactor;
-    if (uAlphaMode == 1 && baseSample.a < uAlphaCutoff)
+    if (uAlphaMode == 1 && uSkipAlphaMaskTest == 0)
     {
-        discard;
+        float mipLevel = max(textureQueryLod(uTexture, uv).x, 0.0);
+        float alpha = clamp(baseSample.a * (1.0 + mipLevel * 0.25), 0.0, 1.0);
+        if (alpha < uAlphaCutoff)
+        {
+            discard;
+        }
     }
     vec3 albedo = baseSample.rgb;
 

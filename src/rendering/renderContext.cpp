@@ -313,6 +313,14 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
         return false;
     }
 
+    const unsigned int requestedSamples = computeRequestedMsaaSamples();
+    if (!ensureMsaaTargets(width, height, requestedSamples))
+    {
+        Log::Print("FAILED TO CREATE MSAA TARGETS; FALLING BACK TO 1X", "RenderContext", LogType::LOG_WARNING);
+        destroyMsaaTargets();
+    }
+    sceneColorResolved_ = false;
+
     if (materialTextureCacheDirty_)
     {
         clearMaterialTextureCache();
@@ -917,6 +925,14 @@ void RenderContext::destroyPrepassTarget()
 
 void RenderContext::bindPrepassFramebuffer()
 {
+    if (activeMsaaSamples_ > 1 && msaaPrepassFbo_ != 0)
+    {
+        glEnable(GL_MULTISAMPLE);
+        glBindFramebuffer(GL_FRAMEBUFFER, msaaPrepassFbo_);
+        glViewport(0, 0, static_cast<GLsizei>(msaaWidth_), static_cast<GLsizei>(msaaHeight_));
+        return;
+    }
+    glDisable(GL_MULTISAMPLE);
     glBindFramebuffer(GL_FRAMEBUFFER, prepassFbo_);
     glViewport(0, 0, static_cast<GLsizei>(prepassWidth_), static_cast<GLsizei>(prepassHeight_));
 }
@@ -1178,6 +1194,250 @@ void RenderContext::bindPrepassMaterialAsset(Shader &shader,
     }
 }
 
+unsigned int RenderContext::computeRequestedMsaaSamples() const noexcept
+{
+    unsigned int requested = 1;
+    switch (config_.rendering.msaaMode)
+    {
+        case Project::MsaaMode::MSAA2x:  requested = 2;  break;
+        case Project::MsaaMode::MSAA4x:  requested = 4;  break;
+        case Project::MsaaMode::MSAA8x:  requested = 8;  break;
+        case Project::MsaaMode::MSAA16x: requested = 16; break;
+        case Project::MsaaMode::Off:
+        default: return 1;
+    }
+    GLint maxSamples = 1;
+    GLint maxColorSamples = 1;
+    GLint maxDepthSamples = 1;
+    glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+    glGetIntegerv(GL_MAX_COLOR_TEXTURE_SAMPLES, &maxColorSamples);
+    glGetIntegerv(GL_MAX_DEPTH_TEXTURE_SAMPLES, &maxDepthSamples);
+    const unsigned int cap = static_cast<unsigned int>(std::max(1, std::min({maxSamples, maxColorSamples, maxDepthSamples})));
+    return std::clamp(requested, 1u, cap);
+}
+
+bool RenderContext::ensureMsaaResolveResources()
+{
+    if (msaaResolveVAO_ != 0 && msaaResolveShader_.getId() != 0 && msaaPrepassResolveShader_.getId() != 0)
+    {
+        return true;
+    }
+
+    if (msaaResolveShader_.getId() == 0)
+    {
+        if (!msaaResolveShader_.load(engineResourcePath("shaders/postprocess.vertex"),
+                                     engineResourcePath("shaders/msaa_resolve.fragment")))
+        {
+            return false;
+        }
+        msaaResolveShader_.use();
+        msaaResolveShader_.setInt("uMsaaColor", 0);
+    }
+
+    if (msaaPrepassResolveShader_.getId() == 0)
+    {
+        if (!msaaPrepassResolveShader_.load(engineResourcePath("shaders/postprocess.vertex"),
+                                            engineResourcePath("shaders/msaa_resolve_prepass.fragment")))
+        {
+            return false;
+        }
+        msaaPrepassResolveShader_.use();
+        msaaPrepassResolveShader_.setInt("uMsaaNormal", 0);
+        msaaPrepassResolveShader_.setInt("uMsaaDepth", 1);
+    }
+
+    if (msaaResolveVAO_ == 0)
+    {
+        glGenVertexArrays(1, &msaaResolveVAO_);
+    }
+
+    return msaaResolveVAO_ != 0;
+}
+
+bool RenderContext::ensureMsaaTargets(unsigned int width, unsigned int height, unsigned int samples)
+{
+    if (samples <= 1)
+    {
+        destroyMsaaTargets();
+        return true;
+    }
+    if (msaaSceneFbo_ != 0 && msaaPrepassFbo_ != 0 && msaaWidth_ == width && msaaHeight_ == height &&
+        activeMsaaSamples_ == samples)
+    {
+        return true;
+    }
+
+    destroyMsaaTargets();
+
+    glGenFramebuffers(1, &msaaSceneFbo_);
+    glGenFramebuffers(1, &msaaPrepassFbo_);
+    glGenTextures(1, &msaaColorTex_);
+    glGenTextures(1, &msaaNormalTex_);
+    glGenTextures(1, &msaaDepthStencilTex_);
+
+    const auto s = static_cast<GLsizei>(samples);
+    const auto w = static_cast<GLsizei>(width);
+    const auto h = static_cast<GLsizei>(height);
+
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msaaColorTex_);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, s, GL_RGBA16F, w, h, GL_TRUE);
+
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msaaNormalTex_);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, s, GL_RGBA16F, w, h, GL_TRUE);
+
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msaaDepthStencilTex_);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, s, GL_DEPTH24_STENCIL8, w, h, GL_TRUE);
+    glTexParameteri(GL_TEXTURE_2D_MULTISAMPLE, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_DEPTH_COMPONENT);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, msaaSceneFbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msaaColorTex_, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msaaDepthStencilTex_, 0);
+    const bool sceneOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, msaaPrepassFbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msaaNormalTex_, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msaaDepthStencilTex_, 0);
+    const bool prepassOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    if (!sceneOk || !prepassOk)
+    {
+        destroyMsaaTargets();
+        return false;
+    }
+
+    msaaWidth_ = width;
+    msaaHeight_ = height;
+    activeMsaaSamples_ = samples;
+    return true;
+}
+
+void RenderContext::destroyMsaaTargets()
+{
+    if (msaaSceneFbo_ != 0)       { glDeleteFramebuffers(1, &msaaSceneFbo_); msaaSceneFbo_ = 0; }
+    if (msaaPrepassFbo_ != 0)     { glDeleteFramebuffers(1, &msaaPrepassFbo_); msaaPrepassFbo_ = 0; }
+    if (msaaColorTex_ != 0)       { glDeleteTextures(1, &msaaColorTex_); msaaColorTex_ = 0; }
+    if (msaaNormalTex_ != 0)      { glDeleteTextures(1, &msaaNormalTex_); msaaNormalTex_ = 0; }
+    if (msaaDepthStencilTex_ != 0){ glDeleteTextures(1, &msaaDepthStencilTex_); msaaDepthStencilTex_ = 0; }
+    msaaWidth_ = 0;
+    msaaHeight_ = 0;
+    activeMsaaSamples_ = 1;
+}
+
+void RenderContext::bindSceneRenderTarget()
+{
+    if (activeMsaaSamples_ > 1 && msaaSceneFbo_ != 0)
+    {
+        glEnable(GL_MULTISAMPLE);
+        glBindFramebuffer(GL_FRAMEBUFFER, msaaSceneFbo_);
+        glViewport(0, 0, static_cast<GLsizei>(msaaWidth_), static_cast<GLsizei>(msaaHeight_));
+        return;
+    }
+    glDisable(GL_MULTISAMPLE);
+    sceneFramebuffer_.bind();
+}
+
+void RenderContext::resolvePrepassIfMsaa()
+{
+    if (activeMsaaSamples_ <= 1 || msaaPrepassFbo_ == 0 || prepassFbo_ == 0)
+        return;
+
+    if (!ensureMsaaResolveResources())
+    {
+        const auto w = static_cast<GLint>(msaaWidth_);
+        const auto h = static_cast<GLint>(msaaHeight_);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaPrepassFbo_);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prepassFbo_);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return;
+    }
+
+    glDisable(GL_MULTISAMPLE);
+    glBindFramebuffer(GL_FRAMEBUFFER, prepassFbo_);
+    glViewport(0, 0, static_cast<GLsizei>(prepassWidth_), static_cast<GLsizei>(prepassHeight_));
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_ALWAYS);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDisable(GL_STENCIL_TEST);
+
+    msaaPrepassResolveShader_.use();
+    msaaPrepassResolveShader_.setInt("uSampleCount", static_cast<int>(activeMsaaSamples_));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msaaNormalTex_);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msaaDepthStencilTex_);
+
+    glBindVertexArray(msaaResolveVAO_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+}
+
+void RenderContext::resolveSceneColorIfMsaa()
+{
+    if (sceneColorResolved_ || activeMsaaSamples_ <= 1 || msaaSceneFbo_ == 0)
+        return;
+
+    const auto w = static_cast<GLint>(msaaWidth_);
+    const auto h = static_cast<GLint>(msaaHeight_);
+
+    if (ensureMsaaResolveResources())
+    {
+        glDisable(GL_MULTISAMPLE);
+        sceneFramebuffer_.bind();
+
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glDisable(GL_STENCIL_TEST);
+
+        msaaResolveShader_.use();
+        msaaResolveShader_.setInt("uSampleCount", static_cast<int>(activeMsaaSamples_));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msaaColorTex_);
+
+        glBindVertexArray(msaaResolveVAO_);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(0);
+
+        glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_CULL_FACE);
+
+        // Blit depth/stencil for EditorScenePass (grid, preview, outlines)
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaSceneFbo_);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sceneFramebuffer_.getFbo());
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    else
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaSceneFbo_);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sceneFramebuffer_.getFbo());
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDisable(GL_MULTISAMPLE);
+    }
+
+    sceneColorResolved_ = true;
+}
+
 void RenderContext::shutdown()
 {
     clearMaterialTextureCache();
@@ -1185,7 +1445,15 @@ void RenderContext::shutdown()
     skybox_.destroy();
     lastRequestedSkyKey_.clear();
     defaultSkyHdrPath_.clear();
+    msaaResolveShader_.destroy();
+    msaaPrepassResolveShader_.destroy();
+    if (msaaResolveVAO_ != 0)
+    {
+        glDeleteVertexArrays(1, &msaaResolveVAO_);
+        msaaResolveVAO_ = 0;
+    }
     destroyPrepassTarget();
+    destroyMsaaTargets();
     sceneFramebuffer_.destroy();
     outputFramebuffer_.destroy();
     shadowMap_.destroy();

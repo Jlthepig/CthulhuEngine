@@ -15,8 +15,8 @@ std::string validateProjectRendering(const ProjectRenderingSettings &settings)
     if (settings.pipeline != RenderPipelineType::KrakenForwardPlus)
         return "Unsupported rendering pipeline.";
 
-    if (static_cast<uint8_t>(settings.aaMode) > static_cast<uint8_t>(AntiAliasingMode::MSAA16x))
-        return "Unsupported anti-aliasing mode.";
+    if (static_cast<uint8_t>(settings.msaaMode) > static_cast<uint8_t>(MsaaMode::MSAA16x))
+        return "Unsupported MSAA mode.";
 
     if (!isValidShadowResolution(settings.directionalShadowResolution))
         return "Directional shadow resolution must be 256, 512, 1024, 2048, or 4096.";
@@ -62,42 +62,85 @@ std::optional<RenderPipelineType> parseRenderPipeline(std::string_view token) no
     return std::nullopt;
 }
 
-std::string_view antiAliasingToToken(AntiAliasingMode mode) noexcept
+std::string_view msaaModeToToken(MsaaMode mode) noexcept
 {
     switch (mode)
     {
-        case AntiAliasingMode::Off:
+        case MsaaMode::Off:
             return "off";
-        case AntiAliasingMode::FXAA:
-            return "fxaa";
-        case AntiAliasingMode::MSAA2x:
-            return "msaa_2x";
-        case AntiAliasingMode::MSAA4x:
-            return "msaa_4x";
-        case AntiAliasingMode::MSAA8x:
-            return "msaa_8x";
-        case AntiAliasingMode::MSAA16x:
-            return "msaa_16x";
+        case MsaaMode::MSAA2x:
+            return "2x";
+        case MsaaMode::MSAA4x:
+            return "4x";
+        case MsaaMode::MSAA8x:
+            return "8x";
+        case MsaaMode::MSAA16x:
+            return "16x";
         default:
-            return "fxaa";
+            return "off";
     }
 }
 
-std::optional<AntiAliasingMode> parseAntiAliasingMode(std::string_view token) noexcept
+std::optional<MsaaMode> parseMsaaMode(std::string_view token) noexcept
 {
     if (token == "off")
-        return AntiAliasingMode::Off;
-    if (token == "fxaa")
-        return AntiAliasingMode::FXAA;
-    if (token == "msaa_2x")
-        return AntiAliasingMode::MSAA2x;
-    if (token == "msaa_4x")
-        return AntiAliasingMode::MSAA4x;
-    if (token == "msaa_8x")
-        return AntiAliasingMode::MSAA8x;
-    if (token == "msaa_16x")
-        return AntiAliasingMode::MSAA16x;
+        return MsaaMode::Off;
+    if (token == "2x" || token == "msaa_2x")
+        return MsaaMode::MSAA2x;
+    if (token == "4x" || token == "msaa_4x")
+        return MsaaMode::MSAA4x;
+    if (token == "8x" || token == "msaa_8x")
+        return MsaaMode::MSAA8x;
+    if (token == "16x" || token == "msaa_16x")
+        return MsaaMode::MSAA16x;
     return std::nullopt;
+}
+
+bool parseLegacyAntiAliasing(std::string_view token, bool &smaaOut, MsaaMode &msaaOut) noexcept
+{
+    if (token == "off")
+    {
+        smaaOut = false;
+        msaaOut = MsaaMode::Off;
+        return true;
+    }
+    if (token == "smaa" || token == "fxaa")
+    {
+        smaaOut = true;
+        msaaOut = MsaaMode::Off;
+        return true;
+    }
+    if (token == "msaa_2x")
+    {
+        smaaOut = false;
+        msaaOut = MsaaMode::MSAA2x;
+        return true;
+    }
+    if (token == "msaa_4x")
+    {
+        smaaOut = false;
+        msaaOut = MsaaMode::MSAA4x;
+        return true;
+    }
+    if (token == "msaa_8x")
+    {
+        smaaOut = false;
+        msaaOut = MsaaMode::MSAA8x;
+        return true;
+    }
+    if (token == "msaa_16x")
+    {
+        smaaOut = false;
+        msaaOut = MsaaMode::MSAA16x;
+        return true;
+    }
+    if (token == "msaa_4x_smaa")
+    {
+        smaaOut = true;
+        msaaOut = MsaaMode::MSAA4x;
+        return true;
+    }
+    return false;
 }
 
 std::string_view effectQualityToToken(EffectQuality quality) noexcept

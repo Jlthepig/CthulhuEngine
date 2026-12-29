@@ -1,0 +1,52 @@
+#version 430 core
+in vec2 TexCoord;
+out vec2 OutEdges;
+
+uniform sampler2D uColorTex;
+uniform vec4 uRtMetrics; // (1/w, 1/h, w, h)
+
+// Official SMAA 1x Ultra Color Edge Detection (consistent SMAA.hlsl Y-down UV convention)
+const float SMAA_THRESHOLD = 0.05;
+const float SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR = 2.0;
+
+void main()
+{
+    vec2 px = uRtMetrics.xy;
+    vec3 C       = texture(uColorTex, TexCoord).rgb;
+    vec3 Cleft   = texture(uColorTex, TexCoord + vec2(-px.x, 0.0)).rgb;
+    vec3 Ctop    = texture(uColorTex, TexCoord + vec2(0.0, -px.y)).rgb;
+
+    vec4 delta;
+    vec3 t = abs(C - Cleft);
+    delta.x = max(max(t.r, t.g), t.b);
+    t = abs(C - Ctop);
+    delta.y = max(max(t.r, t.g), t.b);
+
+    vec2 edges = step(vec2(SMAA_THRESHOLD), delta.xy);
+    if (dot(edges, vec2(1.0)) == 0.0)
+        discard;
+
+    vec3 Cright  = texture(uColorTex, TexCoord + vec2(px.x, 0.0)).rgb;
+    t = abs(C - Cright);
+    delta.z = max(max(t.r, t.g), t.b);
+
+    vec3 Cbottom = texture(uColorTex, TexCoord + vec2(0.0, px.y)).rgb;
+    t = abs(C - Cbottom);
+    delta.w = max(max(t.r, t.g), t.b);
+
+    vec2 maxDelta = max(delta.xy, delta.zw);
+
+    vec3 Cleftleft = texture(uColorTex, TexCoord + vec2(-2.0 * px.x, 0.0)).rgb;
+    t = abs(Cleft - Cleftleft);
+    delta.z = max(max(t.r, t.g), t.b);
+
+    vec3 Ctoptop = texture(uColorTex, TexCoord + vec2(0.0, -2.0 * px.y)).rgb;
+    t = abs(Ctop - Ctoptop);
+    delta.w = max(max(t.r, t.g), t.b);
+
+    maxDelta = max(maxDelta.xy, delta.zw);
+    float finalDelta = max(maxDelta.x, maxDelta.y);
+    edges.xy *= step(finalDelta, SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR * delta.xy);
+
+    OutEdges = edges;
+}

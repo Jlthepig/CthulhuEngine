@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -166,7 +167,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r, inverseOk && frustumInFront && !frustumBehind && aabbOk, "KP5 RenderView derived matrices, frustum, and transformAABB");
     }
 
-    // KP6: Live Renderer uses KrakenPipeline with the 10 expected passes in order.
+    // KP6: Live Renderer uses KrakenPipeline with the 14 expected passes in order.
     {
         const auto &livePipeline = engine.getRenderer().getPipeline();
         const std::vector<std::string_view> expectedPasses = {
@@ -179,6 +180,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             "ForwardTransparentPass",
             "BloomPass",
             "PostProcessPass",
+            "SmaaPass",
             "EditorScenePass",
             "DebugLinePass",
             "EditorOverlayPass",
@@ -1256,6 +1258,68 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         engine.setWorldMode(previousMode);
         (void)engine.loadScene("res://assets/scenes/test.scene");
         check(r, bloomOk && glClean, "KP21 BloomPass mip-chain downsample/upsample and PostProcess composite");
+    }
+
+    // KP22: Live AA mode switches (independent SMAA toggle + MSAA 2x/4x/8x/16x) resize targets cleanly without GL errors.
+    {
+        auto &renderer = engine.getRenderer();
+        const Project::ProjectRenderingSettings originalSettings = renderer.getConfig().rendering;
+        struct AaCase
+        {
+            bool smaa;
+            Project::MsaaMode msaa;
+            unsigned int requestedSamples;
+        };
+        const std::array<AaCase, 7> cases{{
+            {false, Project::MsaaMode::Off, 1},
+            {true, Project::MsaaMode::Off, 1},
+            {false, Project::MsaaMode::MSAA2x, 2},
+            {false, Project::MsaaMode::MSAA4x, 4},
+            {true, Project::MsaaMode::MSAA4x, 4},
+            {false, Project::MsaaMode::MSAA16x, 16},
+            {true, Project::MsaaMode::MSAA16x, 16},
+        }};
+
+        GLint maxSamples = 1;
+        GLint maxColorSamples = 1;
+        GLint maxDepthSamples = 1;
+        glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+        glGetIntegerv(GL_MAX_COLOR_TEXTURE_SAMPLES, &maxColorSamples);
+        glGetIntegerv(GL_MAX_DEPTH_TEXTURE_SAMPLES, &maxDepthSamples);
+        const GLint supportedSamples = std::max(1, std::min({maxSamples, maxColorSamples, maxDepthSamples}));
+
+        const auto consumeGlErrors = [] {
+            bool clean = true;
+            while (glGetError() != GL_NO_ERROR)
+                clean = false;
+            return clean;
+        };
+        (void)consumeGlErrors();
+
+        bool sampleCountsOk = true;
+        bool glClean = true;
+        Project::ProjectRenderingSettings settings = originalSettings;
+        for (const auto &c : cases)
+        {
+            settings.smaaEnabled = c.smaa;
+            settings.msaaMode = c.msaa;
+            renderer.setRenderingSettings(settings);
+            engine.render();
+
+            const unsigned int activeSamples = renderer.getContext().activeMsaaSamples();
+            const unsigned int expectedSamples =
+                static_cast<unsigned int>(std::min(static_cast<GLint>(c.requestedSamples), supportedSamples));
+            sampleCountsOk = sampleCountsOk && activeSamples == expectedSamples &&
+                             activeSamples <= static_cast<unsigned int>(maxSamples);
+            glClean = consumeGlErrors() && glClean;
+        }
+
+        renderer.setRenderingSettings(originalSettings);
+        engine.render();
+        glClean = consumeGlErrors() && glClean;
+        check(r,
+              sampleCountsOk && glClean,
+              "KP22 live AA mode switches clamp MSAA samples and remain GL-error-free");
     }
 }
 } // namespace Cthulhu::Validation

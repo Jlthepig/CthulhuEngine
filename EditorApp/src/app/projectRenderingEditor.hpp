@@ -46,7 +46,8 @@ class ProjectRenderingEditor
     Project::ProjectRenderingSettings draft{};
 
     Handle pipelineCombo{};
-    Handle aaModeCombo{};
+    Handle smaaCheckbox{};
+    Handle msaaModeCombo{};
     Handle dirShadowResCombo{};
     Handle dirShadowCascadesCombo{};
     Handle localShadowResCombo{};
@@ -54,7 +55,7 @@ class ProjectRenderingEditor
     Handle ssaoQualityCombo{};
     Handle ssrQualityCombo{};
     std::array<Handle, 3> clearColorInputs{};
-    std::array<IconButton, 9> resetButtons{};
+    std::array<IconButton, 10> resetButtons{};
     Handle revertButton{};
     Handle noticeLabel{};
 

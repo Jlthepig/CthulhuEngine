@@ -283,7 +283,7 @@ static bool parseColor3(std::string_view value, std::array<float, 3> &out)
 }
 
 static std::string_view parseRenderingRecord(ProjectRenderingSettings &rendering,
-                                             std::bitset<9> &seenFields,
+                                             std::bitset<12> &seenFields,
                                              bool &seenVersion,
                                              std::string_view key,
                                              std::string_view value)
@@ -316,14 +316,40 @@ static std::string_view parseRenderingRecord(ProjectRenderingSettings &rendering
         rendering.pipeline = *parsed;
         return {};
     }
+    if (key == "smaa")
+    {
+        if (!mark(9))
+            return "Duplicate rendering.smaa.";
+        if (value == "true" || value == "1")
+            rendering.smaaEnabled = true;
+        else if (value == "false" || value == "0")
+            rendering.smaaEnabled = false;
+        else
+            return "Invalid rendering.smaa value.";
+        return {};
+    }
+    if (key == "msaa")
+    {
+        if (!mark(10))
+            return "Duplicate rendering.msaa.";
+        const auto parsed = parseMsaaMode(value);
+        if (!parsed)
+            return "Invalid MSAA mode.";
+        rendering.msaaMode = *parsed;
+        return {};
+    }
     if (key == "aa")
     {
         if (!mark(1))
             return "Duplicate rendering.aa.";
-        const auto parsed = parseAntiAliasingMode(value);
-        if (!parsed)
+        bool legacySmaa = true;
+        MsaaMode legacyMsaa = MsaaMode::Off;
+        if (!parseLegacyAntiAliasing(value, legacySmaa, legacyMsaa))
             return "Invalid anti-aliasing mode.";
-        rendering.aaMode = *parsed;
+        if (!seenFields.test(9))
+            rendering.smaaEnabled = legacySmaa;
+        if (!seenFields.test(10))
+            rendering.msaaMode = legacyMsaa;
         return {};
     }
     if (key == "shadow.directional_resolution")
@@ -473,7 +499,7 @@ std::optional<ProjectConfig> ProjectParser::parse(const std::string &path)
     bool seenInputVersion = false;
     std::bitset<inputControlCount> seenSlots;
     bool seenRenderingVersion = false;
-    std::bitset<9> seenRenderingFields;
+    std::bitset<12> seenRenderingFields;
 
     bool foundName = false;
     bool foundWindowWidth = false;

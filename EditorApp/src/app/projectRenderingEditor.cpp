@@ -103,12 +103,19 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
     // Anti-Aliasing
     const auto aaSection = ctx.createCollapsibleSection(page, "Anti-Aliasing", true);
     const auto aaBody = ctx.collapsibleSectionContent(aaSection);
-    const auto aaRow = addLabeledRow(aaBody, "Mode");
-    aaModeCombo = ctx.createComboBox(aaRow,
-                                     {"Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "MSAA 16x"},
-                                     1);
-    configureComboLayout(ctx, aaModeCombo);
-    resetButtons[1] = createResetButton(ctx, aaRow, *themeSpec);
+
+    const auto smaaRow = addLabeledRow(aaBody, "SMAA");
+    smaaCheckbox = ctx.createCheckbox(smaaRow, "", draft.smaaEnabled);
+    auto smaaLayout = ctx.layoutStyle(smaaCheckbox);
+    smaaLayout.minSize = Vec2{24.0f, ControlHeight};
+    smaaLayout.preferredSize = Vec2{24.0f, ControlHeight};
+    smaaLayout.verticalAlignment = Alignment::Center;
+    resetButtons[1] = createResetButton(ctx, smaaRow, *themeSpec);
+
+    const auto msaaRow = addLabeledRow(aaBody, "MSAA");
+    msaaModeCombo = ctx.createComboBox(msaaRow, {"Off", "2x", "4x", "8x", "16x"}, 0);
+    configureComboLayout(ctx, msaaModeCombo);
+    resetButtons[2] = createResetButton(ctx, msaaRow, *themeSpec);
 
     // Shadows
     const auto shadowSection = ctx.createCollapsibleSection(page, "Shadows", true);
@@ -120,17 +127,17 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
     const auto dirResRow = addLabeledRow(shadowBody, "Directional Resolution");
     dirShadowResCombo = ctx.createComboBox(dirResRow, resLabels, 3);
     configureComboLayout(ctx, dirShadowResCombo);
-    resetButtons[2] = createResetButton(ctx, dirResRow, *themeSpec);
+    resetButtons[3] = createResetButton(ctx, dirResRow, *themeSpec);
 
     const auto cascadeRow = addLabeledRow(shadowBody, "Directional Cascades");
     dirShadowCascadesCombo = ctx.createComboBox(cascadeRow, cascadeLabels, 3);
     configureComboLayout(ctx, dirShadowCascadesCombo);
-    resetButtons[3] = createResetButton(ctx, cascadeRow, *themeSpec);
+    resetButtons[4] = createResetButton(ctx, cascadeRow, *themeSpec);
 
     const auto localResRow = addLabeledRow(shadowBody, "Local Shadow Resolution");
     localShadowResCombo = ctx.createComboBox(localResRow, resLabels, 2);
     configureComboLayout(ctx, localShadowResCombo);
-    resetButtons[4] = createResetButton(ctx, localResRow, *themeSpec);
+    resetButtons[5] = createResetButton(ctx, localResRow, *themeSpec);
 
     // Screen-Space Effects
     const auto effectsSection = ctx.createCollapsibleSection(page, "Screen-Space Effects", true);
@@ -140,18 +147,18 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
     const auto aoTechRow = addLabeledRow(effectsBody, "AO Technique");
     aoTechniqueCombo = ctx.createComboBox(aoTechRow, aoTechniqueLabels, 0);
     configureComboLayout(ctx, aoTechniqueCombo);
-    resetButtons[5] = createResetButton(ctx, aoTechRow, *themeSpec);
+    resetButtons[6] = createResetButton(ctx, aoTechRow, *themeSpec);
 
     const std::vector<std::string> qualityLabels{"Off", "Low", "Medium", "High"};
     const auto ssaoRow = addLabeledRow(effectsBody, "SSAO Quality");
     ssaoQualityCombo = ctx.createComboBox(ssaoRow, qualityLabels, 2);
     configureComboLayout(ctx, ssaoQualityCombo);
-    resetButtons[6] = createResetButton(ctx, ssaoRow, *themeSpec);
+    resetButtons[7] = createResetButton(ctx, ssaoRow, *themeSpec);
 
     const auto ssrRow = addLabeledRow(effectsBody, "SSR Quality");
     ssrQualityCombo = ctx.createComboBox(ssrRow, qualityLabels, 2);
     configureComboLayout(ctx, ssrQualityCombo);
-    resetButtons[7] = createResetButton(ctx, ssrRow, *themeSpec);
+    resetButtons[8] = createResetButton(ctx, ssrRow, *themeSpec);
 
     // Default Fallback Environment
     const auto fallbackSection = ctx.createCollapsibleSection(page, "Fallback Environment", true);
@@ -170,7 +177,7 @@ void ProjectRenderingEditor::build(Context &ctx, NodeHandle page, const ProjectR
         ctx.setNumericRange(clearColorInputs[i], 0.0, 1.0);
         ctx.setNumericStep(clearColorInputs[i], 0.02);
     }
-    resetButtons[8] = createResetButton(ctx, clearRow, *themeSpec);
+    resetButtons[9] = createResetButton(ctx, clearRow, *themeSpec);
 
     syncControls(ctx);
     applyTheme(ctx, *themeSpec);
@@ -188,8 +195,10 @@ void ProjectRenderingEditor::applyTheme(Context &ctx, const EditorThemeSpec &spe
     for (const Handle label : staticMutedLabels)
         ctx.style(label).all.text = spec.base.textMuted;
 
+    styleCheckboxControl(ctx, smaaCheckbox, spec);
+
     for (const Handle combo : {pipelineCombo,
-                               aaModeCombo,
+                               msaaModeCombo,
                                dirShadowResCombo,
                                dirShadowCascadesCombo,
                                localShadowResCombo,
@@ -212,7 +221,8 @@ void ProjectRenderingEditor::applyTheme(Context &ctx, const EditorThemeSpec &spe
 void ProjectRenderingEditor::syncControls(Context &ctx)
 {
     ctx.setComboBoxSelectedIndex(pipelineCombo, static_cast<i32>(draft.pipeline));
-    ctx.setComboBoxSelectedIndex(aaModeCombo, static_cast<i32>(draft.aaMode));
+    ctx.setChecked(smaaCheckbox, draft.smaaEnabled);
+    ctx.setComboBoxSelectedIndex(msaaModeCombo, static_cast<i32>(draft.msaaMode));
     ctx.setComboBoxSelectedIndex(dirShadowResCombo, resolutionToIndex(draft.directionalShadowResolution));
     ctx.setComboBoxSelectedIndex(dirShadowCascadesCombo, cascadesToIndex(draft.directionalShadowCascades));
     ctx.setComboBoxSelectedIndex(localShadowResCombo, resolutionToIndex(draft.localShadowResolution));
@@ -234,9 +244,10 @@ void ProjectRenderingEditor::syncResetButtons(Context &ctx, bool canEdit)
         std::abs(draft.clearColor[0] - defaults.clearColor[0]) > 1e-4f ||
         std::abs(draft.clearColor[1] - defaults.clearColor[1]) > 1e-4f ||
         std::abs(draft.clearColor[2] - defaults.clearColor[2]) > 1e-4f;
-    const std::array<bool, 9> modified{
+    const std::array<bool, 10> modified{
         draft.pipeline != defaults.pipeline,
-        draft.aaMode != defaults.aaMode,
+        draft.smaaEnabled != defaults.smaaEnabled,
+        draft.msaaMode != defaults.msaaMode,
         draft.directionalShadowResolution != defaults.directionalShadowResolution,
         draft.directionalShadowCascades != defaults.directionalShadowCascades,
         draft.localShadowResolution != defaults.localShadowResolution,
@@ -261,7 +272,8 @@ void ProjectRenderingEditor::setEditable(Context &ctx, bool canEdit)
         return;
 
     for (const Handle control : {pipelineCombo,
-                                 aaModeCombo,
+                                 smaaCheckbox,
+                                 msaaModeCombo,
                                  dirShadowResCombo,
                                  dirShadowCascadesCombo,
                                  localShadowResCombo,
@@ -286,7 +298,8 @@ void ProjectRenderingEditor::appendControls(std::vector<NodeHandle> &controls) c
         controls.push_back(reset.button);
     controls.insert(controls.end(),
                     {pipelineCombo,
-                     aaModeCombo,
+                     smaaCheckbox,
+                     msaaModeCombo,
                      dirShadowResCombo,
                      dirShadowCascadesCombo,
                      localShadowResCombo,
@@ -322,14 +335,15 @@ void ProjectRenderingEditor::update(Context &ctx, NodeHandle activated, bool can
         switch (i)
         {
             case 0: draft.pipeline = defaults.pipeline; break;
-            case 1: draft.aaMode = defaults.aaMode; break;
-            case 2: draft.directionalShadowResolution = defaults.directionalShadowResolution; break;
-            case 3: draft.directionalShadowCascades = defaults.directionalShadowCascades; break;
-            case 4: draft.localShadowResolution = defaults.localShadowResolution; break;
-            case 5: draft.aoTechnique = defaults.aoTechnique; break;
-            case 6: draft.ssaoQuality = defaults.ssaoQuality; break;
-            case 7: draft.ssrQuality = defaults.ssrQuality; break;
-            case 8: draft.clearColor = defaults.clearColor; break;
+            case 1: draft.smaaEnabled = defaults.smaaEnabled; break;
+            case 2: draft.msaaMode = defaults.msaaMode; break;
+            case 3: draft.directionalShadowResolution = defaults.directionalShadowResolution; break;
+            case 4: draft.directionalShadowCascades = defaults.directionalShadowCascades; break;
+            case 5: draft.localShadowResolution = defaults.localShadowResolution; break;
+            case 6: draft.aoTechnique = defaults.aoTechnique; break;
+            case 7: draft.ssaoQuality = defaults.ssaoQuality; break;
+            case 8: draft.ssrQuality = defaults.ssrQuality; break;
+            case 9: draft.clearColor = defaults.clearColor; break;
         }
         syncControls(ctx);
         syncResetButtons(ctx, canEdit);
@@ -344,9 +358,11 @@ void ProjectRenderingEditor::update(Context &ctx, NodeHandle activated, bool can
     if (pipelineIdx == 0)
         updated.pipeline = RenderPipelineType::KrakenForwardPlus;
 
-    const i32 aaIdx = ctx.comboBoxSelectedIndex(aaModeCombo);
-    if (aaIdx >= 0 && aaIdx <= static_cast<i32>(AntiAliasingMode::MSAA16x))
-        updated.aaMode = static_cast<AntiAliasingMode>(aaIdx);
+    updated.smaaEnabled = ctx.isChecked(smaaCheckbox);
+
+    const i32 msaaIdx = ctx.comboBoxSelectedIndex(msaaModeCombo);
+    if (msaaIdx >= 0 && msaaIdx <= static_cast<i32>(MsaaMode::MSAA16x))
+        updated.msaaMode = static_cast<MsaaMode>(msaaIdx);
 
     const i32 dirResIdx = ctx.comboBoxSelectedIndex(dirShadowResCombo);
     if (dirResIdx >= 0 && static_cast<std::size_t>(dirResIdx) < shadowResolutionOptions.size())

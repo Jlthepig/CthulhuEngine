@@ -57,6 +57,15 @@ class RenderContext
 
     void bindPrepassFramebuffer();
 
+    void bindSceneRenderTarget();
+    void resolvePrepassIfMsaa();
+    void resolveSceneColorIfMsaa();
+
+    [[nodiscard]] unsigned int activeMsaaSamples() const noexcept
+    {
+        return activeMsaaSamples_;
+    }
+
     [[nodiscard]] GLuint getPrepassFbo() const noexcept
     {
         return prepassFbo_;
@@ -267,6 +276,24 @@ class RenderContext
     void syncSkybox(const std::string &skyTexturePath, const std::filesystem::path &resolvedSkyPath);
 
     GLuint prepassFbo_ = 0;
+    GLuint msaaSceneFbo_ = 0;
+    GLuint msaaPrepassFbo_ = 0;
+    GLuint msaaColorTex_ = 0;
+    GLuint msaaNormalTex_ = 0;
+    GLuint msaaDepthStencilTex_ = 0;
+    Shader msaaResolveShader_{};
+    Shader msaaPrepassResolveShader_{};
+    GLuint msaaResolveVAO_ = 0;
+    unsigned int msaaWidth_ = 0;
+    unsigned int msaaHeight_ = 0;
+    unsigned int activeMsaaSamples_ = 1;
+    bool sceneColorResolved_ = false;
+
+    [[nodiscard]] unsigned int computeRequestedMsaaSamples() const noexcept;
+    bool ensureMsaaResolveResources();
+    bool ensureMsaaTargets(unsigned int width, unsigned int height, unsigned int samples);
+    void destroyMsaaTargets();
+
     GLuint viewNormalTexture_ = 0;
     GLuint prepassDepthAttachment_ = 0;
     unsigned int prepassWidth_ = 0;

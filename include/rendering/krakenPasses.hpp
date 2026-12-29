@@ -206,6 +206,31 @@ class PostProcessPass final : public RenderPass
     GLuint fullscreenVAO_ = 0;
 };
 
+class SmaaPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override { return "SmaaPass"; }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    bool ensureTargets(unsigned int width, unsigned int height);
+    void destroyTargets();
+    void loadLuts(RenderContext &ctx);
+
+    Shader edgeShader_{};
+    Shader weightShader_{};
+    Shader blendShader_{};
+    GLuint fullscreenVAO_ = 0;
+    GLuint areaTex_ = 0;
+    GLuint searchTex_ = 0;
+    GLuint edgesFbo_ = 0, edgesTex_ = 0;
+    GLuint blendFbo_ = 0, blendTex_ = 0;
+    GLuint colorCopyFbo_ = 0, colorCopyTex_ = 0;
+    unsigned int width_ = 0, height_ = 0;
+};
+
 class EditorScenePass final : public RenderPass
 {
   public:
