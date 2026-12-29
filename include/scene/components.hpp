@@ -55,6 +55,12 @@ struct CameraComponent
     float fov = 90.0f;
 };
 
+struct ViewmodelComponent
+{
+    float fov{60.0f};
+    float nearPlane{0.01f};
+};
+
 struct TransformComponent
 {
     glm::vec3 position{0.0f};

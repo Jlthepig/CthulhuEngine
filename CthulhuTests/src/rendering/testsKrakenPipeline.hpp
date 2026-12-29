@@ -167,7 +167,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r, inverseOk && frustumInFront && !frustumBehind && aabbOk, "KP5 RenderView derived matrices, frustum, and transformAABB");
     }
 
-    // KP6: Live Renderer uses KrakenPipeline with the 15 expected passes in order.
+    // KP6: Live Renderer uses KrakenPipeline with the 16 expected passes in order.
     {
         const auto &livePipeline = engine.getRenderer().getPipeline();
         const std::vector<std::string_view> expectedPasses = {
@@ -179,6 +179,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             "ForwardGeometryPass",
             "SkyboxPass",
             "ForwardTransparentPass",
+            "ViewmodelPass",
             "BloomPass",
             "PostProcessPass",
             "SmaaPass",
@@ -1382,6 +1383,152 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               ssrOk && glClean,
               "KP23 half-res Hi-Z SSR runs across Off/Low/Medium/High and coexists with MSAA+SMAA");
+    }
+
+    // KP24: 4b.20 FPS ViewmodelPass — ViewmodelComponent descriptor, subtree inheritance, queue routing, depth override, and GL cleanliness.
+    {
+        namespace CS = Cthulhu::Scene;
+        const auto consumeGlErrors = [] {
+            bool clean = true;
+            while (glGetError() != GL_NO_ERROR)
+                clean = false;
+            return clean;
+        };
+        (void)consumeGlErrors();
+
+        // 1. Unit check: buildRenderQueues routes viewmodels to viewmodelOpaque only when viewmodelPassActive is true,
+        //    and does not cull close viewmodels against the world frustum's near plane.
+        bool queueRoutingOk = false;
+        {
+            Rendering::Model dummyModel{};
+            dummyModel.meshes.emplace_back();
+            dummyModel.materials.emplace_back();
+            dummyModel.meshes[0].materialIndex = 0;
+
+            Rendering::Renderable worldBox{};
+            worldBox.model = &dummyModel;
+            worldBox.modelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -5.0f));
+            worldBox.boundsMin = glm::vec3(-0.5f);
+            worldBox.boundsMax = glm::vec3(0.5f);
+
+            Rendering::Renderable closeVm{};
+            closeVm.model = &dummyModel;
+            // Closer than world nearPlane (0.1), so world frustum would cull it if it weren't routed to ViewmodelPass.
+            closeVm.modelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -0.04f));
+            closeVm.boundsMin = glm::vec3(-0.01f);
+            closeVm.boundsMax = glm::vec3(0.01f);
+            closeVm.isViewmodel = true;
+            closeVm.viewmodelFov = 55.0f;
+            closeVm.viewmodelNearPlane = 0.01f;
+
+            const std::vector<Rendering::Renderable> list{worldBox, closeVm};
+            Rendering::RenderView testView{};
+            testView.cameraPosition = glm::vec3(0.0f);
+            testView.view = glm::lookAt(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            testView.projection = glm::perspective(glm::radians(90.0f), 16.0f / 9.0f, 0.1f, 100.0f);
+            testView.updateDerived();
+
+            Rendering::RenderQueues editQueues{};
+            testView.viewmodelPassActive = false;
+            Rendering::buildRenderQueues(list, testView, editQueues);
+
+            Rendering::RenderQueues playQueues{};
+            testView.viewmodelPassActive = true;
+            Rendering::buildRenderQueues(list, testView, playQueues);
+
+            queueRoutingOk = editQueues.viewmodelOpaque.empty() && editQueues.opaque.size() == 1 &&
+                             playQueues.opaque.size() == 1 && playQueues.viewmodelOpaque.size() == 1 &&
+                             playQueues.viewmodelOpaque[0].renderableIndex == 1;
+        }
+
+        // 2. Integration check: ViewmodelComponent descriptor + Scribe edit/undo + subtree inheritance + live Play render.
+        const WorldMode previousMode = engine.getWorldMode();
+        engine.setWorldMode(WorldMode::Edit);
+        const bool created = engine.createEmptyScene("kp24_viewmodel");
+        bool descriptorOk = false;
+        bool depthOverrideOk = false;
+        if (created)
+        {
+            Scribe::Session session(engine);
+            const auto camRes = session.createEntity("PlayerCam");
+            const auto wallRes = session.createEntity("Wall");
+            const auto vmRootRes = session.createEntity("ViewmodelRoot");
+            const auto vmChildRes = session.createEntity("WeaponMesh");
+
+            const bool setupOk =
+                camRes.ok() && wallRes.ok() && vmRootRes.ok() && vmChildRes.ok() &&
+                session.addComponent(camRes.id, "Camera").ok() &&
+                session.setField(camRes.id, "Camera", "primary", CS::FieldValue{true}).ok() &&
+                session.setField(camRes.id, "Camera", "fov", CS::FieldValue{90.0f}).ok() &&
+                session.addComponent(wallRes.id, "Mesh").ok() &&
+                session.setField(wallRes.id, "Mesh", "modelPath", CS::FieldValue{std::string("res://assets/models/Floor.glb")}).ok() &&
+                session.setField(wallRes.id, "Transform", "position", CS::FieldValue{glm::vec3(0.0f, 0.0f, -1.5f)}).ok() &&
+                session.setField(wallRes.id, "Transform", "rotation", CS::FieldValue{glm::vec3(1.5707963f, 0.0f, 0.0f)}).ok() &&
+                session.setField(wallRes.id, "Transform", "scale", CS::FieldValue{glm::vec3(4.0f, 4.0f, 4.0f)}).ok() &&
+                session.addComponent(vmRootRes.id, "Viewmodel").ok() &&
+                session.setField(vmRootRes.id, "Viewmodel", "fov", CS::FieldValue{55.0f}).ok() &&
+                session.setField(vmRootRes.id, "Viewmodel", "nearPlane", CS::FieldValue{0.01f}).ok() &&
+                session.reparentEntity(vmChildRes.id, vmRootRes.id).ok() &&
+                session.addComponent(vmChildRes.id, "Mesh").ok() &&
+                session.setField(vmChildRes.id, "Mesh", "modelPath", CS::FieldValue{std::string("res://assets/models/DamagedHelmet.glb")}).ok() &&
+                // Place weapon child behind the wall in world Z so only ViewmodelPass depth clear can reveal it.
+                session.setField(vmChildRes.id, "Transform", "position", CS::FieldValue{glm::vec3(0.0f, 0.0f, -2.5f)}).ok();
+
+            if (setupOk && engine.getActiveScene())
+            {
+                auto vmEntity = engine.getActiveScene()->findEntity(vmRootRes.id);
+                const auto *vmComp = vmEntity ? vmEntity->try_get<CS::ViewmodelComponent>() : nullptr;
+                descriptorOk = vmComp != nullptr && std::abs(vmComp->fov - 55.0f) < 1e-3f &&
+                               std::abs(vmComp->nearPlane - 0.01f) < 1e-4f;
+
+                // Switch to Play so game camera activates ViewmodelPass.
+                engine.setWorldMode(WorldMode::Play);
+                engine.refreshSceneTransforms();
+
+                auto &renderer = engine.getRenderer();
+                auto *vmPass = renderer.getPipeline().findPass("ViewmodelPass");
+
+                const auto sampleCenterRgb = [&]() -> glm::vec3 {
+                    const GLuint tex = renderer.getContext().outputFramebuffer().getColorTexture();
+                    GLint w = 0, h = 0;
+                    glBindTexture(GL_TEXTURE_2D, tex);
+                    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+                    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+                    if (w <= 0 || h <= 0)
+                    {
+                        glBindTexture(GL_TEXTURE_2D, 0);
+                        return glm::vec3(0.0f);
+                    }
+                    std::vector<unsigned char> pixels(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u, 0);
+                    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                    const std::size_t idx =
+                        (static_cast<std::size_t>(h / 2) * static_cast<std::size_t>(w) + static_cast<std::size_t>(w / 2)) * 4u;
+                    return glm::vec3(pixels[idx], pixels[idx + 1], pixels[idx + 2]) / 255.0f;
+                };
+
+                if (vmPass)
+                {
+                    vmPass->setEnabled(false);
+                    engine.render();
+                    const glm::vec3 wallOnlyRgb = sampleCenterRgb();
+
+                    vmPass->setEnabled(true);
+                    engine.render();
+                    const glm::vec3 withViewmodelRgb = sampleCenterRgb();
+
+                    const float diff = glm::length(withViewmodelRgb - wallOnlyRgb);
+                    depthOverrideOk = diff > 0.02f;
+                }
+            }
+        }
+
+        const bool glClean = consumeGlErrors();
+        engine.setWorldMode(previousMode);
+        (void)engine.loadScene("res://assets/scenes/test.scene");
+        check(r,
+              queueRoutingOk && descriptorOk && depthOverrideOk && glClean,
+              "KP24 ViewmodelPass subtree inheritance, queue routing, depth override, and GL cleanliness");
     }
 }
 } // namespace Cthulhu::Validation

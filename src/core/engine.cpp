@@ -1168,6 +1168,8 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
     else if (camera)
         renderer.setCamera(*camera);
 
+    renderer.setViewmodelPassActive(status == Scene::GameCameraStatus::Ready);
+
     if (activeScene)
     {
         activeScene->getWorld().each([&](flecs::entity e,
@@ -1185,6 +1187,20 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
                 return;
             }
 
+            bool isViewmodel = false;
+            float viewmodelFov = 60.0f;
+            float viewmodelNearPlane = 0.01f;
+            for (flecs::entity cur = e; cur && cur.is_alive(); cur = cur.parent())
+            {
+                if (const auto *vm = cur.try_get<Scene::ViewmodelComponent>())
+                {
+                    isViewmodel = true;
+                    viewmodelFov = vm->fov;
+                    viewmodelNearPlane = vm->nearPlane;
+                    break;
+                }
+            }
+
             const auto *identity = e.try_get<Scene::EntityIdentityComponent>();
             const Assets::MaterialAsset *materialOverride = assetManager.getMaterialAsset(meshRuntime.material);
 
@@ -1194,7 +1210,10 @@ void Engine::render(std::span<const Rendering::OverlayVertex> overlayVertices, c
                                         transform.cachedNormalMatrix,
                                         model->boundsMin,
                                         model->boundsMax,
-                                        identity ? identity->id : Scene::EntityId{}});
+                                        identity ? identity->id : Scene::EntityId{},
+                                        isViewmodel,
+                                        viewmodelFov,
+                                        viewmodelNearPlane});
         });
 
         bool hasEntityDir = false;

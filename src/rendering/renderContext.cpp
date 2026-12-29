@@ -710,6 +710,20 @@ void RenderContext::uploadSceneUniforms(const RenderScene &scene, const RenderVi
     uploadedTiledCullingState_ = tileCullingCompleted_;
 }
 
+void RenderContext::overrideSceneProjection(const glm::mat4 &projection)
+{
+    if (sceneUBO_ == 0)
+    {
+        return;
+    }
+    glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO_);
+    glBufferSubData(GL_UNIFORM_BUFFER,
+                    static_cast<GLintptr>(offsetof(SceneUniforms, projection)),
+                    static_cast<GLsizeiptr>(sizeof(glm::mat4)),
+                    &projection);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+}
+
 void RenderContext::bindPbrGlobalTextures()
 {
     glActiveTexture(GL_TEXTURE1);

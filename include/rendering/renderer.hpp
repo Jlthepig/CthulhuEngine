@@ -55,6 +55,11 @@ class Renderer
         gridVisible = visible;
     }
 
+    void setViewmodelPassActive(bool active) noexcept
+    {
+        viewmodelPassActive = active;
+    }
+
     void setScreenClearColor(const glm::vec4 &color) noexcept
     {
         screenClearColor = color;
@@ -152,6 +157,7 @@ class Renderer
     std::vector<AreaLight> areaLights;
 
     bool gridVisible = false;
+    bool viewmodelPassActive = false;
     glm::vec4 screenClearColor{0.0f, 0.0f, 0.0f, 1.0f};
 
     std::vector<DebugVertex> debugLines;

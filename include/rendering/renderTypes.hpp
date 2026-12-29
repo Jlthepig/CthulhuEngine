@@ -44,6 +44,9 @@ struct Renderable
     glm::vec3 boundsMin = glm::vec3(-1.0f);
     glm::vec3 boundsMax = glm::vec3(1.0f);
     Scene::EntityId entityId{};
+    bool isViewmodel = false;
+    float viewmodelFov = 60.0f;
+    float viewmodelNearPlane = 0.01f;
 };
 
 struct DebugVertex
@@ -118,6 +121,7 @@ struct RenderView
 
     bool gridVisible = false;
     float gridSpacing = 1.0f;
+    bool viewmodelPassActive = false;
 
     glm::vec3 fogColor{0.15f, 0.18f, 0.22f};
     float fogDensity = 0.02f;
@@ -143,11 +147,15 @@ struct RenderQueues
 {
     std::vector<RenderDrawItem> opaque{};
     std::vector<RenderDrawItem> transparent{};
+    std::vector<RenderDrawItem> viewmodelOpaque{};
+    std::vector<RenderDrawItem> viewmodelTransparent{};
 
     void clear() noexcept
     {
         opaque.clear();
         transparent.clear();
+        viewmodelOpaque.clear();
+        viewmodelTransparent.clear();
     }
 };
 struct RenderScene

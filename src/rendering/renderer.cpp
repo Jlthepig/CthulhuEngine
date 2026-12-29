@@ -52,6 +52,7 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
     pipeline.addPass(std::make_unique<ForwardGeometryPass>());
     pipeline.addPass(std::make_unique<SkyboxPass>());
     pipeline.addPass(std::make_unique<ForwardTransparentPass>());
+    pipeline.addPass(std::make_unique<ViewmodelPass>());
     pipeline.addPass(std::make_unique<BloomPass>());
     pipeline.addPass(std::make_unique<PostProcessPass>());
     pipeline.addPass(std::make_unique<SmaaPass>());
@@ -106,6 +107,7 @@ void Renderer::render(unsigned int width,
     frameView.screenClearColor = screenClearColor;
     frameView.gridVisible = gridVisible;
     frameView.gridSpacing = config.gridSpacing;
+    frameView.viewmodelPassActive = viewmodelPassActive;
     frameView.fogColor = sceneEnvironment.fogColor;
     frameView.fogDensity = sceneEnvironment.fogEnabled ? std::max(sceneEnvironment.fogDensity, 0.0f) : 0.0f;
     frameView.fogStart = std::max(sceneEnvironment.fogStart, 0.0f);

@@ -42,6 +42,7 @@ class RenderContext
     void setDirectionalLightDir(const glm::vec3 &direction);
     void setRenderingSettings(const Project::ProjectRenderingSettings &settings);
     void uploadSceneUniforms(const RenderScene &scene, const RenderView &view);
+    void overrideSceneProjection(const glm::mat4 &projection);
     void bindPbrGlobalTextures();
     void bindMaterial(Shader &shader, const Material &material, const std::vector<Texture> &modelTextures);
     void bindDefaultMaterial(Shader &shader);

@@ -69,7 +69,7 @@ void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const Ren
     cachedCasters_.reserve(scene.renderables.size());
     for (const auto &renderable : scene.renderables)
     {
-        if (!renderable.model)
+        if (!renderable.model || (view.viewmodelPassActive && renderable.isViewmodel))
         {
             continue;
         }
@@ -1383,6 +1383,139 @@ void ForwardTransparentPass::shutdown()
     transparentShader_.destroy();
 }
 
+// <<<< ViewmodelPass >>>>
+
+bool ViewmodelPass::init(RenderContext &ctx)
+{
+    if (!viewmodelShader_.load(ctx.engineResourcePath("shaders/forward/kraken_forward.glsl")))
+    {
+        return false;
+    }
+
+    configurePbrSamplers(viewmodelShader_);
+    return true;
+}
+
+void ViewmodelPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    if (!view.viewmodelPassActive || !scene.queues || view.width == 0 || view.height == 0)
+    {
+        return;
+    }
+
+    const auto &vmOpaque = scene.queues->viewmodelOpaque;
+    const auto &vmTransparent = scene.queues->viewmodelTransparent;
+    if (vmOpaque.empty() && vmTransparent.empty())
+    {
+        return;
+    }
+
+    ctx.bindSceneRenderTarget();
+
+    // Clear depth only so viewmodels always draw in front of world geometry while depth-testing against themselves.
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glClear(GL_DEPTH_BUFFER_BIT);
+
+    viewmodelShader_.use();
+    ctx.uploadSceneUniforms(scene, view);
+    viewmodelShader_.setInt("uSkipAlphaMaskTest", 0);
+    viewmodelShader_.setInt("uUseTiledLighting", 0);
+    ctx.bindPbrGlobalTextures();
+
+    // Avoid bleeding world screen-space AO/SSR onto foreground viewmodel geometry.
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, ctx.getDefaultWhiteTexture());
+    glActiveTexture(GL_TEXTURE5);
+    glBindTexture(GL_TEXTURE_2D, ctx.getDefaultTransparentBlackTexture());
+    glActiveTexture(GL_TEXTURE0);
+    ctx.resetMaterialBindCache();
+
+    const float aspect = static_cast<float>(view.width) / static_cast<float>(view.height);
+    float currentFov = -1.0f;
+    float currentNear = -1.0f;
+
+    const auto drawQueue = [&](const std::vector<RenderDrawItem> &queue) {
+        for (const auto &item : queue)
+        {
+            if (item.renderableIndex >= scene.renderables.size())
+                continue;
+            const auto &renderable = scene.renderables[item.renderableIndex];
+            if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
+                continue;
+
+            const float fov = std::clamp(renderable.viewmodelFov, 10.0f, 150.0f);
+            const float maxNear = std::max(0.01f, view.farPlane * 0.5f);
+            const float nearP = std::clamp(renderable.viewmodelNearPlane, 0.001f, maxNear);
+            if (fov != currentFov || nearP != currentNear)
+            {
+                const float farP = std::max(view.farPlane, nearP + 1.0f);
+                const glm::mat4 vmProj = glm::perspective(glm::radians(fov), aspect, nearP, farP);
+                ctx.overrideSceneProjection(vmProj);
+                currentFov = fov;
+                currentNear = nearP;
+            }
+
+            if (item.doubleSided)
+                glDisable(GL_CULL_FACE);
+            else
+                glEnable(GL_CULL_FACE);
+
+            glFrontFace(item.mirrored ? GL_CW : GL_CCW);
+            viewmodelShader_.setMat4("model", renderable.modelMatrix);
+            viewmodelShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
+            viewmodelShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
+
+            auto &modelMesh = renderable.model->meshes[item.meshIndex];
+            if (renderable.materialOverride)
+            {
+                ctx.bindMaterialAsset(viewmodelShader_, *renderable.materialOverride, scene.project);
+            }
+            else if (modelMesh.materialIndex >= 0 &&
+                     modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
+            {
+                ctx.bindMaterial(viewmodelShader_,
+                                 renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
+                                 renderable.model->textures);
+            }
+            else
+            {
+                ctx.bindDefaultMaterial(viewmodelShader_);
+            }
+            modelMesh.draw();
+        }
+    };
+
+    if (!vmOpaque.empty())
+    {
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+        drawQueue(vmOpaque);
+    }
+
+    if (!vmTransparent.empty())
+    {
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        drawQueue(vmTransparent);
+    }
+
+    ctx.overrideSceneProjection(view.projection);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glFrontFace(GL_CCW);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+}
+
+void ViewmodelPass::shutdown()
+{
+    viewmodelShader_.destroy();
+}
+
 // <<<< BloomPass >>>>
 
 bool BloomPass::init(RenderContext &ctx)
@@ -2207,7 +2340,7 @@ void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView 
 
     for (const auto &renderable : scene.renderables)
     {
-        if (!renderable.model)
+        if (!renderable.model || (view.viewmodelPassActive && renderable.isViewmodel))
         {
             continue;
         }

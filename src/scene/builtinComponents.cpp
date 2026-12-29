@@ -181,6 +181,28 @@ FieldDescriptor withSlider(FieldDescriptor field, float sliderMin, float sliderM
     return field;
 }
 
+ComponentDescriptor describeViewmodel()
+{
+    auto d = makeComponentDescriptor<ViewmodelComponent>("Viewmodel");
+
+    auto fov = withSlider(
+        makeField<ViewmodelComponent, &ViewmodelComponent::fov>("fov", FieldType::Float, 10.0f, 150.0f, 1.0f),
+        20.0f,
+        120.0f);
+    fov.displayName = "FOV";
+    d.fields.push_back(std::move(fov));
+
+    auto nearPlane = withSlider(
+        makeField<ViewmodelComponent, &ViewmodelComponent::nearPlane>(
+            "nearPlane", FieldType::Float, 0.001f, 1.0f, 0.005f),
+        0.001f,
+        0.2f);
+    nearPlane.displayName = "Near Plane";
+    d.fields.push_back(std::move(nearPlane));
+
+    return d;
+}
+
 ComponentDescriptor describeDirectionalLight()
 {
     auto d = makeComponentDescriptor<DirectionalLightComponent>("DirectionalLight");
@@ -457,6 +479,7 @@ bool registerBuiltinComponents(ComponentRegistry &registry)
            registry.registerComponent(describePhysics()) && registry.registerComponent(describeWeapon()) &&
            registry.registerComponent(describeAudioSource()) &&
            registry.registerComponent(describeCharacterController()) && registry.registerComponent(describeCamera()) &&
+           registry.registerComponent(describeViewmodel()) &&
            registry.registerComponent(describeDirectionalLight()) &&
            registry.registerComponent(describePointLight()) &&
            registry.registerComponent(describeSpotLight()) &&

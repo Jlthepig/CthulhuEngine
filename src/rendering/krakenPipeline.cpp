@@ -58,8 +58,9 @@ void buildRenderQueues(std::span<const Renderable> renderables, const RenderView
             continue;
         }
 
+        const bool routeToViewmodel = view.viewmodelPassActive && renderable.isViewmodel;
         const Scene::AABB worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
-        if (!view.frustum.testAABB(worldBounds.min, worldBounds.max))
+        if (!routeToViewmodel && !view.frustum.testAABB(worldBounds.min, worldBounds.max))
         {
             continue;
         }
@@ -97,7 +98,18 @@ void buildRenderQueues(std::span<const Renderable> renderables, const RenderView
                 doubleSided,
             };
 
-            if (alphaMode == AlphaMode::Blend)
+            if (routeToViewmodel)
+            {
+                if (alphaMode == AlphaMode::Blend)
+                {
+                    queues.viewmodelTransparent.push_back(item);
+                }
+                else
+                {
+                    queues.viewmodelOpaque.push_back(item);
+                }
+            }
+            else if (alphaMode == AlphaMode::Blend)
             {
                 queues.transparent.push_back(item);
             }
@@ -108,25 +120,28 @@ void buildRenderQueues(std::span<const Renderable> renderables, const RenderView
         }
     }
 
-    // Opaque & alpha-tested << front -> back
-    std::sort(queues.opaque.begin(), queues.opaque.end(), [](const RenderDrawItem &a, const RenderDrawItem &b) {
+    const auto sortFrontToBack = [](const RenderDrawItem &a, const RenderDrawItem &b) {
         if (a.distanceSq != b.distanceSq)
             return a.distanceSq < b.distanceSq;
         if (a.renderableIndex != b.renderableIndex)
             return a.renderableIndex < b.renderableIndex;
         return a.meshIndex < b.meshIndex;
-    });
+    };
+    const auto sortBackToFront = [](const RenderDrawItem &a, const RenderDrawItem &b) {
+        if (a.distanceSq != b.distanceSq)
+            return a.distanceSq > b.distanceSq;
+        if (a.renderableIndex != b.renderableIndex)
+            return a.renderableIndex < b.renderableIndex;
+        return a.meshIndex < b.meshIndex;
+    };
+
+    // Opaque & alpha-tested << front -> back
+    std::sort(queues.opaque.begin(), queues.opaque.end(), sortFrontToBack);
+    std::sort(queues.viewmodelOpaque.begin(), queues.viewmodelOpaque.end(), sortFrontToBack);
 
     // Transparent << back -> front
-    std::sort(queues.transparent.begin(),
-              queues.transparent.end(),
-              [](const RenderDrawItem &a, const RenderDrawItem &b) {
-                  if (a.distanceSq != b.distanceSq)
-                      return a.distanceSq > b.distanceSq;
-                  if (a.renderableIndex != b.renderableIndex)
-                      return a.renderableIndex < b.renderableIndex;
-                  return a.meshIndex < b.meshIndex;
-              });
+    std::sort(queues.transparent.begin(), queues.transparent.end(), sortBackToFront);
+    std::sort(queues.viewmodelTransparent.begin(), queues.viewmodelTransparent.end(), sortBackToFront);
 }
 
 void KrakenPipeline::addPass(std::unique_ptr<RenderPass> pass)

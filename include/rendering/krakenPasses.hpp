@@ -190,6 +190,21 @@ class ForwardTransparentPass final : public RenderPass
     Shader transparentShader_{};
 };
 
+class ViewmodelPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "ViewmodelPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    Shader viewmodelShader_{};
+};
+
 class BloomPass final : public RenderPass
 {
   public:
