@@ -112,6 +112,16 @@ bool RenderContext::init(GLFWwindow *window, const RenderConfig &config)
 
     activeAOTexture_ = defaultDataTexture_;
 
+    glGenTextures(1, &defaultTransparentBlackTexture_);
+    glBindTexture(GL_TEXTURE_2D, defaultTransparentBlackTexture_);
+    const unsigned char clearBlackPixel[4] = {0, 0, 0, 0};
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, clearBlackPixel);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    activeSsrTexture_ = defaultTransparentBlackTexture_;
+
     glGenTextures(1, &defaultNormalTexture_);
     glBindTexture(GL_TEXTURE_2D, defaultNormalTexture_);
     const unsigned char flatNormalPixel[4] = {128, 128, 255, 255};
@@ -339,6 +349,12 @@ bool RenderContext::beginFrame(unsigned int width, unsigned int height, const Re
     resetMaterialBindCache();
     activeAOTexture_ = defaultDataTexture_;
     activeBloomTexture_ = 0;
+    activeSsrTexture_ = defaultTransparentBlackTexture_;
+    if (ssrHistoryWidth_ != width || ssrHistoryHeight_ != height)
+    {
+        ssrHistoryValid_ = false;
+    }
+
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -704,6 +720,8 @@ void RenderContext::bindPbrGlobalTextures()
     glBindTexture(GL_TEXTURE_2D_ARRAY, spotShadowMap_.getDepthMap());
     glActiveTexture(GL_TEXTURE4);
     glBindTexture(GL_TEXTURE_2D, activeAOTexture_ != 0 ? activeAOTexture_ : defaultDataTexture_);
+    glActiveTexture(GL_TEXTURE5);
+    glBindTexture(GL_TEXTURE_2D, activeSsrTexture_ != 0 ? activeSsrTexture_ : defaultTransparentBlackTexture_);
 
     glActiveTexture(GL_TEXTURE8);
     glBindTexture(GL_TEXTURE_2D, brdfLUTTexture_);
@@ -1438,6 +1456,104 @@ void RenderContext::resolveSceneColorIfMsaa()
     sceneColorResolved_ = true;
 }
 
+bool RenderContext::ensureSceneColorHistory(unsigned int width, unsigned int height)
+{
+    if (width == 0 || height == 0)
+    {
+        return false;
+    }
+    if (ssrHistoryColorTex_ != 0 && ssrHistoryWidth_ == width && ssrHistoryHeight_ == height)
+    {
+        return true;
+    }
+
+    destroySceneColorHistory();
+
+    unsigned int mipCount = 1;
+    unsigned int maxDim = std::max(width, height);
+    while (maxDim > 1u && mipCount < 6u)
+    {
+        maxDim >>= 1u;
+        ++mipCount;
+    }
+
+    glGenTextures(1, &ssrHistoryColorTex_);
+    if (ssrHistoryColorTex_ == 0)
+    {
+        return false;
+    }
+    glBindTexture(GL_TEXTURE_2D, ssrHistoryColorTex_);
+    glTexStorage2D(GL_TEXTURE_2D,
+                   static_cast<GLsizei>(mipCount),
+                   GL_RGBA16F,
+                   static_cast<GLsizei>(width),
+                   static_cast<GLsizei>(height));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    ssrHistoryWidth_ = width;
+    ssrHistoryHeight_ = height;
+    ssrHistoryMipCount_ = mipCount;
+    ssrHistoryValid_ = false;
+    return true;
+}
+
+void RenderContext::destroySceneColorHistory()
+{
+    if (ssrHistoryColorTex_ != 0)
+    {
+        glDeleteTextures(1, &ssrHistoryColorTex_);
+        ssrHistoryColorTex_ = 0;
+    }
+    ssrHistoryWidth_ = 0;
+    ssrHistoryHeight_ = 0;
+    ssrHistoryMipCount_ = 0;
+    ssrHistoryValid_ = false;
+}
+
+void RenderContext::captureSceneColorHistory(const RenderScene &scene, const RenderView &view)
+{
+    const bool ssrActive = (config_.rendering.ssrQuality != Project::EffectQuality::Off) &&
+                           scene.environment.ssrEnabled;
+    if (!ssrActive || view.width < 2 || view.height < 2)
+    {
+        ssrHistoryValid_ = false;
+        return;
+    }
+
+    const GLuint srcTex = sceneFramebuffer_.getColorTexture();
+    if (srcTex == 0 || !ensureSceneColorHistory(view.width, view.height))
+    {
+        ssrHistoryValid_ = false;
+        return;
+    }
+
+    glCopyImageSubData(srcTex,
+                       GL_TEXTURE_2D,
+                       0,
+                       0,
+                       0,
+                       0,
+                       ssrHistoryColorTex_,
+                       GL_TEXTURE_2D,
+                       0,
+                       0,
+                       0,
+                       0,
+                       static_cast<GLsizei>(view.width),
+                       static_cast<GLsizei>(view.height),
+                       1);
+    glBindTexture(GL_TEXTURE_2D, ssrHistoryColorTex_);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    prevViewProjection_ = view.viewProjection;
+    ssrHistoryValid_ = true;
+}
+
 void RenderContext::shutdown()
 {
     clearMaterialTextureCache();
@@ -1477,6 +1593,13 @@ void RenderContext::shutdown()
         glDeleteTextures(1, &defaultNormalTexture_);
         defaultNormalTexture_ = 0;
     }
+    destroySceneColorHistory();
+    if (defaultTransparentBlackTexture_ != 0)
+    {
+        glDeleteTextures(1, &defaultTransparentBlackTexture_);
+        defaultTransparentBlackTexture_ = 0;
+    }
+    activeSsrTexture_ = 0;
     if (brdfLUTTexture_ != 0)
     {
         glDeleteTextures(1, &brdfLUTTexture_);

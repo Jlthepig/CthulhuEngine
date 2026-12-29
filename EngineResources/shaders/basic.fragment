@@ -114,6 +114,7 @@ uniform int uUseTiledLighting;
 uniform samplerCubeArray uPointShadowMaps;
 uniform sampler2DArrayShadow uSpotShadowMaps;
 uniform sampler2D uAOTexture;
+uniform sampler2D uSSRTexture;
 uniform sampler2D uEmissiveMap;
 uniform vec2 uUvTiling;
 uniform float uAoStrength;
@@ -581,33 +582,42 @@ void main() {
         }
     }
 
-    // 5. Ambient & IBL (driven by SceneEnvironment)
+    // 5. Ambient & IBL + SSR (driven by SceneEnvironment)
     vec3 ambient = vec3(0.0);
     int ambientSource = int(envSkyParams.z + 0.5);
-    if (ambientSource != 2) {
+    {
         float NdotV = clamp(dot(N, V), 0.001, 0.999);
-        vec2 aoUv = gl_FragCoord.xy / vec2(max(screenWidth, 1), max(screenHeight, 1));
-        float screenAO = (uAlphaMode == 2) ? 1.0 : texture(uAOTexture, aoUv).r;
+        vec2 screenUv = gl_FragCoord.xy / vec2(max(screenWidth, 1), max(screenHeight, 1));
+        float screenAO = (uAlphaMode == 2) ? 1.0 : texture(uAOTexture, screenUv).r;
         float ao = screenAO * materialAO;
         float specAO = clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
 
         vec3 F = fresnelSchlickRoughness(NdotV, F0, roughness);
         vec3 kS = F;
         vec3 kD = (1.0 - kS) * (1.0 - metallic);
-        float skyAngle = envSkyParams.x;
-        float skyMix = (ambientSource == 0) ? clamp(envSkyParams.y, 0.0, 1.0) : 0.0;
-        float ambientEnergy = max(ambientColorEnergy.w, 0.0);
-        vec3 flatAmbient = ambientColorEnergy.rgb;
-        vec3 rotatedN = rotateY(-skyAngle, N);
-        vec3 rotatedR = rotateY(-skyAngle, reflect(-V, N));
-        vec3 irradiance = texture(uIrradianceMap, rotatedN).rgb;
-        vec3 diffuse = mix(flatAmbient, irradiance, skyMix) * albedo;
-        const float MAX_REFLECTION_LOD = 4.0;
-        vec3 prefilteredColor = textureLod(uPrefilterMap, rotatedR, roughness * MAX_REFLECTION_LOD).rgb;
-        vec3 specularEnv = mix(flatAmbient, prefilteredColor, skyMix);
+
+        vec3 diffuse = vec3(0.0);
+        vec3 iblSpecEnv = vec3(0.0);
+        if (ambientSource != 2) {
+            float skyAngle = envSkyParams.x;
+            float skyMix = (ambientSource == 0) ? clamp(envSkyParams.y, 0.0, 1.0) : 0.0;
+            float ambientEnergy = max(ambientColorEnergy.w, 0.0);
+            vec3 flatAmbient = ambientColorEnergy.rgb;
+            vec3 rotatedN = rotateY(-skyAngle, N);
+            vec3 rotatedR = rotateY(-skyAngle, reflect(-V, N));
+            vec3 irradiance = texture(uIrradianceMap, rotatedN).rgb;
+            diffuse = mix(flatAmbient, irradiance, skyMix) * albedo * ambientEnergy;
+            const float MAX_REFLECTION_LOD = 4.0;
+            vec3 prefilteredColor = textureLod(uPrefilterMap, rotatedR, roughness * MAX_REFLECTION_LOD).rgb;
+            iblSpecEnv = mix(flatAmbient, prefilteredColor, skyMix) * ambientEnergy;
+        }
+
+        vec4 ssrSample = (uAlphaMode == 2) ? vec4(0.0) : texture(uSSRTexture, screenUv);
+        float ssrAlpha = clamp(ssrSample.a, 0.0, 1.0);
+        vec3 specularEnv = iblSpecEnv * (1.0 - ssrAlpha) + max(ssrSample.rgb, vec3(0.0));
         vec2 brdf = texture(uBRDFLUT, vec2(NdotV, roughness)).rg;
         vec3 specular = specularEnv * (F * brdf.x + brdf.y);
-        ambient = (kD * diffuse * ao + specular * specAO) * ambientEnergy;
+        ambient = kD * diffuse * ao + specular * specAO;
     }
     
     // Analytical Exponential Height + Distance Fog with Sun In-Scattering (4b.15)

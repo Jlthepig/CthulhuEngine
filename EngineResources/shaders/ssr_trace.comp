@@ -1,0 +1,352 @@
+#version 430 core
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0) uniform sampler2D uFullDepth;
+layout(binding = 1) uniform sampler2D uViewNormalRoughness;
+layout(binding = 2) uniform sampler2D uPrevHdrColor;
+layout(rgba16f, binding = 0) uniform writeonly image2D uSsrRaw;
+layout(rg16f, binding = 1) uniform writeonly image2D uSsrMeta; // r = hitDist, g = centerLinZ
+
+uniform mat4 uProjection;
+uniform mat4 uInvProjection;
+uniform mat4 uInvView;
+uniform mat4 uPrevViewProjection;
+
+uniform int uHalfWidth;
+uniform int uHalfHeight;
+uniform int uFullWidth;
+uniform int uFullHeight;
+uniform int uPrevColorMaxMip;
+uniform int uMaxSteps;
+uniform int uFrameIndex;
+
+uniform float uNearPlane;
+uniform float uFarPlane;
+uniform float uMaxDistance;
+uniform float uThickness;
+uniform float uFadeIn;
+uniform float uMaxRoughness;
+
+float interleavedGradientNoise(vec2 pixel)
+{
+    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
+float linearizeDepth(float d)
+{
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uNearPlane * uFarPlane) / max(uFarPlane + uNearPlane - z * (uFarPlane - uNearPlane), 1e-5);
+}
+
+vec3 viewPosFromDepth(vec2 uv, float depth)
+{
+    vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 vp = uInvProjection * ndc;
+    return vp.xyz / vp.w;
+}
+
+float edgeFade(vec2 uv, float margin)
+{
+    float m = max(margin, 0.001);
+    vec2 dist = min(uv, 1.0 - uv);
+    float d = min(dist.x, dist.y);
+    return smoothstep(0.0, m, d);
+}
+
+void main()
+{
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    if (coord.x >= uHalfWidth || coord.y >= uHalfHeight)
+    {
+        return;
+    }
+
+    vec2 fullSize = vec2(float(uFullWidth), float(uFullHeight));
+    ivec2 fullMax = ivec2(uFullWidth - 1, uFullHeight - 1);
+    ivec2 baseFull = coord * 2;
+    ivec2 fullCoord = clamp(baseFull + ivec2(1, 1), ivec2(0), fullMax);
+    vec2 uv = (vec2(fullCoord) + 0.5) / fullSize;
+
+    float depth = texelFetch(uFullDepth, fullCoord, 0).r;
+    if (depth >= 0.99999)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, uFarPlane, 0.0, 0.0));
+        return;
+    }
+
+    float centerLinZ = linearizeDepth(depth);
+
+    // Depth-weighted 2x2 normal/roughness pre-filter for half-res stability
+    vec3 normalAccum = vec3(0.0);
+    float roughAccum = 0.0;
+    float wAccum = 0.0;
+    for (int dy = 0; dy <= 1; ++dy)
+    {
+        for (int dx = 0; dx <= 1; ++dx)
+        {
+            ivec2 fc = clamp(baseFull + ivec2(dx, dy), ivec2(0), fullMax);
+            float d = texelFetch(uFullDepth, fc, 0).r;
+            if (d >= 0.99999)
+            {
+                continue;
+            }
+            float dz = abs(linearizeDepth(d) - centerLinZ) / max(centerLinZ * 0.04, 0.04);
+            float w = exp(-dz * dz);
+            vec4 nr = texelFetch(uViewNormalRoughness, fc, 0);
+            if (dot(nr.rgb, nr.rgb) > 0.01)
+            {
+                normalAccum += normalize(nr.rgb) * w;
+                roughAccum += clamp(nr.a, 0.04, 1.0) * w;
+                wAccum += w;
+            }
+        }
+    }
+
+    if (wAccum <= 1e-4 || dot(normalAccum, normalAccum) < 1e-4)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec3 viewNormal = normalize(normalAccum);
+    float roughness = clamp(roughAccum / wAccum, 0.04, 1.0);
+    if (roughness >= uMaxRoughness)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec3 viewPos = viewPosFromDepth(uv, depth);
+    vec3 viewDir = normalize(viewPos);
+    vec3 reflDir = normalize(reflect(viewDir, viewNormal));
+
+    // Proper GLSL smoothstep ordering (edge0 < edge1)
+    float facingFade = 1.0 - smoothstep(-0.15, 0.25, reflDir.z);
+    if (facingFade <= 0.001)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    float linDepth = -viewPos.z;
+    float rayBias = max(0.015, linDepth * 0.002);
+    vec3 P0 = viewPos + viewNormal * rayBias;
+
+    float maxDist = max(uMaxDistance, 1.0);
+    float nearLimit = -(uNearPlane + 0.02);
+    float distToNear = (reflDir.z > 1e-5) ? ((nearLimit - P0.z) / reflDir.z) : maxDist;
+    float traceDist = min(maxDist, max(distToNear, 0.0));
+    if (traceDist <= 0.02)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+    vec3 P1 = P0 + reflDir * traceDist;
+
+    vec4 H0 = uProjection * vec4(P0, 1.0);
+    vec4 H1 = uProjection * vec4(P1, 1.0);
+    float k0 = 1.0 / max(H0.w, 1e-5);
+    float k1 = 1.0 / max(H1.w, 1e-5);
+
+    float qz0 = P0.z * k0;
+    float qz1 = P1.z * k1;
+    vec2 S0 = (H0.xy * k0 * 0.5 + 0.5) * fullSize;
+    vec2 S1 = (H1.xy * k1 * 0.5 + 0.5) * fullSize;
+
+    vec2 deltaS = S1 - S0;
+    if (dot(deltaS, deltaS) < 0.25)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    float tMax = 1.0;
+    if (abs(deltaS.x) > 1e-5)
+    {
+        float tx = ((deltaS.x > 0.0 ? fullSize.x : 0.0) - S0.x) / deltaS.x;
+        tMax = min(tMax, max(tx, 0.0));
+    }
+    if (abs(deltaS.y) > 1e-5)
+    {
+        float ty = ((deltaS.y > 0.0 ? fullSize.y : 0.0) - S0.y) / deltaS.y;
+        tMax = min(tMax, max(ty, 0.0));
+    }
+    if (tMax <= 1e-4)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec2 clippedDelta = deltaS * tMax;
+    float pixelDist = max(abs(clippedDelta.x), abs(clippedDelta.y));
+    if (pixelDist < 1.5)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    int stepCount = clamp(uMaxSteps, 16, 128);
+    float effectiveSteps = min(float(stepCount), max(pixelDist * 0.5, 1.0));
+    // Gentle 4-frame temporal jitter lets resolve average out coarse-step noise without 60Hz flashing
+    float ign = interleavedGradientNoise(vec2(coord) + 5.588238 * float(uFrameIndex & 3));
+
+    float tStart = min((1.5 + 0.5 * ign) / pixelDist * tMax, tMax);
+    float prevT = tStart;
+    float prevZ = -mix(qz0, qz1, prevT) / mix(k0, k1, prevT);
+
+    bool hit = false;
+    vec2 hitUV = vec2(0.0);
+    vec3 hitVS = vec3(0.0);
+    int refinements = 0;
+
+    for (int i = 0; i < stepCount; ++i)
+    {
+        // Progressive spacing: denser near the reflector for thin/contact objects, wider far away
+        float u0 = (float(i) + 0.5 + 0.35 * ign) / effectiveSteps;
+        float frac = clamp(u0 * (0.45 + 0.55 * u0), 0.0, 1.0);
+        float curT = min(tStart + frac * (tMax - tStart), tMax);
+        if (curT <= prevT)
+        {
+            continue;
+        }
+
+        vec2 sampleUV = (S0 + deltaS * curT) / fullSize;
+        if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 || sampleUV.y > 1.0)
+        {
+            break;
+        }
+
+        float curZ = -mix(qz0, qz1, curT) / mix(k0, k1, curT);
+        float rawDepth = textureLod(uFullDepth, sampleUV, 0.0).r;
+
+        if (rawDepth < 0.99999)
+        {
+            float sceneZ = linearizeDepth(rawDepth);
+            float rayZMin = min(prevZ, curZ);
+            float rayZMax = max(prevZ, curZ);
+            float adaptiveThickness = uThickness * (1.0 + sceneZ * 0.04);
+
+            if (rayZMax >= sceneZ && rayZMin <= sceneZ + adaptiveThickness && refinements < 4)
+            {
+                ++refinements;
+                float lo = prevT;
+                float hi = curT;
+                for (int r = 0; r < 6; ++r)
+                {
+                    float mid = 0.5 * (lo + hi);
+                    vec2 midUV = (S0 + deltaS * mid) / fullSize;
+                    float md = textureLod(uFullDepth, midUV, 0.0).r;
+                    float mz = -mix(qz0, qz1, mid) / mix(k0, k1, mid);
+                    if (md < 0.99999 && mz >= linearizeDepth(md))
+                    {
+                        hi = mid;
+                    }
+                    else
+                    {
+                        lo = mid;
+                    }
+                }
+
+                vec2 candUV = (S0 + deltaS * hi) / fullSize;
+                float candDepth = textureLod(uFullDepth, candUV, 0.0).r;
+                if (candDepth < 0.99999)
+                {
+                    float candSurfZ = linearizeDepth(candDepth);
+                    float candRayZ = -mix(qz0, qz1, hi) / mix(k0, k1, hi);
+                    float candDelta = candRayZ - candSurfZ;
+                    float candThick = uThickness * (1.0 + candSurfZ * 0.05);
+
+                    if (candDelta >= -0.05 && candDelta <= candThick)
+                    {
+                        vec3 hitNormalVS = textureLod(uViewNormalRoughness, candUV, 0.0).rgb;
+                        bool backFacing = dot(hitNormalVS, hitNormalVS) > 0.01 &&
+                                          dot(normalize(hitNormalVS), reflDir) > 0.35;
+                        vec3 candVS = viewPosFromDepth(candUV, candDepth);
+                        float planeDist = dot(candVS - viewPos, viewNormal);
+                        bool sameFacing = dot(hitNormalVS, hitNormalVS) > 0.01 &&
+                                          dot(normalize(hitNormalVS), viewNormal) > 0.95;
+                        bool selfHit = sameFacing && planeDist < max(0.03, linDepth * 0.006);
+
+                        if (!backFacing && !selfHit)
+                        {
+                            hit = true;
+                            hitUV = candUV;
+                            hitVS = candVS;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        prevT = curT;
+        prevZ = curZ;
+        if (curT >= tMax)
+        {
+            break;
+        }
+    }
+
+    if (!hit)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    vec4 hitWorld = uInvView * vec4(hitVS, 1.0);
+    vec4 prevClip = uPrevViewProjection * hitWorld;
+    if (prevClip.w <= 1e-5)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+    vec2 prevUV = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
+    if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
+    {
+        imageStore(uSsrRaw, coord, vec4(0.0));
+        imageStore(uSsrMeta, coord, vec4(0.0, centerLinZ, 0.0, 0.0));
+        return;
+    }
+
+    float hitDist = length(hitVS - viewPos);
+    float maxMipF = float(max(uPrevColorMaxMip, 0));
+    // Keep mirrors crisp while pre-filtering glossy/rough surfaces
+    float baseMip = min(mix(0.25, 1.0, smoothstep(0.04, 0.20, roughness)), maxMipF);
+    float coneLod = clamp(baseMip + roughness * roughness * max(maxMipF - baseMip, 0.0) +
+                              log2(1.0 + hitDist * roughness * 0.35),
+                          baseMip,
+                          maxMipF);
+    vec3 reflColor = textureLod(uPrevHdrColor, prevUV, coneLod).rgb;
+
+    float lum = max(reflColor.r, max(reflColor.g, reflColor.b));
+    const float kFireflyCap = 16.0;
+    if (lum > kFireflyCap)
+    {
+        reflColor *= kFireflyCap / lum;
+    }
+
+    float conf = edgeFade(hitUV, uFadeIn) * edgeFade(prevUV, uFadeIn);
+    conf *= 1.0 - smoothstep(maxDist * 0.75, maxDist, hitDist);
+    conf *= facingFade;
+    conf *= 1.0 - smoothstep(uMaxRoughness * 0.65, uMaxRoughness, roughness);
+    conf = clamp(conf, 0.0, 1.0);
+
+    if (any(isnan(reflColor)) || any(isinf(reflColor)))
+    {
+        reflColor = vec3(0.0);
+        conf = 0.0;
+    }
+
+    imageStore(uSsrRaw, coord, vec4(max(reflColor, vec3(0.0)) * conf, conf));
+    imageStore(uSsrMeta, coord, vec4(hitDist, centerLinZ, 0.0, 0.0));
+}

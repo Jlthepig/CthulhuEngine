@@ -261,6 +261,43 @@ class RenderContext
         return activeBloomTexture_;
     }
 
+    void setActiveSsrTexture(GLuint texture) noexcept
+    {
+        activeSsrTexture_ = (texture != 0) ? texture : defaultTransparentBlackTexture_;
+    }
+
+    [[nodiscard]] GLuint getActiveSsrTexture() const noexcept
+    {
+        return activeSsrTexture_;
+    }
+
+    [[nodiscard]] GLuint getDefaultTransparentBlackTexture() const noexcept
+    {
+        return defaultTransparentBlackTexture_;
+    }
+
+    void captureSceneColorHistory(const RenderScene &scene, const RenderView &view);
+
+    [[nodiscard]] GLuint getSceneColorHistoryTexture() const noexcept
+    {
+        return ssrHistoryColorTex_;
+    }
+
+    [[nodiscard]] unsigned int getSceneColorHistoryMipCount() const noexcept
+    {
+        return ssrHistoryMipCount_;
+    }
+
+    [[nodiscard]] bool isSceneColorHistoryValid() const noexcept
+    {
+        return ssrHistoryValid_ && ssrHistoryColorTex_ != 0;
+    }
+
+    [[nodiscard]] const glm::mat4 &getPrevViewProjection() const noexcept
+    {
+        return prevViewProjection_;
+    }
+
   private:
     RenderConfig config_{};
 
@@ -315,6 +352,14 @@ class RenderContext
 
     GLuint activeAOTexture_ = 0;
     GLuint activeBloomTexture_ = 0;
+    GLuint defaultTransparentBlackTexture_ = 0;
+    GLuint activeSsrTexture_ = 0;
+    GLuint ssrHistoryColorTex_ = 0;
+    unsigned int ssrHistoryWidth_ = 0;
+    unsigned int ssrHistoryHeight_ = 0;
+    unsigned int ssrHistoryMipCount_ = 0;
+    glm::mat4 prevViewProjection_{1.0f};
+    bool ssrHistoryValid_ = false;
 
     std::vector<PointLightGPU> pointLightStorage_{};
     std::size_t pointLightBufferCapacity_ = 0;
@@ -376,6 +421,8 @@ class RenderContext
 
     bool ensurePrepassTarget(unsigned int width, unsigned int height);
     void destroyPrepassTarget();
+    bool ensureSceneColorHistory(unsigned int width, unsigned int height);
+    void destroySceneColorHistory();
     bool ensureTileLightBuffers(unsigned int width, unsigned int height);
     void generateBrdfLUT();
     void loadLtcLuts();

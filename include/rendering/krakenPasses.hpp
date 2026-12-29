@@ -119,6 +119,35 @@ class AmbientOcclusionPass final : public RenderPass
     GLuint cortaoParamsUBO_ = 0;
 };
 
+class SsrPass final : public RenderPass
+{
+  public:
+    [[nodiscard]] std::string_view name() const noexcept override
+    {
+        return "SsrPass";
+    }
+    bool init(RenderContext &ctx) override;
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
+    void shutdown() override;
+
+  private:
+    bool ensureTargets(unsigned int fullWidth, unsigned int fullHeight);
+    void destroyTargets();
+
+    Shader traceShader_{};
+    Shader resolveShader_{};
+
+    GLuint ssrRawTexture_ = 0;
+    GLuint ssrMetaTexture_ = 0;     // RG16F: r = hitDist, g = linearDepth
+    GLuint ssrPrevMetaTexture_ = 0; // RG16F: previous frame linearDepth for disocclusion
+    GLuint ssrFinalTexture_ = 0;
+    GLuint ssrHistoryTexture_ = 0;
+
+    unsigned int halfWidth_ = 0;
+    unsigned int halfHeight_ = 0;
+    bool temporalValid_ = false;
+    std::uint32_t frameIndex_ = 0;
+};
 class ForwardGeometryPass final : public RenderPass
 {
   public:

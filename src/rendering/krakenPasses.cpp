@@ -977,6 +977,213 @@ void AmbientOcclusionPass::shutdown()
     }
 }
 
+// <<<< SsrPass >>>>
+
+bool SsrPass::init(RenderContext &ctx)
+{
+    if (!traceShader_.loadCompute(ctx.engineResourcePath("shaders/ssr_trace.comp")) ||
+        !resolveShader_.loadCompute(ctx.engineResourcePath("shaders/ssr_resolve.comp")))
+    {
+        shutdown();
+        return false;
+    }
+
+    traceShader_.use();
+    traceShader_.setInt("uFullDepth", 0);
+    traceShader_.setInt("uViewNormalRoughness", 1);
+    traceShader_.setInt("uPrevHdrColor", 2);
+
+    resolveShader_.use();
+    resolveShader_.setInt("uSsrRaw", 0);
+    resolveShader_.setInt("uSsrHistory", 1);
+    resolveShader_.setInt("uFullDepth", 2);
+    resolveShader_.setInt("uViewNormalRoughness", 3);
+    resolveShader_.setInt("uSsrMeta", 4);
+    resolveShader_.setInt("uSsrPrevMeta", 5);
+    return true;
+}
+
+bool SsrPass::ensureTargets(unsigned int fullWidth, unsigned int fullHeight)
+{
+    const unsigned int halfW = std::max(1u, fullWidth / 2u);
+    const unsigned int halfH = std::max(1u, fullHeight / 2u);
+    if (ssrRawTexture_ != 0 && halfWidth_ == halfW && halfHeight_ == halfH)
+    {
+        return true;
+    }
+
+    destroyTargets();
+
+    const auto makeHalfTex = [&](GLuint &tex, GLenum internalFormat, GLint filter) {
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexStorage2D(GL_TEXTURE_2D, 1, internalFormat, static_cast<GLsizei>(halfW), static_cast<GLsizei>(halfH));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    };
+
+    makeHalfTex(ssrRawTexture_, GL_RGBA16F, GL_LINEAR);
+    makeHalfTex(ssrFinalTexture_, GL_RGBA16F, GL_LINEAR);
+    makeHalfTex(ssrHistoryTexture_, GL_RGBA16F, GL_LINEAR);
+    makeHalfTex(ssrMetaTexture_, GL_RG16F, GL_NEAREST);
+    makeHalfTex(ssrPrevMetaTexture_, GL_RG16F, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    halfWidth_ = halfW;
+    halfHeight_ = halfH;
+    temporalValid_ = false;
+    return ssrRawTexture_ != 0 && ssrFinalTexture_ != 0 && ssrHistoryTexture_ != 0 &&
+           ssrMetaTexture_ != 0 && ssrPrevMetaTexture_ != 0;
+}
+
+void SsrPass::destroyTargets()
+{
+    const auto delTex = [](GLuint &tex) {
+        if (tex != 0)
+        {
+            glDeleteTextures(1, &tex);
+            tex = 0;
+        }
+    };
+    delTex(ssrRawTexture_);
+    delTex(ssrMetaTexture_);
+    delTex(ssrPrevMetaTexture_);
+    delTex(ssrFinalTexture_);
+    delTex(ssrHistoryTexture_);
+    halfWidth_ = 0;
+    halfHeight_ = 0;
+    temporalValid_ = false;
+}
+
+void SsrPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    const auto quality = ctx.getConfig().rendering.ssrQuality;
+    if (quality == Project::EffectQuality::Off ||
+        !scene.environment.ssrEnabled ||
+        !ctx.depthPrepassCompleted() ||
+        !ctx.isSceneColorHistoryValid() ||
+        view.width < 2 || view.height < 2)
+    {
+        temporalValid_ = false;
+        ctx.setActiveSsrTexture(0);
+        return;
+    }
+
+    if (!ensureTargets(view.width, view.height))
+    {
+        ctx.setActiveSsrTexture(0);
+        return;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    const int maxSteps = (quality == Project::EffectQuality::Low)    ? 32
+                       : (quality == Project::EffectQuality::High)   ? 96
+                                                                     : 64;
+    const float maxRoughness = (quality == Project::EffectQuality::Low)  ? 0.55f
+                             : (quality == Project::EffectQuality::High) ? 0.85f
+                                                                         : 0.70f;
+    const bool enableSpatial = quality != Project::EffectQuality::Low;
+
+    if (temporalValid_)
+    {
+        std::swap(ssrPrevMetaTexture_, ssrMetaTexture_);
+        std::swap(ssrHistoryTexture_, ssrFinalTexture_);
+    }
+
+    const glm::mat4 invProj = glm::inverse(view.projection);
+    const glm::mat4 invView = glm::inverse(view.view);
+    const GLuint groupsX = (halfWidth_ + 7u) / 8u;
+    const GLuint groupsY = (halfHeight_ + 7u) / 8u;
+
+    // 1. Half-Res Perspective-Correct DDA Trace
+    ++frameIndex_;
+    traceShader_.use();
+    traceShader_.setMat4("uProjection", view.projection);
+    traceShader_.setMat4("uInvProjection", invProj);
+    traceShader_.setMat4("uInvView", invView);
+    traceShader_.setMat4("uPrevViewProjection", ctx.getPrevViewProjection());
+    traceShader_.setInt("uHalfWidth", static_cast<int>(halfWidth_));
+    traceShader_.setInt("uHalfHeight", static_cast<int>(halfHeight_));
+    traceShader_.setInt("uFullWidth", static_cast<int>(view.width));
+    traceShader_.setInt("uFullHeight", static_cast<int>(view.height));
+    traceShader_.setInt("uPrevColorMaxMip",
+                        static_cast<int>(ctx.getSceneColorHistoryMipCount() > 0 ? ctx.getSceneColorHistoryMipCount() - 1u : 0u));
+    traceShader_.setInt("uMaxSteps", maxSteps);
+    traceShader_.setInt("uFrameIndex", static_cast<int>(frameIndex_));
+    traceShader_.setFloat("uNearPlane", view.nearPlane);
+    traceShader_.setFloat("uFarPlane", view.farPlane);
+    traceShader_.setFloat("uMaxDistance", std::max(scene.environment.ssrMaxDistance, 1.0f));
+    traceShader_.setFloat("uThickness", std::max(scene.environment.ssrThickness, 0.01f));
+    traceShader_.setFloat("uFadeIn", std::clamp(scene.environment.ssrFadeIn, 0.0f, 1.0f));
+    traceShader_.setFloat("uMaxRoughness", maxRoughness);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, ctx.getSceneColorHistoryTexture());
+    glBindImageTexture(0, ssrRawTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glBindImageTexture(1, ssrMetaTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+
+    traceShader_.dispatch(groupsX, groupsY, 1u);
+    glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+    // 2. Half-Res Bilateral Spatial + Virtual-Hit Depth-Validated Temporal Resolve
+    resolveShader_.use();
+    resolveShader_.setMat4("uInvProjection", invProj);
+    resolveShader_.setMat4("uInvView", invView);
+    resolveShader_.setMat4("uPrevViewProjection", ctx.getPrevViewProjection());
+    resolveShader_.setInt("uHalfWidth", static_cast<int>(halfWidth_));
+    resolveShader_.setInt("uHalfHeight", static_cast<int>(halfHeight_));
+    resolveShader_.setInt("uFullWidth", static_cast<int>(view.width));
+    resolveShader_.setInt("uFullHeight", static_cast<int>(view.height));
+    resolveShader_.setInt("uHistoryValid", temporalValid_ ? 1 : 0);
+    resolveShader_.setInt("uEnableSpatial", enableSpatial ? 1 : 0);
+    resolveShader_.setFloat("uNearPlane", view.nearPlane);
+    resolveShader_.setFloat("uFarPlane", view.farPlane);
+    resolveShader_.setFloat("uMaxRoughness", maxRoughness);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, ssrRawTexture_);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, ssrHistoryTexture_);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, ssrMetaTexture_);
+    glActiveTexture(GL_TEXTURE5);
+    glBindTexture(GL_TEXTURE_2D, ssrPrevMetaTexture_);
+    glBindImageTexture(0, ssrFinalTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+
+    resolveShader_.dispatch(groupsX, groupsY, 1u);
+    glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+    temporalValid_ = true;
+
+    glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RG16F);
+    glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA16F);
+    for (int unit = 5; unit >= 0; --unit)
+    {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    ctx.setActiveSsrTexture(ssrFinalTexture_);
+}
+
+void SsrPass::shutdown()
+{
+    traceShader_.destroy();
+    resolveShader_.destroy();
+    destroyTargets();
+    frameIndex_ = 0;
+}
+
 // <<<< ForwardGeometryPass >>>>
 
 namespace
@@ -989,6 +1196,7 @@ void configurePbrSamplers(Shader &shader)
     shader.setInt("uPointShadowMaps", 2);
     shader.setInt("uSpotShadowMaps", 3);
     shader.setInt("uAOTexture", 4);
+    shader.setInt("uSSRTexture", 5);
     shader.setInt("uMetallicRoughnessTexture", 6);
     shader.setInt("uNormalMap", 7);
     shader.setInt("uBRDFLUT", 8);
@@ -1352,9 +1560,10 @@ bool PostProcessPass::init(RenderContext &ctx)
     return fullscreenVAO_ != 0;
 }
 
-void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &)
+void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
     ctx.resolveSceneColorIfMsaa();
+    ctx.captureSceneColorHistory(scene, view);
     ctx.outputFramebuffer().bind();
 
     glDisable(GL_DEPTH_TEST);

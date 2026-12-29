@@ -167,7 +167,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r, inverseOk && frustumInFront && !frustumBehind && aabbOk, "KP5 RenderView derived matrices, frustum, and transformAABB");
     }
 
-    // KP6: Live Renderer uses KrakenPipeline with the 14 expected passes in order.
+    // KP6: Live Renderer uses KrakenPipeline with the 15 expected passes in order.
     {
         const auto &livePipeline = engine.getRenderer().getPipeline();
         const std::vector<std::string_view> expectedPasses = {
@@ -175,6 +175,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             "DepthPrepass",
             "TileLightCullPass",
             "AmbientOcclusionPass",
+            "SsrPass",
             "ForwardGeometryPass",
             "SkyboxPass",
             "ForwardTransparentPass",
@@ -1320,6 +1321,67 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r,
               sampleCountsOk && glClean,
               "KP22 live AA mode switches clamp MSAA samples and remain GL-error-free");
+    }
+
+    // KP23: Half-res Hi-Z SSR executes across Off/Low/Medium/High, toggles cleanly, and coexists with MSAA+SMAA.
+    {
+        auto &renderer = engine.getRenderer();
+        const Project::ProjectRenderingSettings originalSettings = renderer.getConfig().rendering;
+        const auto consumeGlErrors = [] {
+            bool clean = true;
+            while (glGetError() != GL_NO_ERROR)
+                clean = false;
+            return clean;
+        };
+        (void)consumeGlErrors();
+
+        bool ssrOk = true;
+        bool glClean = true;
+        Project::ProjectRenderingSettings settings = originalSettings;
+        const GLuint defaultSsrTex = renderer.getContext().getDefaultTransparentBlackTexture();
+
+        // Off -> falls back to default transparent-black texture and invalidates history.
+        settings.ssrQuality = Project::EffectQuality::Off;
+        renderer.setRenderingSettings(settings);
+        engine.render();
+        ssrOk = ssrOk && (renderer.getContext().getActiveSsrTexture() == defaultSsrTex) &&
+                !renderer.getContext().isSceneColorHistoryValid();
+        glClean = consumeGlErrors() && glClean;
+
+        // Low / Medium / High -> Frame 1 populates HDR history, Frame 2 traces half-res SSR.
+        constexpr std::array<Project::EffectQuality, 3> qualities{
+            Project::EffectQuality::Low,
+            Project::EffectQuality::Medium,
+            Project::EffectQuality::High,
+        };
+        for (const auto quality : qualities)
+        {
+            settings.ssrQuality = quality;
+            renderer.setRenderingSettings(settings);
+            engine.render();
+            engine.render();
+            const GLuint ssrTex = renderer.getContext().getActiveSsrTexture();
+            ssrOk = ssrOk && (ssrTex != 0) && (ssrTex != defaultSsrTex) &&
+                    renderer.getContext().isSceneColorHistoryValid();
+            glClean = consumeGlErrors() && glClean;
+        }
+
+        // Coexistence with MSAA 4x + SMAA.
+        settings.ssrQuality = Project::EffectQuality::Medium;
+        settings.smaaEnabled = true;
+        settings.msaaMode = Project::MsaaMode::MSAA4x;
+        renderer.setRenderingSettings(settings);
+        engine.render();
+        engine.render();
+        ssrOk = ssrOk && (renderer.getContext().getActiveSsrTexture() != defaultSsrTex);
+        glClean = consumeGlErrors() && glClean;
+
+        renderer.setRenderingSettings(originalSettings);
+        engine.render();
+        glClean = consumeGlErrors() && glClean;
+        check(r,
+              ssrOk && glClean,
+              "KP23 half-res Hi-Z SSR runs across Off/Low/Medium/High and coexists with MSAA+SMAA");
     }
 }
 } // namespace Cthulhu::Validation
