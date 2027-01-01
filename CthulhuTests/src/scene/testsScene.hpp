@@ -195,16 +195,16 @@ inline void validateFailedLoad(Engine& engine, Results& r)
 	const int c = characters();
 	auto& assets = engine.getAssetManager();
 	const Assets::ModelHandle floor = assets.loadModel("res://assets/models/Floor.glb");
-	const uint32_t floorRefs = assets.getModelRefCount(floor);
+	const uint32_t floorRefs = assets.models().refCount(floor);
 	const Assets::AudioClipHandle clip = assets.loadAudioClip(TEST_AUDIO);
-	const uint32_t clipRefs = assets.getAudioClipRefCount(clip);
+	const uint32_t clipRefs = assets.audioClips().refCount(clip);
 	const bool loaded = engine.loadScene(BROKEN_PATH);
 	check(r, !loaded, "13 broken scene is rejected");
 	check(r, engine.getActiveScene() == before, "13 failed load keeps current scene active");
 	check(r, bodies(engine) == b, "13 failed load leaks no Jolt bodies");
 	check(r, characters() == c, "13 failed load leaks no CharacterVirtuals");
-	check(r, assets.getModelRefCount(floor) == floorRefs, "F2 failed load releases its model references");
-	check(r, assets.getAudioClipRefCount(clip) == clipRefs, "F2 failed load releases its audio clip references");
+	check(r, assets.models().refCount(floor) == floorRefs, "F2 failed load releases its model references");
+	check(r, assets.audioClips().refCount(clip) == clipRefs, "F2 failed load releases its audio clip references");
 }
 
 inline void validateSimStateOnSwitch(Engine& engine, Results& r)
@@ -228,12 +228,12 @@ inline void validateUnload(Engine& engine, Results& r)
 	check(r, bodies(engine) == 0, "14 unload -> all Jolt bodies destroyed");
 	check(r, characters() == 0, "14 unload -> all CharacterVirtuals destroyed");
 	check(r, sounds() == 0, "14 unload -> all sounds stopped");
-	check(r, engine.getAssetManager().getTotalModelRefCount() == 0, "14 unload -> all model references released");
-	check(r, engine.getAssetManager().getLoadedModelCount() == 0, "14 unload -> all unused models freed");
-	check(r, engine.getAssetManager().getTotalAudioClipRefCount() == 0 &&
-			 engine.getAssetManager().getLoadedAudioClipCount() == 0, "14 unload -> audio clips released and freed");
-	check(r, engine.getAssetManager().getTotalWeaponDefinitionRefCount() == 0 &&
-			 engine.getAssetManager().getLoadedWeaponDefinitionCount() == 0,
+	check(r, engine.getAssetManager().models().totalRefCount() == 0, "14 unload -> all model references released");
+	check(r, engine.getAssetManager().models().liveCount() == 0, "14 unload -> all unused models freed");
+	check(r, engine.getAssetManager().audioClips().totalRefCount() == 0 &&
+			 engine.getAssetManager().audioClips().liveCount() == 0, "14 unload -> audio clips released and freed");
+	check(r, engine.getAssetManager().weapons().totalRefCount() == 0 &&
+			 engine.getAssetManager().weapons().liveCount() == 0,
 		  "14 unload -> weapon definitions released and freed");
 	if (const auto* project = engine.getProject())
 	{
@@ -257,9 +257,9 @@ inline void validateShutdown(Engine& engine, Results& r)
 	check(r, engine.getState() == EngineState::Uninitialized, "16 shutdown completes");
 	check(r, characters() == 0, "16 shutdown destroys all CharacterVirtuals");
 	check(r, sounds() == 0, "16 shutdown leaves no active sounds");
-	check(r, engine.getAssetManager().getLoadedModelCount() == 0, "16 shutdown frees all model assets");
-	check(r, engine.getAssetManager().getLoadedAudioClipCount() == 0, "16 shutdown frees all audio clips");
-	check(r, engine.getAssetManager().getLoadedWeaponDefinitionCount() == 0,
+	check(r, engine.getAssetManager().models().liveCount() == 0, "16 shutdown frees all model assets");
+	check(r, engine.getAssetManager().audioClips().liveCount() == 0, "16 shutdown frees all audio clips");
+	check(r, engine.getAssetManager().weapons().liveCount() == 0,
 		  "16 shutdown frees all weapon definitions");
 }
 } // namespace Cthulhu::Validation

@@ -1,16 +1,12 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iomanip>
-#include <limits>
-#include <locale>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 #include <simdjson.h>
 
+#include "assetJson.hpp"
 #include "fileReader.hpp"
 #include "log_utils.hpp"
 #include "pathEncoding.hpp"
@@ -78,47 +74,33 @@ std::optional<WeaponDefinition> loadWeaponDefinitionFile(const std::filesystem::
         }
         else if (key == "fireRate")
         {
-            double value{};
-            if (field.value().get_double().get(value))
+            if (!readJsonFloat(field.value(), definition.fireRate))
                 return fail("INVALID fireRate IN WEAPON DEFINITION");
-            definition.fireRate = static_cast<float>(value);
         }
         else if (key == "maxRange")
         {
-            double value{};
-            if (field.value().get_double().get(value))
+            if (!readJsonFloat(field.value(), definition.maxRange))
                 return fail("INVALID maxRange IN WEAPON DEFINITION");
-            definition.maxRange = static_cast<float>(value);
         }
         else if (key == "damage")
         {
-            double value{};
-            if (field.value().get_double().get(value))
+            if (!readJsonFloat(field.value(), definition.damage))
                 return fail("INVALID damage IN WEAPON DEFINITION");
-            definition.damage = static_cast<float>(value);
         }
         else if (key == "magazineSize")
         {
-            int64_t value{};
-            if (field.value().get_int64().get(value) || value < std::numeric_limits<int>::min() ||
-                value > std::numeric_limits<int>::max())
+            if (!readJsonInt(field.value(), definition.magazineSize))
                 return fail("INVALID magazineSize IN WEAPON DEFINITION");
-            definition.magazineSize = static_cast<int>(value);
         }
         else if (key == "startingReserve")
         {
-            int64_t value{};
-            if (field.value().get_int64().get(value) || value < std::numeric_limits<int>::min() ||
-                value > std::numeric_limits<int>::max())
+            if (!readJsonInt(field.value(), definition.startingReserve))
                 return fail("INVALID startingReserve IN WEAPON DEFINITION");
-            definition.startingReserve = static_cast<int>(value);
         }
         else if (key == "reloadTime")
         {
-            double value{};
-            if (field.value().get_double().get(value))
+            if (!readJsonFloat(field.value(), definition.reloadTime))
                 return fail("INVALID reloadTime IN WEAPON DEFINITION");
-            definition.reloadTime = static_cast<float>(value);
         }
         else
         {
@@ -151,33 +133,7 @@ bool saveWeaponDefinitionFile(const std::filesystem::path &filePath, const Weapo
         return false;
     }
 
-    std::error_code error;
-    if (!filePath.parent_path().empty())
-    {
-        std::filesystem::create_directories(filePath.parent_path(), error);
-        if (error)
-        {
-            Log::Print("FAILED TO CREATE DIRECTORY FOR WEAPON DEFINITION: " + Utils::pathToUtf8(filePath),
-                       "WeaponDefinition",
-                       LogType::LOG_ERROR);
-            return false;
-        }
-    }
-
-    auto temp = filePath;
-    temp += ".tmp";
-    {
-        std::ofstream out(temp, std::ios::trunc);
-        if (!out.is_open())
-        {
-            Log::Print("FAILED TO WRITE WEAPON DEFINITION: " + Utils::pathToUtf8(temp),
-                       "WeaponDefinition",
-                       LogType::LOG_ERROR);
-            return false;
-        }
-
-        out.imbue(std::locale::classic());
-        out << std::setprecision(std::numeric_limits<float>::max_digits10);
+    return writeFileAtomically(filePath, "WeaponDefinition", "WEAPON DEFINITION", [&](std::ostream &out) {
         out << "{\n"
             << "    \"format_version\": " << WEAPON_DEFINITION_FORMAT_VERSION << ",\n"
             << "    \"fireRate\": " << definition.fireRate << ",\n"
@@ -187,30 +143,7 @@ bool saveWeaponDefinitionFile(const std::filesystem::path &filePath, const Weapo
             << "    \"startingReserve\": " << definition.startingReserve << ",\n"
             << "    \"reloadTime\": " << definition.reloadTime << "\n"
             << "}\n";
-
-        out.flush();
-        if (!out.good())
-        {
-            Log::Print("FAILED WHILE WRITING WEAPON DEFINITION: " + Utils::pathToUtf8(temp),
-                       "WeaponDefinition",
-                       LogType::LOG_ERROR);
-            out.close();
-            std::filesystem::remove(temp, error);
-            return false;
-        }
-    }
-
-    std::filesystem::rename(temp, filePath, error);
-    if (error)
-    {
-        Log::Print("FAILED TO REPLACE WEAPON DEFINITION: " + Utils::pathToUtf8(filePath),
-                   "WeaponDefinition",
-                   LogType::LOG_ERROR);
-        std::filesystem::remove(temp, error);
-        return false;
-    }
-
-    return true;
+    });
 }
 
 } // namespace Cthulhu::Assets

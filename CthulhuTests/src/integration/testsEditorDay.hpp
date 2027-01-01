@@ -222,7 +222,7 @@ inline void validateEditorDay(Engine& engine, Results& r)
 	}
 
 	engine.loadScene(SAVE_PATH);
-	engine.getAssetManager().collectUnusedModels();
+	engine.getAssetManager().collectUnusedAssets();
 	cleanImportFolder(engine);
 }
 } // namespace Cthulhu::Validation

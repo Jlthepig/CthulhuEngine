@@ -25,12 +25,9 @@ class Renderer
   public:
     void setScene(Cthulhu::Scene::Scene *scene);
     bool init(GLFWwindow *window, Scene::Camera *camera, const RenderConfig &config);
-    void addPointLight(const PointLight &light);
     void setDirectionalLight(const DirectionalLight &light);
     void setPointLights(const std::vector<PointLight> &lights);
-    void addSpotLight(const SpotLight &light);
     void setSpotLights(const std::vector<SpotLight> &lights);
-    void addAreaLight(const AreaLight &light);
     void setAreaLights(const std::vector<AreaLight> &lights);
     void setOutlineTargets(std::span<const Scene::EntityId> entities);
     void setBillboardIcons(std::span<const BillboardIcon> icons);
@@ -124,19 +121,18 @@ class Renderer
         if (project != activeProject)
         {
             project = activeProject;
-            context.invalidateMaterialTextureCache();
+            context.getMaterials().invalidateTextureCache();
         }
     }
 
     void invalidateMaterialTextureCache() noexcept
     {
-        context.invalidateMaterialTextureCache();
+        context.getMaterials().invalidateTextureCache();
     }
 
   private:
     GLFWwindow *window = nullptr;
     const Project::Project *project = nullptr;
-    Cthulhu::Scene::Scene *scene = nullptr;
     Scene::Camera *camera = nullptr;
 
     glm::mat4 projection{1.0f};

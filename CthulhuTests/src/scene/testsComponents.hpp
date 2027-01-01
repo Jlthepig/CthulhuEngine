@@ -113,11 +113,11 @@ inline void validateWeapon(Engine& engine, CS::Scene& scene, Results& r)
 	}
 
 	auto& assets = engine.getAssetManager();
-	const uint32_t baseRefs = assets.getTotalWeaponDefinitionRefCount();
+	const uint32_t baseRefs = assets.weapons().totalRefCount();
 
 	flecs::entity w = scene.createEntity("V_Weapon");
 	w.set(CS::WeaponComponent{std::string(TEST_WEAPON)});
-	check(r, w.has<CS::WeaponRuntimeComponent>() && assets.getTotalWeaponDefinitionRefCount() == baseRefs + 1,
+	check(r, w.has<CS::WeaponRuntimeComponent>() && assets.weapons().totalRefCount() == baseRefs + 1,
 		  "08 add WeaponComponent -> runtime created");
 	if (w.has<CS::WeaponRuntimeComponent>())
 	{
@@ -135,12 +135,12 @@ inline void validateWeapon(Engine& engine, CS::Scene& scene, Results& r)
 		const auto* srcRt = w.try_get<CS::WeaponRuntimeComponent>();
 		check(r, cfg && cfg->definitionPath == TEST_WEAPON, "08 duplicate copies weapon authoring data");
 		check(r, rt && srcRt && rt->definition == srcRt->definition && rt->timeSinceLastShot == 0.0f &&
-					 !rt->wantsToFire && assets.getTotalWeaponDefinitionRefCount() == baseRefs + 2,
+					 !rt->wantsToFire && assets.weapons().totalRefCount() == baseRefs + 2,
 			  "08 duplicate shares weapon definition with fresh runtime");
 		scene.destroyEntity(*dupId);
 	}
 	scene.destroyEntity(idOf(w));
-	check(r, assets.getTotalWeaponDefinitionRefCount() == baseRefs, "08 destroy weapon releases definition reference");
+	check(r, assets.weapons().totalRefCount() == baseRefs, "08 destroy weapon releases definition reference");
 }
 
 inline void validateAudio(Engine& engine, CS::Scene& scene, Results& r)

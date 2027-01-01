@@ -1,9 +1,9 @@
 #include <algorithm>
-#include <fstream>
 #include <system_error>
 
 #include <simdjson.h>
 
+#include "assetJson.hpp"
 #include "assetManager.hpp"
 #include "assetRegistry.hpp"
 #include "fileReader.hpp"
@@ -19,40 +19,6 @@ namespace Cthulhu::Assets
 namespace
 {
 constexpr int64_t REGISTRY_FORMAT_VERSION = 1;
-
-std::string escapeJson(std::string_view text)
-{
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(text.size());
-    for (char c : text)
-    {
-        const auto byte = static_cast<unsigned char>(c);
-        switch (c)
-        {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\b': out += "\\b"; break;
-            case '\f': out += "\\f"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (byte < 0x20)
-                {
-                    out += "\\u00";
-                    out += hex[(byte >> 4) & 0xF];
-                    out += hex[byte & 0xF];
-                }
-                else
-                {
-                    out += c;
-                }
-                break;
-        }
-    }
-    return out;
-}
 } // namespace
 
 bool AssetRegistry::load(const std::filesystem::path &registryFile)
@@ -172,29 +138,7 @@ bool AssetRegistry::save() const
     });
 
     // preventing a mid write crash to corrupt registry
-    std::error_code dirError;
-    if (!file.parent_path().empty())
-    {
-        std::filesystem::create_directories(file.parent_path(), dirError);
-        if (dirError)
-        {
-            Log::Print("FAILED TO CREATE DIRECTORY FOR ASSET REGISTRY: " + file.string(),
-                       "AssetRegistry",
-                       LogType::LOG_ERROR);
-            return false;
-        }
-    }
-
-    auto temp = file;
-    temp += ".tmp";
-    {
-        std::ofstream out(temp, std::ios::trunc);
-        if (!out.is_open())
-        {
-            Log::Print("FAILED TO WRITE ASSET REGISTRY: " + temp.string(), "AssetRegistry", LogType::LOG_ERROR);
-            return false;
-        }
-
+    return writeFileAtomically(file, "AssetRegistry", "ASSET REGISTRY", [&](std::ostream &out) {
         out << "{\n    \"format_version\": " << REGISTRY_FORMAT_VERSION << ",\n    \"assets\": [";
         for (std::size_t i = 0; i < sorted.size(); ++i)
         {
@@ -211,28 +155,7 @@ bool AssetRegistry::save() const
             out << " }";
         }
         out << (sorted.empty() ? "]\n}\n" : "\n    ]\n}\n");
-
-        out.flush();
-        if (!out.good())
-        {
-            Log::Print("FAILED WHILE WRITING ASSET REGISTRY", "AssetRegistry", LogType::LOG_ERROR);
-            out.close();
-            std::error_code cleanupError;
-            std::filesystem::remove(temp, cleanupError);
-            return false;
-        }
-    }
-
-    std::error_code error;
-    std::filesystem::rename(temp, file, error);
-    if (error)
-    {
-        Log::Print("FAILED TO REPLACE ASSET REGISTRY: " + file.string(), "AssetRegistry", LogType::LOG_ERROR);
-        std::filesystem::remove(temp, error);
-        return false;
-    }
-
-    return true;
+    });
 }
 
 AssetRegistry::ScanResult AssetRegistry::scan(const Project::Project &project)

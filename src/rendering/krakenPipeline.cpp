@@ -1,10 +1,10 @@
+#include <algorithm>
+#include <limits>
+
 #include "krakenPipeline.hpp"
 #include "materialAsset.hpp"
 #include "model.hpp"
-
-#include <algorithm>
-#include <limits>
-#include <string>
+#include "renderContext.hpp"
 
 #include "log_utils.hpp"
 
@@ -144,94 +144,106 @@ void buildRenderQueues(std::span<const Renderable> renderables, const RenderView
     std::sort(queues.viewmodelTransparent.begin(), queues.viewmodelTransparent.end(), sortBackToFront);
 }
 
-void KrakenPipeline::addPass(std::unique_ptr<RenderPass> pass)
-{
-    if (!pass)
-    {
-        return;
-    }
-    passes_.push_back(std::move(pass));
-}
-
 bool KrakenPipeline::init(RenderContext &ctx)
 {
-    if (initialized_)
+    if (initialized)
     {
         return true;
     }
 
-    for (std::size_t i = 0; i < passes_.size(); ++i)
-    {
-        if (!passes_[i]->init(ctx))
-        {
-            Log::Print("FAILED TO INITIALIZE RENDER PASS: " + std::string(passes_[i]->name()),
-                       "KrakenPipeline",
-                       LogType::LOG_ERROR);
-            for (std::size_t j = i; j > 0; --j)
-            {
-                passes_[j - 1]->shutdown();
-            }
-            return false;
-        }
-    }
+    const bool ready = depthPrepass.init(ctx) && tileLightCull.init(ctx)
+                       && ambientOcclusion.init(ctx) && ssr.init(ctx) && forwardGeometry.init(ctx) && bloom.init(ctx)
+                       && postProcess.init(ctx) && smaa.init(ctx) && editorScene.init(ctx)
+                       && debugLine.init(ctx) && editorOverlay.init(ctx);
 
-    initialized_ = true;
+    if (!ready)
+    {
+        Log::Print("FAILED TO INITIALIZE KRAKEN PIPELINE", "KrakenPipeline", LogType::LOG_ERROR);
+        initialized = true;
+        shutdown();
+        return false;
+    }
+                    
+
+    initialized = true;
     return true;
 }
 
 void KrakenPipeline::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
-    if (!initialized_)
+    if (!initialized)
     {
         return;
     }
 
-    for (const auto &pass : passes_)
+    lastFrameOutputs = FrameOutputs{};
+    ctx.getShadows().render(scene, view, ctx.getLights().pointShadowLightIndices(), ctx.getLights().spotShadowLightIndices());
+    if (depthPrepassEnabled)
     {
-        if (pass->isEnabled())
-        {
-            pass->execute(ctx, scene, view);
-        }
+        lastFrameOutputs.depthPrepassCompleted = depthPrepass.execute(ctx, scene, view);
     }
+
+    lastFrameOutputs.tileCullingCompleted = tileLightCull.execute(ctx, scene, view);
+    lastFrameOutputs.aoTexture =
+        ambientOcclusion.execute(ctx, scene, view, lastFrameOutputs.depthPrepassCompleted);
+    lastFrameOutputs.ssrTexture =
+        ssr.execute(ctx, scene, view, lastFrameOutputs.depthPrepassCompleted);
+    forwardGeometry.executeOpaque(ctx, scene, view,
+                                  lastFrameOutputs.depthPrepassCompleted,
+                                  lastFrameOutputs.tileCullingCompleted,
+                                  lastFrameOutputs.aoTexture,
+                                  lastFrameOutputs.ssrTexture);
+
+    if (scene.environment.backgroundMode == BackgroundMode::Sky)
+    {
+        ctx.getSkybox().draw(view.view, view.projection, glm::radians(scene.environment.skyRotationDegrees),
+                          std::max(scene.environment.backgroundEnergy, 0.0f));
+    }
+
+    forwardGeometry.executeTransparent(ctx, scene, view,
+                                       lastFrameOutputs.aoTexture,
+                                       lastFrameOutputs.ssrTexture);
+    if (viewmodelPassEnabled)
+    {
+        forwardGeometry.executeViewmodel(ctx, scene, view);
+    }
+
+    ctx.resolveSceneColorIfMsaa();
+    ssr.captureSceneColorHistory(ctx, scene, view);
+    lastFrameOutputs.ssrHistoryValid = ssr.isHistoryValid();
+    lastFrameOutputs.bloomTexture = bloom.execute(ctx, scene, view);
+    postProcess.execute(ctx, scene, view, lastFrameOutputs.bloomTexture);
+    smaa.execute(ctx, scene, view);
+    editorScene.execute(ctx, scene, view, editorOverlay.getOutlineShader());
+    debugLine.execute(ctx, scene, view);
+    editorOverlay.execute(ctx, scene, view);
+
+    ctx.getOutputFramebuffer().unbind();
+    glViewport(0,0, static_cast<GLsizei>(view.width), static_cast<GLsizei>(view.height));
+    glClearColor(view.screenClearColor.r, view.screenClearColor.g, view.screenClearColor.b, view.screenClearColor.a);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ctx.getOutputFramebuffer().blitToScreen(view.destX, view.destY, view.width, view.height);
 }
 
 void KrakenPipeline::shutdown()
 {
-    if (initialized_)
+    lastFrameOutputs = FrameOutputs{};
+    if (!initialized)
     {
-        for (std::size_t i = passes_.size(); i > 0; --i)
-        {
-            passes_[i - 1]->shutdown();
-        }
-        initialized_ = false;
+        return;
     }
-    passes_.clear();
-}
 
-RenderPass *KrakenPipeline::findPass(std::string_view passName) const noexcept
-{
-    for (const auto &pass : passes_)
-    {
-        if (pass->name() == passName)
-        {
-            return pass.get();
-        }
-    }
-    return nullptr;
-}
-
-std::size_t KrakenPipeline::passCount() const noexcept
-{
-    return passes_.size();
-}
-
-RenderPass *KrakenPipeline::passAt(std::size_t index) const noexcept
-{
-    return index < passes_.size() ? passes_[index].get() : nullptr;
-}
-
-bool KrakenPipeline::isInitialized() const noexcept
-{
-    return initialized_;
+    editorOverlay.shutdown();
+    debugLine.shutdown();
+    editorScene.shutdown();
+    smaa.shutdown();
+    postProcess.shutdown();
+    bloom.shutdown();
+    forwardGeometry.shutdown();
+    ssr.shutdown();
+    ambientOcclusion.shutdown();
+    tileLightCull.shutdown();
+    depthPrepass.shutdown();
+    initialized = false;
 }
 } // namespace Cthulhu::Rendering

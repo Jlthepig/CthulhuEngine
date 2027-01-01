@@ -587,7 +587,6 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
     if (gltf.scenes.empty())
     {
         Log::Print("GLTF CONTAINS NO SCENES: " + path, "ModelLoader", LogType::LOG_ERROR);
-        model.destroy();
         return std::nullopt;
     }
 
@@ -595,7 +594,6 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
     if (sceneIndex >= gltf.scenes.size())
     {
         Log::Print("GLTF DEFAULT SCENE INDEX IS INVALID: " + path, "ModelLoader", LogType::LOG_ERROR);
-        model.destroy();
         return std::nullopt;
     }
 
@@ -665,7 +663,6 @@ std::optional<Model> ModelLoader::loadGltf(const std::string &path)
     if (decodedMeshes.empty())
     {
         Log::Print("GLTF CONTAINS NO USABLE MESHES: " + path, "ModelLoader", LogType::LOG_ERROR);
-        model.destroy();
         return std::nullopt;
     }
 

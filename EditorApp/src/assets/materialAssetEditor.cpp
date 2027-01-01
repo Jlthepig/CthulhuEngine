@@ -7,6 +7,7 @@
 #include "assetRegistry.hpp"
 #include "editorMetrics.hpp"
 #include "engine.hpp"
+#include "materialGraph.hpp"
 #include "project.hpp"
 #include "session.hpp"
 #include "editorUi.hpp"
@@ -196,7 +197,7 @@ bool MaterialAssetEditor::load(Engine &engine, std::string &error)
 
     if (loaded->graph.empty())
     {
-        loaded->graph = Assets::buildDefaultMaterialGraph(*loaded);
+        loaded->graph = buildDefaultMaterialGraph(*loaded);
     }
 
     saved = *loaded;
@@ -689,7 +690,7 @@ void MaterialAssetEditor::spawnNode(Context &ctx, Assets::MaterialNodeKind kind,
 
 void MaterialAssetEditor::recompileAndPreview(Context &ctx, Engine &engine)
 {
-    Assets::compileMaterialGraph(draft);
+    compileMaterialGraph(draft);
     engine.getAssetManager().previewMaterialAsset(id, draft);
     syncDetailsFromSelection(ctx);
 }
@@ -1041,7 +1042,7 @@ void MaterialAssetEditor::syncDraftFromDetails(Context &ctx, Engine &engine)
 
     if (changed)
     {
-        Assets::compileMaterialGraph(draft);
+        compileMaterialGraph(draft);
         engine.getAssetManager().previewMaterialAsset(id, draft);
     }
 }
@@ -1265,7 +1266,7 @@ void MaterialAssetEditor::update(Context &ctx, Engine &engine, Scribe::Session &
 bool MaterialAssetEditor::save(Context &ctx, Engine &, Scribe::Session &session, std::string &error)
 {
     syncGraphDataFromWidget(ctx);
-    Assets::compileMaterialGraph(draft);
+    compileMaterialGraph(draft);
 
     if (!Assets::isValidMaterialAsset(draft))
     {

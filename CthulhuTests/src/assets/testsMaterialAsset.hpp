@@ -181,7 +181,7 @@ inline void validateMaterialAssets(Engine &engine, Results &r)
     const auto *rtB = meshB.try_get<CS::MeshRuntimeComponent>();
     check(r,
           rtA && rtB && rtA->material.isValid() && rtA->material == rtB->material &&
-              assets.getMaterialAssetRefCount(rtA->material) == 2,
+              assets.materials().refCount(rtA->material) == 2,
           "MA4 two entities share one loaded MaterialAsset handle");
 
     Assets::MaterialAsset updated = ormMat;

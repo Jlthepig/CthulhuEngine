@@ -40,6 +40,7 @@ bool Framebuffer::create(unsigned int width, unsigned int height, GLenum colorIn
 
     const bool isFloatColor = colorInternalFormat == GL_RGBA16F || colorInternalFormat == GL_RGBA32F ||
                               colorInternalFormat == GL_R11F_G11F_B10F;
+    const GLenum colorFormat = (colorInternalFormat == GL_RG8) ? GL_RG : GL_RGBA;
     const GLenum colorPixelType = isFloatColor ? GL_FLOAT : GL_UNSIGNED_BYTE;
 
     glBindTexture(GL_TEXTURE_2D, colorTexture);
@@ -49,7 +50,7 @@ bool Framebuffer::create(unsigned int width, unsigned int height, GLenum colorIn
                  static_cast<GLsizei>(width),
                  static_cast<GLsizei>(height),
                  0,
-                 GL_RGBA,
+                 colorFormat,
                  colorPixelType,
                  nullptr);
 

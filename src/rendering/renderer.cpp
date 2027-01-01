@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <memory>
 
 #include <ext/matrix_clip_space.hpp>
 
@@ -12,9 +11,8 @@ using KalaHeaders::KalaLog::LogType;
 
 namespace Cthulhu::Rendering
 {
-void Renderer::setScene(Cthulhu::Scene::Scene *scene)
+void Renderer::setScene(Cthulhu::Scene::Scene *)
 {
-    this->scene = scene;
     outlineTargets.clear();
     billboardIcons.clear();
 }
@@ -41,25 +39,8 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
 
     sceneEnvironment = makeFallbackEnvironment(config.rendering);
     hasSceneEnvironmentOverride = false;
-    context.setDirectionalLightDir(sunLight.direction);
 
     pipeline.shutdown();
-    pipeline.addPass(std::make_unique<ShadowPass>());
-    pipeline.addPass(std::make_unique<DepthPrepass>());
-    pipeline.addPass(std::make_unique<TileLightCullPass>());
-    pipeline.addPass(std::make_unique<AmbientOcclusionPass>());
-    pipeline.addPass(std::make_unique<SsrPass>());
-    pipeline.addPass(std::make_unique<ForwardGeometryPass>());
-    pipeline.addPass(std::make_unique<SkyboxPass>());
-    pipeline.addPass(std::make_unique<ForwardTransparentPass>());
-    pipeline.addPass(std::make_unique<ViewmodelPass>());
-    pipeline.addPass(std::make_unique<BloomPass>());
-    pipeline.addPass(std::make_unique<PostProcessPass>());
-    pipeline.addPass(std::make_unique<SmaaPass>());
-    pipeline.addPass(std::make_unique<EditorScenePass>());
-    pipeline.addPass(std::make_unique<DebugLinePass>());
-    pipeline.addPass(std::make_unique<EditorOverlayPass>());
-    pipeline.addPass(std::make_unique<PresentPass>());
 
     if (!pipeline.init(context))
     {
@@ -70,11 +51,6 @@ bool Renderer::init(GLFWwindow *window, Scene::Camera *camera, const RenderConfi
 
     Log::Print("Renderer Initialized Successfully", "ENGINE", LogType::LOG_SUCCESS);
     return true;
-}
-
-void Renderer::addPointLight(const PointLight &light)
-{
-    pointLights.push_back(light);
 }
 
 void Renderer::render(unsigned int width,
@@ -168,7 +144,6 @@ void Renderer::shutdown()
     frameQueues_.clear();
     window = nullptr;
     camera = nullptr;
-    scene = nullptr;
     project = nullptr;
 
     Log::Print("Renderer shutdown successfully", "ENGINE", LogType::LOG_SUCCESS);
@@ -192,7 +167,6 @@ void Renderer::addDebugLine(const glm::vec3 &start, const glm::vec3 &end, const 
 void Renderer::setDirectionalLight(const DirectionalLight &light)
 {
     sunLight = light;
-    context.setDirectionalLightDir(light.direction);
 }
 
 void Renderer::setPointLights(const std::vector<PointLight> &lights)
@@ -200,19 +174,9 @@ void Renderer::setPointLights(const std::vector<PointLight> &lights)
     pointLights = lights;
 }
 
-void Renderer::addSpotLight(const SpotLight &light)
-{
-    spotLights.push_back(light);
-}
-
 void Renderer::setSpotLights(const std::vector<SpotLight> &lights)
 {
     spotLights = lights;
-}
-
-void Renderer::addAreaLight(const AreaLight &light)
-{
-    areaLights.push_back(light);
 }
 
 void Renderer::setAreaLights(const std::vector<AreaLight> &lights)

@@ -96,7 +96,4 @@ struct MaterialAsset
 [[nodiscard]] std::optional<MaterialAsset> loadMaterialAssetFile(const std::filesystem::path &filePath);
 [[nodiscard]] bool saveMaterialAssetFile(const std::filesystem::path &filePath, const MaterialAsset &material);
 
-[[nodiscard]] MaterialGraphData buildDefaultMaterialGraph(const MaterialAsset &material);
-void compileMaterialGraph(MaterialAsset &material);
-
 } // namespace Cthulhu::Assets

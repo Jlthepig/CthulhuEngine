@@ -134,7 +134,7 @@ inline void validateWeaponDefinitions(Engine &engine, Results &r)
     const auto *rtB = gunB.try_get<CS::WeaponRuntimeComponent>();
     check(r,
           rtA && rtB && rtA->definition.isValid() && rtA->definition == rtB->definition &&
-              assets.getWeaponDefinitionRefCount(rtA->definition) == 2,
+              assets.weapons().refCount(rtA->definition) == 2,
           "WD4 two entities share one loaded WeaponDefinition handle");
 
     const bool savedScene = engine.saveActiveSceneAs(sharedScenePath);

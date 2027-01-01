@@ -140,42 +140,6 @@ bool compileAndLinkGraphicsProgram(const std::string &vertexSource,
 }
 } // namespace
 
-bool Shader::loadSeparate(const std::string &vertexPath, const std::string &fragmentPath, std::string_view definesPrefix)
-{
-    if (isLoaded)
-    {
-        Log::Print("SHADER IS ALREADY LOADED, DESTROY BEFORE RELOADING: " + vertexPath + " | " + fragmentPath,
-                   "Shader",
-                   LogType::LOG_WARNING);
-        return false;
-    }
-
-    uniformCache.clear();
-    const std::string rawVertexSource = Utils::FileReader::readFile(vertexPath);
-    const std::string rawFragmentSource = Utils::FileReader::readFile(fragmentPath);
-
-    if (rawVertexSource.empty() || rawFragmentSource.empty())
-    {
-        Log::Print("SHADER SOURCE FILE IS EMPTY OR MISSING: " + vertexPath + " | " + fragmentPath,
-                   "Shader",
-                   LogType::LOG_ERROR);
-        return false;
-    }
-
-    const std::string vertexShaderSource =
-        preprocessGlslIncludes(rawVertexSource, std::filesystem::path(vertexPath).parent_path(), definesPrefix);
-    const std::string fragmentShaderSource =
-        preprocessGlslIncludes(rawFragmentSource, std::filesystem::path(fragmentPath).parent_path(), definesPrefix);
-
-    if (!compileAndLinkGraphicsProgram(vertexShaderSource, fragmentShaderSource, vertexPath, fragmentPath, shaderProgram))
-    {
-        return false;
-    }
-
-    isLoaded = true;
-    return true;
-}
-
 bool Shader::load(const std::string &shaderPath, std::string_view definesPrefix)
 {
     if (isLoaded)

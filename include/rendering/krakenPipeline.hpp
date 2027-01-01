@@ -1,14 +1,18 @@
 #pragma once
 
-#include <cstddef>
-#include <memory>
-#include <string_view>
-#include <vector>
-
-#include "renderPass.hpp"
-
+#include "krakenPasses.hpp"
 namespace Cthulhu::Rendering 
 {
+struct FrameOutputs
+{
+    bool depthPrepassCompleted = false;
+    bool tileCullingCompleted = false;
+    GLuint aoTexture = 0;
+    GLuint ssrTexture = 0;
+    GLuint bloomTexture = 0;
+    bool ssrHistoryValid = false;
+};
+
 class KrakenPipeline
 {
     public:
@@ -20,19 +24,47 @@ class KrakenPipeline
         KrakenPipeline(KrakenPipeline &&) = delete;
         KrakenPipeline &operator=(KrakenPipeline &&) = delete;
 
-        void addPass(std::unique_ptr<RenderPass> pass);
         bool init(RenderContext &ctx);
         void execute(RenderContext & ctx, const RenderScene &scene, const RenderView &view);
         void shutdown();
 
-        [[nodiscard]] RenderPass *findPass(std::string_view passName) const noexcept;
-        [[nodiscard]] std::size_t passCount() const noexcept;
-        [[nodiscard]] RenderPass *passAt(std::size_t index) const noexcept;
-        [[nodiscard]] bool isInitialized() const noexcept;
+        [[nodiscard]] bool isInitialized() const noexcept
+        {
+            return initialized;
+        }
+
+        void setDepthPrepassEnabled(bool enabled) noexcept
+        {
+            depthPrepassEnabled = enabled;
+        }
+
+        void setViewmodelPassEnabled(bool enabled) noexcept
+        {
+            viewmodelPassEnabled = enabled;
+        }
+
+        [[nodiscard]] const FrameOutputs &lastFrame() const noexcept
+        {
+            return lastFrameOutputs;
+        }
 
     private:
-        std::vector<std::unique_ptr<RenderPass>> passes_{};
-        bool initialized_ = false;
+        DepthPrepass depthPrepass{};
+        TileLightCullPass tileLightCull{};
+        AmbientOcclusionPass ambientOcclusion{};
+        SsrPass ssr{};
+        ForwardGeometryPass forwardGeometry{};
+        BloomPass bloom{}; 
+        PostProcessPass postProcess{};
+        SmaaPass smaa{};
+        EditorScenePass editorScene{};
+        DebugLinePass debugLine{};
+        EditorOverlayPass editorOverlay{};
+        
+        bool depthPrepassEnabled = true;
+        bool viewmodelPassEnabled = true;
+        bool initialized = false;
+        FrameOutputs lastFrameOutputs{};
 };
 
 }

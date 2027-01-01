@@ -42,7 +42,7 @@ inline void validateImportSettings(Engine& engine, Results& r)
     check(r, !record->audio.stream, "L1 audio defaults to decode");
 
     // Floor only scene has no audio users clip is unloaded at the switch
-    check(r, engine.loadScene("res://.cthulhu/validation_flooronly.scene") && assets.getLoadedAudioClipCount() == 0,
+    check(r, engine.loadScene("res://.cthulhu/validation_flooronly.scene") && assets.audioClips().liveCount() == 0,
           "L0 setup: test clip unloaded");
 
     check(r, registry.setAudioImportSettings(clipId, Assets::AudioImportSettings{true}), "L2 set stream import setting");
@@ -272,14 +272,14 @@ inline void validateAssetManager(Engine& engine, Results& r)
 {
 	auto& assets = engine.getAssetManager();
 	auto a = assets.loadModel("res://assets/models/Floor.glb");
-	const size_t afterFirst = assets.getLoadedModelCount();
+	const size_t afterFirst = assets.models().liveCount();
 	auto b = assets.loadModel("res://assets/models/../models/Floor.glb");
 	check(r, a.isValid() && a == b, "A1 same model via different paths -> same handle");
-	check(r, assets.getLoadedModelCount() == afterFirst, "A1 repeat load does not load again");
+	check(r, assets.models().liveCount() == afterFirst, "A1 repeat load does not load again");
 	check(r, assets.getModel(a) && !assets.getModel(a)->meshes.empty(), "A1 handle resolves to model");
 	auto missing = assets.loadModel("res://assets/models/missing.glb");
 	check(r, !missing.isValid() && !assets.getModel(missing), "A2 missing model -> invalid handle");
-	check(r, assets.getLoadedModelCount() == afterFirst, "A2 failed load caches nothing");
+	check(r, assets.models().liveCount() == afterFirst, "A2 failed load caches nothing");
 	auto stale = a;
 	stale.generation += 1;
 	check(r, !assets.getModel(stale), "A3 stale generation -> nullptr");
@@ -298,9 +298,9 @@ inline void validateAssetTypes(Engine& engine, Results& r)
 	check(r, getAssetType("res://folder.v2/readme") == AssetType::Unknown, "G1 dot in directory name -> Unknown");
 	check(r, getAssetType("res://noextension") == AssetType::Unknown, "G1 no extension -> Unknown");
 	auto& assets = engine.getAssetManager();
-	const size_t models = assets.getLoadedModelCount();
+	const size_t models = assets.models().liveCount();
 	auto wrong = assets.loadModel("res://assets/audio/gunshot.wav");
-	check(r, !wrong.isValid() && assets.getLoadedModelCount() == models, "G2 loadModel rejects a non-model asset");
+	check(r, !wrong.isValid() && assets.models().liveCount() == models, "G2 loadModel rejects a non-model asset");
 	const auto* before = engine.getActiveScene();
 	check(r, !engine.loadScene("res://assets/models/Floor.glb") && engine.getActiveScene() == before,
 		  "G3 loadScene rejects a non-scene file");
@@ -330,25 +330,25 @@ inline void validateRefCounting(Engine& engine, CS::Scene& scene, Results& r)
 	auto& assets = engine.getAssetManager();
 	const Assets::ModelHandle floor = assets.loadModel("res://assets/models/Floor.glb");
 	const Assets::ModelHandle helmet = assets.loadModel("res://assets/models/DamagedHelmet.glb");
-	const uint32_t floorBase = assets.getModelRefCount(floor);
-	const uint32_t helmetBase = assets.getModelRefCount(helmet);
+	const uint32_t floorBase = assets.models().refCount(floor);
+	const uint32_t helmetBase = assets.models().refCount(helmet);
 	flecs::entity a = scene.createEntity("V_RefA");
 	flecs::entity b = scene.createEntity("V_RefB");
 	a.set(CS::MeshComponent{"res://assets/models/Floor.glb"});
 	b.set(CS::MeshComponent{"res://assets/models/Floor.glb"});
-	check(r, assets.getModelRefCount(floor) == floorBase + 2, "C2 two users -> two references");
+	check(r, assets.models().refCount(floor) == floorBase + 2, "C2 two users -> two references");
 	a.set(CS::MeshComponent{"res://assets/models/Floor.glb"});
-	check(r, assets.getModelRefCount(floor) == floorBase + 2, "C2 re-setting same path keeps count stable");
+	check(r, assets.models().refCount(floor) == floorBase + 2, "C2 re-setting same path keeps count stable");
 	a.set(CS::MeshComponent{"res://assets/models/DamagedHelmet.glb"});
-	check(r, assets.getModelRefCount(floor) == floorBase + 1 &&
-			 assets.getModelRefCount(helmet) == helmetBase + 1, "C2 changing modelPath moves the reference");
+	check(r, assets.models().refCount(floor) == floorBase + 1 &&
+			 assets.models().refCount(helmet) == helmetBase + 1, "C2 changing modelPath moves the reference");
 	a.set(CS::MeshComponent{"res://assets/models/missing.glb"});
-	check(r, assets.getModelRefCount(helmet) == helmetBase, "C2 bad modelPath releases old reference");
+	check(r, assets.models().refCount(helmet) == helmetBase, "C2 bad modelPath releases old reference");
 	b.remove<CS::MeshComponent>();
-	check(r, assets.getModelRefCount(floor) == floorBase, "C2 remove MeshComponent releases reference");
+	check(r, assets.models().refCount(floor) == floorBase, "C2 remove MeshComponent releases reference");
 	b.set(CS::MeshComponent{"res://assets/models/Floor.glb"});
 	scene.destroyEntity(idOf(b));
-	check(r, assets.getModelRefCount(floor) == floorBase, "C2 destroy entity releases reference");
+	check(r, assets.models().refCount(floor) == floorBase, "C2 destroy entity releases reference");
 	scene.destroyEntity(idOf(a));
 }
 
@@ -364,8 +364,8 @@ inline void validateAudioClips(Engine& engine, CS::Scene& scene, Results& r)
 	auto& assets = engine.getAssetManager();
 	const std::string path(TEST_AUDIO);
 	const Assets::AudioClipHandle clip = assets.loadAudioClip(TEST_AUDIO);
-	const uint32_t base = assets.getAudioClipRefCount(clip);
-	const size_t loadedClips = assets.getLoadedAudioClipCount();
+	const uint32_t base = assets.audioClips().refCount(clip);
+	const size_t loadedClips = assets.audioClips().liveCount();
 	const size_t baseSounds = sounds();
 	flecs::entity a = scene.createEntity("V_ClipA");
 	flecs::entity b = scene.createEntity("V_ClipB");
@@ -373,22 +373,22 @@ inline void validateAudioClips(Engine& engine, CS::Scene& scene, Results& r)
 	b.set(CS::AudioSourceComponent{path, 0.0f, true});
 	const auto* ra = a.try_get<CS::AudioSourceRuntimeComponent>();
 	const auto* rb = b.try_get<CS::AudioSourceRuntimeComponent>();
-	check(r, ra && rb && ra->clip == rb->clip && assets.getAudioClipRefCount(clip) == base + 2 &&
-			 assets.getLoadedAudioClipCount() == loadedClips, "H1 two sources share one clip");
+	check(r, ra && rb && ra->clip == rb->clip && assets.audioClips().refCount(clip) == base + 2 &&
+			 assets.audioClips().liveCount() == loadedClips, "H1 two sources share one clip");
 	a.get_mut<CS::AudioSourceRuntimeComponent>().playRequested = true;
 	b.get_mut<CS::AudioSourceRuntimeComponent>().playRequested = true;
 	scene.getWorld().progress(0.0f);
-	check(r, sounds() == baseSounds + 2 && assets.getLoadedAudioClipCount() == loadedClips,
+	check(r, sounds() == baseSounds + 2 && assets.audioClips().liveCount() == loadedClips,
 		  "H2 playing does not reload the clip");
 	a.set(CS::AudioSourceComponent{path, 0.5f, true});
 	ra = a.try_get<CS::AudioSourceRuntimeComponent>();
 	check(r, ra && ra->isPlaying && sounds() == baseSounds + 2, "H3 editing a same-clip source keeps playback");
 	a.set(CS::AudioSourceComponent{"res://assets/models/Floor.glb", 0.5f, true});
-	check(r, !a.has<CS::AudioSourceRuntimeComponent>() && assets.getAudioClipRefCount(clip) == base + 1 &&
+	check(r, !a.has<CS::AudioSourceRuntimeComponent>() && assets.audioClips().refCount(clip) == base + 1 &&
 			 sounds() == baseSounds + 1, "H4 wrong-type path -> old sound stopped, clip released");
 	scene.destroyEntity(idOf(a));
 	scene.destroyEntity(idOf(b));
-	check(r, assets.getAudioClipRefCount(clip) == base && sounds() == baseSounds,
+	check(r, assets.audioClips().refCount(clip) == base && sounds() == baseSounds,
 		  "H5 destroying sources releases the clip and stops sounds");
 }
 
@@ -421,7 +421,7 @@ inline void validateUnusedCollection(Engine& engine, Results& r)
 	const Assets::AudioClipHandle clipBefore = assets.loadAudioClip(TEST_AUDIO);
 	const bool loaded = engine.loadScene(floorOnlyPath);
 	check(r, loaded, "D0 floor-only scene loads");
-	check(r, !assets.getAudioClip(clipBefore) && assets.getLoadedAudioClipCount() == 0,
+	check(r, !assets.getAudioClip(clipBefore) && assets.audioClips().liveCount() == 0,
 		  "I2 switching to a scene without audio frees the clip");
 	check(r, !assets.getModel(helmetBefore), "D1 switching to a scene without the helmet unloads it");
 	check(r, assets.getModel(floorBefore) != nullptr, "D1 shared model survives the switch");
@@ -432,25 +432,25 @@ inline void validateUnusedCollection(Engine& engine, Results& r)
 	check(r, helmetAfter.isValid() && !(helmetAfter == helmetBefore),
 		  "E1 reloaded model gets a fresh handle");
 	check(r, !assets.getModel(helmetBefore), "E2 old handle does not resolve to the slot's new occupant");
-	const uint32_t refs = assets.getModelRefCount(helmetAfter);
+	const uint32_t refs = assets.models().refCount(helmetAfter);
 	assets.releaseModel(helmetBefore);
-	check(r, assets.getModelRefCount(helmetAfter) == refs, "E3 releasing a stale handle cannot affect the new occupant");
+	check(r, assets.models().refCount(helmetAfter) == refs, "E3 releasing a stale handle cannot affect the new occupant");
 
 	// One free slot makes reuse deterministic, regardless of the project's other models.
 	Assets::AssetManager isolated;
 	const bool bound = isolated.setProject(engine.getProject());
 	const auto old = isolated.acquireModel("res://assets/models/DamagedHelmet.glb");
 	isolated.releaseModel(old);
-	const auto collected = isolated.collectUnusedModels();
+	const auto collected = isolated.collectUnusedAssets();
 	const auto reused = isolated.acquireModel("res://assets/models/Floor.glb");
 	check(r, bound && old.isValid() && collected == 1 && reused.isValid() &&
 				 reused.index == old.index && reused.generation != old.generation,
 		  "E1 isolated freed slot is reused with a new generation");
 	check(r, isolated.getModel(reused) && !isolated.getModel(old),
 		  "E2 stale handle cannot resolve a different model in the reused slot");
-	const auto reusedRefs = isolated.getModelRefCount(reused);
+	const auto reusedRefs = isolated.models().refCount(reused);
 	isolated.releaseModel(old);
-	check(r, reusedRefs == 1 && isolated.getModelRefCount(reused) == reusedRefs,
+	check(r, reusedRefs == 1 && isolated.models().refCount(reused) == reusedRefs,
 		  "E3 stale release cannot change the reused slot's reference count");
 	isolated.shutdown();
 	const Assets::AudioClipHandle clipAfter = assets.loadAudioClip(TEST_AUDIO);

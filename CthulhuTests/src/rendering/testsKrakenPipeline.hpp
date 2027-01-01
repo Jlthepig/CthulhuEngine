@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,123 +24,8 @@
 
 namespace Cthulhu::Validation
 {
-namespace
-{
-class MockRenderPass final : public Rendering::RenderPass
-{
-  public:
-    MockRenderPass(std::string passName, std::vector<std::string> &trace, bool failInit = false)
-        : name_(std::move(passName)), trace_(trace), failInit_(failInit)
-    {
-    }
-
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return name_;
-    }
-
-    bool init(Rendering::RenderContext &) override
-    {
-        trace_.push_back("init:" + name_);
-        return !failInit_;
-    }
-
-    void execute(Rendering::RenderContext &, const Rendering::RenderScene &, const Rendering::RenderView &) override
-    {
-        trace_.push_back("exec:" + name_);
-    }
-
-    void shutdown() override
-    {
-        trace_.push_back("shutdown:" + name_);
-    }
-
-  private:
-    std::string name_;
-    std::vector<std::string> &trace_;
-    bool failInit_ = false;
-};
-} // namespace
-
 inline void validateKrakenPipeline(Engine &engine, Results &r)
 {
-    // KP1: Registration, null guard, lookup, indexing.
-    {
-        std::vector<std::string> trace;
-        Rendering::KrakenPipeline pipeline;
-        pipeline.addPass(nullptr);
-        pipeline.addPass(std::make_unique<MockRenderPass>("First", trace));
-        pipeline.addPass(std::make_unique<MockRenderPass>("Second", trace));
-
-        check(r,
-              pipeline.passCount() == 2 && pipeline.passAt(0) != nullptr && pipeline.passAt(0)->name() == "First" &&
-                  pipeline.passAt(1) != nullptr && pipeline.passAt(1)->name() == "Second" &&
-                  pipeline.passAt(2) == nullptr && pipeline.findPass("Second") == pipeline.passAt(1) &&
-                  pipeline.findPass("Missing") == nullptr,
-              "KP1 pipeline registration, lookup, and bounds checks");
-    }
-
-    // KP2: Init order, execute order, enable/disable toggle.
-    {
-        std::vector<std::string> trace;
-        Rendering::KrakenPipeline pipeline;
-        Rendering::RenderContext dummyCtx;
-        Rendering::RenderScene dummyScene{};
-        Rendering::RenderView dummyView{};
-
-        pipeline.addPass(std::make_unique<MockRenderPass>("Alpha", trace));
-        pipeline.addPass(std::make_unique<MockRenderPass>("Beta", trace));
-        pipeline.addPass(std::make_unique<MockRenderPass>("Gamma", trace));
-
-        const bool inited = pipeline.init(dummyCtx);
-        pipeline.execute(dummyCtx, dummyScene, dummyView);
-
-        pipeline.findPass("Beta")->setEnabled(false);
-        pipeline.execute(dummyCtx, dummyScene, dummyView);
-
-        pipeline.findPass("Beta")->setEnabled(true);
-        pipeline.execute(dummyCtx, dummyScene, dummyView);
-
-        const std::vector<std::string> expected = {
-            "init:Alpha", "init:Beta",  "init:Gamma",
-            "exec:Alpha", "exec:Beta",  "exec:Gamma",
-            "exec:Alpha", "exec:Gamma",
-            "exec:Alpha", "exec:Beta",  "exec:Gamma",
-        };
-        check(r, inited && pipeline.isInitialized() && trace == expected, "KP2 init order, execute order, and pass toggle");
-
-        // KP4: Reverse-order shutdown and idempotence.
-        trace.clear();
-        pipeline.shutdown();
-        pipeline.shutdown();
-        const std::vector<std::string> expectedShutdown = {"shutdown:Gamma", "shutdown:Beta", "shutdown:Alpha"};
-        check(r,
-              !pipeline.isInitialized() && pipeline.passCount() == 0 && trace == expectedShutdown,
-              "KP4 reverse-order idempotent shutdown");
-    }
-
-    // KP3: Init failure rolls back only previously initialized passes in reverse order.
-    {
-        std::vector<std::string> trace;
-        Rendering::KrakenPipeline pipeline;
-        Rendering::RenderContext dummyCtx;
-
-        pipeline.addPass(std::make_unique<MockRenderPass>("One", trace));
-        pipeline.addPass(std::make_unique<MockRenderPass>("Two", trace));
-        pipeline.addPass(std::make_unique<MockRenderPass>("Three", trace, true));
-        pipeline.addPass(std::make_unique<MockRenderPass>("Four", trace));
-
-        const bool inited = pipeline.init(dummyCtx);
-        const std::vector<std::string> expected = {
-            "init:One",
-            "init:Two",
-            "init:Three",
-            "shutdown:Two",
-            "shutdown:One",
-        };
-        check(r, !inited && !pipeline.isInitialized() && trace == expected, "KP3 init failure rolls back initialized passes");
-    }
-
     // KP5: RenderView::updateDerived and transformAABB.
     {
         Rendering::RenderView view{};
@@ -167,34 +51,11 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         check(r, inverseOk && frustumInFront && !frustumBehind && aabbOk, "KP5 RenderView derived matrices, frustum, and transformAABB");
     }
 
-    // KP6: Live Renderer uses KrakenPipeline with the 16 expected passes in order.
+    // KP6: Live Renderer uses an initialized KrakenPipeline.
     {
-        const auto &livePipeline = engine.getRenderer().getPipeline();
-        const std::vector<std::string_view> expectedPasses = {
-            "ShadowPass",
-            "DepthPrepass",
-            "TileLightCullPass",
-            "AmbientOcclusionPass",
-            "SsrPass",
-            "ForwardGeometryPass",
-            "SkyboxPass",
-            "ForwardTransparentPass",
-            "ViewmodelPass",
-            "BloomPass",
-            "PostProcessPass",
-            "SmaaPass",
-            "EditorScenePass",
-            "DebugLinePass",
-            "EditorOverlayPass",
-            "PresentPass",
-        };
-        bool orderMatches = livePipeline.isInitialized() && livePipeline.passCount() == expectedPasses.size();
-        for (std::size_t i = 0; orderMatches && i < expectedPasses.size(); ++i)
-        {
-            const auto *pass = livePipeline.passAt(i);
-            orderMatches = (pass != nullptr && pass->name() == expectedPasses[i] && pass->isEnabled());
-        }
-        check(r, orderMatches, "KP6 live Renderer KrakenPipeline passes match expected order");
+        check(r,
+              engine.getRenderer().getPipeline().isInitialized(),
+              "KP6 live Renderer KrakenPipeline is initialized");
     }
 
     // KP7: HDR GL_RGBA16F framebuffer + sampleable GL_DEPTH24_STENCIL8 texture + resize preservation.
@@ -330,10 +191,11 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         engine.refreshSceneTransforms();
         engine.render();
         const bool prepassRan =
-            liveCtx.depthPrepassCompleted() && liveCtx.getPrepassFbo() != 0 && normalFmt == GL_RGBA16F;
+            engine.getRenderer().getPipeline().lastFrame().depthPrepassCompleted &&
+            liveCtx.getPrepassFbo() != 0 && normalFmt == GL_RGBA16F;
         bool validNormalFound = false;
-        const unsigned int w = liveCtx.sceneFramebuffer().getWidth();
-        const unsigned int h = liveCtx.sceneFramebuffer().getHeight();
+        const unsigned int w = liveCtx.getSceneFramebuffer().getWidth();
+        const unsigned int h = liveCtx.getSceneFramebuffer().getHeight();
         if (prepassRan && w > 0 && h > 0)
         {
             std::vector<float> normalPixels(static_cast<std::size_t>(w) * h * 4, 0.0f);
@@ -360,17 +222,15 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                 }
             }
         }
-        auto *prepass = engine.getRenderer().getPipeline().findPass("DepthPrepass");
-        bool fallbackOk = false;
-        if (prepass)
-        {
-            prepass->setEnabled(false);
-            engine.render();
-            fallbackOk = !liveCtx.depthPrepassCompleted();
-            prepass->setEnabled(true);
-            engine.render();
-            fallbackOk = fallbackOk && liveCtx.depthPrepassCompleted();
-        }
+        auto &pipeline = engine.getRenderer().getPipeline();
+        pipeline.setDepthPrepassEnabled(false);
+        engine.render();
+        const bool fallbackOff =
+            !engine.getRenderer().getPipeline().lastFrame().depthPrepassCompleted;
+        pipeline.setDepthPrepassEnabled(true);
+        engine.render();
+        const bool fallbackOk =
+            fallbackOff && engine.getRenderer().getPipeline().lastFrame().depthPrepassCompleted;
         check(r,
               prepassRan && validNormalFound && fallbackOk,
               "KP10 DepthPrepass writes GL_RGBA16F view-space normals/roughness & supports fallback");
@@ -489,23 +349,23 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         renderer.setSpotLights(stressSpots);
         engine.refreshSceneTransforms();
         engine.render();
-        const unsigned int w = liveCtx.sceneFramebuffer().getWidth();
-        const unsigned int h = liveCtx.sceneFramebuffer().getHeight();
+        const unsigned int w = liveCtx.getSceneFramebuffer().getWidth();
+        const unsigned int h = liveCtx.getSceneFramebuffer().getHeight();
         const unsigned int expectedTX = (w + Rendering::KRAKEN_TILE_SIZE - 1u) / Rendering::KRAKEN_TILE_SIZE;
         const unsigned int expectedTY = (h + Rendering::KRAKEN_TILE_SIZE - 1u) / Rendering::KRAKEN_TILE_SIZE;
-        const std::size_t totalTiles = static_cast<std::size_t>(liveCtx.tileCountX()) * liveCtx.tileCountY();
+        const std::size_t totalTiles = static_cast<std::size_t>(liveCtx.getLights().tileCountX()) * liveCtx.getLights().tileCountY();
         bool ssboCheckOk = false;
-        if (liveCtx.tileCullingCompleted() && totalTiles > 0 && liveCtx.getTilePointLightsSSBO() != 0 &&
-            liveCtx.getTileSpotLightsSSBO() != 0)
+        if (renderer.getPipeline().lastFrame().tileCullingCompleted && totalTiles > 0 && liveCtx.getLights().tilePointLightsSSBO() != 0 &&
+            liveCtx.getLights().tileSpotLightsSSBO() != 0)
         {
             std::vector<Rendering::TileLightListGPU> pointTiles(totalTiles);
             std::vector<Rendering::TileLightListGPU> spotTiles(totalTiles);
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getTilePointLightsSSBO());
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getLights().tilePointLightsSSBO());
             glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,
                                0,
                                static_cast<GLsizeiptr>(totalTiles * sizeof(Rendering::TileLightListGPU)),
                                pointTiles.data());
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getTileSpotLightsSSBO());
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getLights().tileSpotLightsSSBO());
             glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,
                                0,
                                static_cast<GLsizeiptr>(totalTiles * sizeof(Rendering::TileLightListGPU)),
@@ -550,8 +410,8 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         renderer.setPointLights(savedPoints);
         renderer.setSpotLights({});
         check(r,
-              liveCtx.activePointLightCount() == 120 && liveCtx.activeSpotLightCount() == 32 &&
-                  liveCtx.tileCountX() == expectedTX && liveCtx.tileCountY() == expectedTY && ssboCheckOk,
+              liveCtx.getLights().activePointLightCount() == 120 && liveCtx.getLights().activeSpotLightCount() == 32 &&
+                  liveCtx.getLights().tileCountX() == expectedTX && liveCtx.getLights().tileCountY() == expectedTY && ssboCheckOk,
               "KP12 Kraken Tiled Forward+ culls 120 Point + 32 Spot lights on GPU with zero uniform cap");
     }
 
@@ -561,13 +421,13 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         const auto &liveCtx = renderer.getContext();
         GLint matFmt = 0, matW = 0, matH = 0;
         GLint magFmt = 0, magW = 0, magH = 0;
-        if (liveCtx.getLtcMatTexture() != 0 && liveCtx.getLtcMagTexture() != 0)
+        if (liveCtx.getLights().ltcMatTexture() != 0 && liveCtx.getLights().ltcMagTexture() != 0)
         {
-            glBindTexture(GL_TEXTURE_2D, liveCtx.getLtcMatTexture());
+            glBindTexture(GL_TEXTURE_2D, liveCtx.getLights().ltcMatTexture());
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &matFmt);
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &matW);
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &matH);
-            glBindTexture(GL_TEXTURE_2D, liveCtx.getLtcMagTexture());
+            glBindTexture(GL_TEXTURE_2D, liveCtx.getLights().ltcMagTexture());
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &magFmt);
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &magW);
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &magH);
@@ -604,12 +464,12 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         renderer.setAreaLights(stressAreas);
         engine.refreshSceneTransforms();
         engine.render();
-        const std::size_t totalTiles = static_cast<std::size_t>(liveCtx.tileCountX()) * liveCtx.tileCountY();
+        const std::size_t totalTiles = static_cast<std::size_t>(liveCtx.getLights().tileCountX()) * liveCtx.getLights().tileCountY();
         bool areaCullOk = false;
-        if (liveCtx.tileCullingCompleted() && totalTiles > 0 && liveCtx.getTileAreaLightsSSBO() != 0)
+        if (renderer.getPipeline().lastFrame().tileCullingCompleted && totalTiles > 0 && liveCtx.getLights().tileAreaLightsSSBO() != 0)
         {
             std::vector<Rendering::TileLightListGPU> areaTiles(totalTiles);
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getTileAreaLightsSSBO());
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, liveCtx.getLights().tileAreaLightsSSBO());
             glGetBufferSubData(GL_SHADER_STORAGE_BUFFER,
                                0,
                                static_cast<GLsizeiptr>(totalTiles * sizeof(Rendering::TileLightListGPU)),
@@ -636,7 +496,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         }
         renderer.setAreaLights({});
         check(r,
-              lutsOk && liveCtx.activeAreaLightCount() == 40 && areaCullOk,
+              lutsOk && liveCtx.getLights().activeAreaLightCount() == 40 && areaCullOk,
               "KP13 Rectangular LTC Area Lights LUTs and GPU tile culling");
     }
 
@@ -657,12 +517,12 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             engine.refreshSceneTransforms();
             engine.render();
             const auto &liveCtx = engine.getRenderer().getContext();
-            const bool syncedLive = liveCtx.activePointLightCount() >= 1 && liveCtx.activeSpotLightCount() == 1 &&
-                                    liveCtx.activeAreaLightCount() == 1;
+            const bool syncedLive = liveCtx.getLights().activePointLightCount() >= 1 && liveCtx.getLights().activeSpotLightCount() == 1 &&
+                                    liveCtx.getLights().activeAreaLightCount() == 1;
             const bool undoArea = session.undo();
             engine.refreshSceneTransforms();
             engine.render();
-            const bool removedAreaLive = undoArea && liveCtx.activeAreaLightCount() == 0;
+            const bool removedAreaLive = undoArea && liveCtx.getLights().activeAreaLightCount() == 0;
             const bool redoArea = session.redo();
             constexpr std::string_view tempLightScene = "res://.cthulhu/validation_lights_4b8.scene";
             const bool saved = redoArea && session.saveAs(tempLightScene).ok();
@@ -824,7 +684,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             const auto &liveCtx = renderer.getContext();
             engine.refreshSceneTransforms();
             engine.render();
-            const std::uint64_t reloadsBefore = liveCtx.skybox().getReloadCount();
+            const std::uint64_t reloadsBefore = liveCtx.getSkybox().getReloadCount();
             Scribe::Session session(engine);
             const auto placed = session.placeSceneEnvironment();
             const bool edited =
@@ -837,11 +697,11 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             session.endMerge();
             engine.refreshSceneTransforms();
             engine.render();
-            const std::uint64_t reloadsAfterCustom = liveCtx.skybox().getReloadCount();
+            const std::uint64_t reloadsAfterCustom = liveCtx.getSkybox().getReloadCount();
             engine.render();
-            const bool noRedundantReload = liveCtx.skybox().getReloadCount() == reloadsAfterCustom;
+            const bool noRedundantReload = liveCtx.getSkybox().getReloadCount() == reloadsAfterCustom;
             float faceTexels[32 * 32 * 3] = {};
-            glBindTexture(GL_TEXTURE_CUBE_MAP, liveCtx.skybox().getIrradianceMap());
+            glBindTexture(GL_TEXTURE_CUBE_MAP, liveCtx.getSkybox().getIrradianceMap());
             glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X, 0, GL_RGB, GL_FLOAT, faceTexels);
             glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
             const bool irradianceIsRed = faceTexels[0] > 1.0f && faceTexels[0] > faceTexels[1] * 5.0f &&
@@ -850,8 +710,8 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                 session.setField(placed.id, "SceneEnvironment", "skyTexturePath", CS::FieldValue{std::string{}}).ok();
             engine.refreshSceneTransforms();
             engine.render();
-            const bool revertedToDefault = cleared && liveCtx.skybox().getReloadCount() == reloadsAfterCustom + 1 &&
-                                           liveCtx.skybox().getActiveHdrPath().filename() == "Test2.hdr";
+            const bool revertedToDefault = cleared && liveCtx.getSkybox().getReloadCount() == reloadsAfterCustom + 1 &&
+                                           liveCtx.getSkybox().getActiveHdrPath().filename() == "Test2.hdr";
             std::error_code ec;
             std::filesystem::remove(*tempHdrDisk, ec);
             iblOk = edited && (reloadsAfterCustom == reloadsBefore + 1) && noRedundantReload && irradianceIsRed &&
@@ -872,9 +732,9 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         const auto savedSettings = renderer.getConfig().rendering;
         engine.refreshSceneTransforms();
         engine.render();
-        const auto &sm = liveCtx.shadowMap();
+        const auto &sm = liveCtx.getShadows();
         GLint texFmt = 0, texW = 0, texH = 0, texDepth = 0, cmpMode = 0;
-        glBindTexture(GL_TEXTURE_2D_ARRAY, sm.getDepthMap());
+        glBindTexture(GL_TEXTURE_2D_ARRAY, sm.getDirectionalDepthMap());
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_INTERNAL_FORMAT, &texFmt);
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &texW);
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &texH);
@@ -919,7 +779,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         renderer.setRenderingSettings(resizedSettings);
         engine.render();
         GLint newW = 0, newDepth = 0;
-        glBindTexture(GL_TEXTURE_2D_ARRAY, sm.getDepthMap());
+        glBindTexture(GL_TEXTURE_2D_ARRAY, sm.getDirectionalDepthMap());
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &newW);
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH, &newDepth);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
@@ -970,22 +830,21 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         renderer.setSpotLights(spots);
         engine.render();
 
-        const bool filterAndCapOk = ctx.activePointShadowCount() == 6 &&
-                                    ctx.pointShadowLightIndices().size() == 6 &&
-                                    ctx.activeSpotShadowCount() == Rendering::KRAKEN_MAX_SPOT_SHADOWS &&
-                                    ctx.spotShadowLightIndices().size() == Rendering::KRAKEN_MAX_SPOT_SHADOWS;
+        const bool filterAndCapOk = ctx.getLights().activePointShadowCount() == 6 &&
+                                    ctx.getLights().pointShadowLightIndices().size() == 6 &&
+                                    ctx.getLights().activeSpotShadowCount() == Rendering::KRAKEN_MAX_SPOT_SHADOWS &&
+                                    ctx.getLights().spotShadowLightIndices().size() == Rendering::KRAKEN_MAX_SPOT_SHADOWS;
 
-        const auto &psm = ctx.pointShadowMap();
-        const auto &ssm = ctx.spotShadowMap();
+        const auto &shadows = ctx.getShadows();
         GLint spotW = 0, spotDepth = 0, spotCmpMode = 0;
-        glBindTexture(GL_TEXTURE_2D_ARRAY, ssm.getDepthMap());
+        glBindTexture(GL_TEXTURE_2D_ARRAY, shadows.getSpotDepthMap());
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &spotW);
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH, &spotDepth);
         glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, &spotCmpMode);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 
-        const bool texturesOk = psm.getResolution() == 512 &&
-                                ssm.getResolution() == 512 &&
+        const bool texturesOk = shadows.getPointResolution() == 512 &&
+                                shadows.getSpotResolution() == 512 &&
                                 spotW == 512 &&
                                 spotDepth == static_cast<GLint>(Rendering::KRAKEN_MAX_SPOT_SHADOWS) &&
                                 spotCmpMode == GL_COMPARE_REF_TO_TEXTURE;
@@ -994,10 +853,12 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         renderer.setRenderingSettings(localSettings);
         engine.render();
         GLint resizedSpotW = 0;
-        glBindTexture(GL_TEXTURE_2D_ARRAY, ssm.getDepthMap());
+        glBindTexture(GL_TEXTURE_2D_ARRAY, shadows.getSpotDepthMap());
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &resizedSpotW);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
-        const bool resizeOk = psm.getResolution() == 1024 && ssm.getResolution() == 1024 && resizedSpotW == 1024;
+        const bool resizeOk = shadows.getPointResolution() == 1024 &&
+                              shadows.getSpotResolution() == 1024 &&
+                              resizedSpotW == 1024;
 
         renderer.setRenderingSettings(savedSettings);
         (void)engine.loadScene("res://assets/scenes/test.scene");
@@ -1039,14 +900,14 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         s.ssaoQuality = Project::EffectQuality::Off;
         renderer.setRenderingSettings(s);
         engine.render();
-        const bool offOk = ctx.getActiveAOTexture() == ctx.getDefaultWhiteTexture();
+        const bool offOk = renderer.getPipeline().lastFrame().aoTexture == 0;
 
         // 2. Regular SSAO (Medium)
         s.aoTechnique = Project::AmbientOcclusionTechnique::SSAO;
         s.ssaoQuality = Project::EffectQuality::Medium;
         renderer.setRenderingSettings(s);
         engine.render();
-        const GLuint ssaoTex = ctx.getActiveAOTexture();
+        const GLuint ssaoTex = renderer.getPipeline().lastFrame().aoTexture;
         const auto [ssaoMin, ssaoMax] = readAoStats(ssaoTex);
         const bool ssaoOk = ssaoTex != 0 && ssaoTex != ctx.getDefaultWhiteTexture() &&
                             ssaoMin < 0.98f && ssaoMax >= 0.98f;
@@ -1056,7 +917,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         s.ssaoQuality = Project::EffectQuality::Medium;
         renderer.setRenderingSettings(s);
         engine.render();
-        const GLuint cortaoTex = ctx.getActiveAOTexture();
+        const GLuint cortaoTex = renderer.getPipeline().lastFrame().aoTexture;
         const auto [cortaoMin, cortaoMax] = readAoStats(cortaoTex);
         const bool cortaoOk = cortaoTex != 0 && cortaoTex != ctx.getDefaultWhiteTexture() &&
                               cortaoMin < 0.98f && cortaoMax >= 0.98f;
@@ -1073,7 +934,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         auto &renderer = engine.getRenderer();
         const bool defaultLinear = Rendering::SceneEnvironmentSettings{}.tonemapMode == Rendering::TonemapMode::Linear;
         auto sampleOutputCenterRgb = [&]() -> glm::vec3 {
-            const GLuint tex = renderer.getContext().outputFramebuffer().getColorTexture();
+            const GLuint tex = renderer.getContext().getOutputFramebuffer().getColorTexture();
             GLint w = 0, h = 0;
             glBindTexture(GL_TEXTURE_2D, tex);
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
@@ -1196,7 +1057,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
     {
         auto &renderer = engine.getRenderer();
         auto sampleOutputCenterRgb = [&]() -> glm::vec3 {
-            const GLuint tex = renderer.getContext().outputFramebuffer().getColorTexture();
+            const GLuint tex = renderer.getContext().getOutputFramebuffer().getColorTexture();
             GLint w = 0, h = 0;
             glBindTexture(GL_TEXTURE_2D, tex);
             glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
@@ -1242,7 +1103,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                 (void)session.setField(placed.id, "SceneEnvironment", "glowEnabled", CS::FieldValue{false});
                 engine.refreshSceneTransforms();
                 engine.render();
-                const bool offTexOk = renderer.getContext().getActiveBloomTexture() == 0;
+                const bool offTexOk = renderer.getPipeline().lastFrame().bloomTexture == 0;
                 const glm::vec3 noBloomRgb = sampleOutputCenterRgb();
                 // 2. Enabled with threshold 1.0 -> active bloom texture created & brightens HDR output
                 (void)session.setField(placed.id, "SceneEnvironment", "glowEnabled", CS::FieldValue{true});
@@ -1251,7 +1112,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                 (void)session.setField(placed.id, "SceneEnvironment", "glowSoftKnee", CS::FieldValue{0.5f});
                 engine.refreshSceneTransforms();
                 engine.render();
-                const bool onTexOk = renderer.getContext().getActiveBloomTexture() != 0;
+                const bool onTexOk = renderer.getPipeline().lastFrame().bloomTexture != 0;
                 const glm::vec3 withBloomRgb = sampleOutputCenterRgb();
                 bloomOk = offTexOk && onTexOk && (withBloomRgb.r > noBloomRgb.r + 0.02f);
             }
@@ -1308,7 +1169,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             renderer.setRenderingSettings(settings);
             engine.render();
 
-            const unsigned int activeSamples = renderer.getContext().activeMsaaSamples();
+            const unsigned int activeSamples = renderer.getContext().getActiveMsaaSamples();
             const unsigned int expectedSamples =
                 static_cast<unsigned int>(std::min(static_cast<GLint>(c.requestedSamples), supportedSamples));
             sampleCountsOk = sampleCountsOk && activeSamples == expectedSamples &&
@@ -1339,14 +1200,12 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         bool ssrOk = true;
         bool glClean = true;
         Project::ProjectRenderingSettings settings = originalSettings;
-        const GLuint defaultSsrTex = renderer.getContext().getDefaultTransparentBlackTexture();
-
         // Off -> falls back to default transparent-black texture and invalidates history.
         settings.ssrQuality = Project::EffectQuality::Off;
         renderer.setRenderingSettings(settings);
         engine.render();
-        ssrOk = ssrOk && (renderer.getContext().getActiveSsrTexture() == defaultSsrTex) &&
-                !renderer.getContext().isSceneColorHistoryValid();
+        ssrOk = ssrOk && (renderer.getPipeline().lastFrame().ssrTexture == 0) &&
+                !renderer.getPipeline().lastFrame().ssrHistoryValid;
         glClean = consumeGlErrors() && glClean;
 
         // Low / Medium / High -> Frame 1 populates HDR history, Frame 2 traces half-res SSR.
@@ -1361,9 +1220,9 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
             renderer.setRenderingSettings(settings);
             engine.render();
             engine.render();
-            const GLuint ssrTex = renderer.getContext().getActiveSsrTexture();
-            ssrOk = ssrOk && (ssrTex != 0) && (ssrTex != defaultSsrTex) &&
-                    renderer.getContext().isSceneColorHistoryValid();
+            const GLuint ssrTex = renderer.getPipeline().lastFrame().ssrTexture;
+            ssrOk = ssrOk && (ssrTex != 0) &&
+                    renderer.getPipeline().lastFrame().ssrHistoryValid;
             glClean = consumeGlErrors() && glClean;
         }
 
@@ -1374,7 +1233,7 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
         renderer.setRenderingSettings(settings);
         engine.render();
         engine.render();
-        ssrOk = ssrOk && (renderer.getContext().getActiveSsrTexture() != defaultSsrTex);
+        ssrOk = ssrOk && (renderer.getPipeline().lastFrame().ssrTexture != 0);
         glClean = consumeGlErrors() && glClean;
 
         renderer.setRenderingSettings(originalSettings);
@@ -1486,10 +1345,9 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                 engine.refreshSceneTransforms();
 
                 auto &renderer = engine.getRenderer();
-                auto *vmPass = renderer.getPipeline().findPass("ViewmodelPass");
 
                 const auto sampleCenterRgb = [&]() -> glm::vec3 {
-                    const GLuint tex = renderer.getContext().outputFramebuffer().getColorTexture();
+                    const GLuint tex = renderer.getContext().getOutputFramebuffer().getColorTexture();
                     GLint w = 0, h = 0;
                     glBindTexture(GL_TEXTURE_2D, tex);
                     glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
@@ -1507,19 +1365,15 @@ inline void validateKrakenPipeline(Engine &engine, Results &r)
                     return glm::vec3(pixels[idx], pixels[idx + 1], pixels[idx + 2]) / 255.0f;
                 };
 
-                if (vmPass)
-                {
-                    vmPass->setEnabled(false);
-                    engine.render();
-                    const glm::vec3 wallOnlyRgb = sampleCenterRgb();
-
-                    vmPass->setEnabled(true);
-                    engine.render();
-                    const glm::vec3 withViewmodelRgb = sampleCenterRgb();
-
-                    const float diff = glm::length(withViewmodelRgb - wallOnlyRgb);
-                    depthOverrideOk = diff > 0.02f;
-                }
+                auto &pipeline = renderer.getPipeline();
+                pipeline.setViewmodelPassEnabled(false);
+                engine.render();
+                const glm::vec3 wallOnlyRgb = sampleCenterRgb();
+                pipeline.setViewmodelPassEnabled(true);
+                engine.render();
+                const glm::vec3 withViewmodelRgb = sampleCenterRgb();
+                const float diff = glm::length(withViewmodelRgb - wallOnlyRgb);
+                depthOverrideOk = diff > 0.02f;
             }
         }
 

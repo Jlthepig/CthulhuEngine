@@ -57,13 +57,13 @@ inline void validateScribeModelPlacement(Engine &engine, Results &r)
 
 	Scribe::Session session(engine);
 	const bool wasDirty = scene->isDirty();
-	const auto refs = assets.getTotalModelRefCount();
+	const auto refs = assets.models().totalRefCount();
 	const auto entityCount = scene->getWorld().count<CS::EntityIdentityComponent>();
 	const glm::vec3 position{1.25f, 2.5f, -3.0f};
 	const auto rejected = session.placeModel({}, position);
 	check(r, !rejected.ok() && !rejected.id.isValid() && !session.canUndo() &&
 			 session.takeEvents().empty() && scene->isDirty() == wasDirty &&
-			 assets.getTotalModelRefCount() == refs &&
+			 assets.models().totalRefCount() == refs &&
 			 scene->getWorld().count<CS::EntityIdentityComponent>() == entityCount,
 		  "Placement rejects an unknown asset without changing the scene");
 
@@ -81,7 +81,7 @@ inline void validateScribeModelPlacement(Engine &engine, Results &r)
 			   transform && transform->position == position &&
 			   mesh && mesh->modelPath == path &&
 			   runtime && assets.getModel(runtime->model) &&
-			   assets.getTotalModelRefCount() == refs + 1;
+			   assets.models().totalRefCount() == refs + 1;
 	};
 
 	const auto events = session.takeEvents();
@@ -92,7 +92,7 @@ inline void validateScribeModelPlacement(Engine &engine, Results &r)
 
 	const bool undone = session.undo();
 	check(r, undone && !scene->isEntityAlive(placed.id) && !session.canUndo() &&
-			 assets.getTotalModelRefCount() == refs,
+			 assets.models().totalRefCount() == refs,
 		  "Placement undoes in one step and releases its model reference");
 
 	const bool redone = session.redo();
@@ -173,7 +173,7 @@ inline void validateScribeImport(Engine& engine, Results& r)
 	auto clip = assets.acquireAudioClip(IMPORT_PATH);
 	check(r, clip.isValid(), "I3 imported clip loads");
 	assets.releaseAudioClip(clip);
-	assets.collectUnusedAudioClips();
+	assets.collectUnusedAssets();
 
 	check(r, !session.importAsset(*source, IMPORT_PATH).ok(), "I4 import never overwrites");
 	check(r, !session.importAsset(*source, "res://validation_import/V_Bad.txt").ok(), "I5 unknown type rejected");
@@ -225,7 +225,7 @@ inline void validateScribeMove(Engine& engine, Results& r)
 
 	auto meshPath = [&]() { return entity->get<CS::MeshComponent>().modelPath; };
 
-	const size_t loadedBefore = assets.getLoadedModelCount();
+	const size_t loadedBefore = assets.models().liveCount();
 	(void) session.takeEvents();
 
 	const auto moved = session.moveAsset(imported.id, movedPath);
@@ -243,7 +243,7 @@ inline void validateScribeMove(Engine& engine, Results& r)
 	check(r, onDisk && onDisk->path == movedPath, "M2 move is saved to the registry file");
 
 	check(r, meshPath() == movedPath, "M3 open scene reference follows the move");
-	check(r, entity->has<CS::MeshRuntimeComponent>() && assets.getLoadedModelCount() == loadedBefore,
+	check(r, entity->has<CS::MeshRuntimeComponent>() && assets.models().liveCount() == loadedBefore,
 		  "M3 loaded model is reused, not reloaded");
 
 	bool sawMoved = false;
@@ -302,7 +302,7 @@ inline void validateScribeMove(Engine& engine, Results& r)
 		  "M7 move without scene references preserves the clean save point");
 
 	session.deleteEntity(created.id);
-	assets.collectUnusedModels();
+	assets.collectUnusedAssets();
 
 	const auto *mainPath = project->getMainScene(assets.getRegistry());
 	const auto *mainRecord = mainPath ? assets.getRegistry().findByPath(*mainPath) : nullptr;
@@ -474,7 +474,7 @@ inline void validateScribeDelete(Engine& engine, Results& r)
 	check(r, held.ok() && handle.isValid() && !session.deleteAsset(held.id).ok(),
 		  "D5 delete refused while the asset is loaded");
 	assets.releaseModel(handle);
-	assets.collectUnusedModels();
+	assets.collectUnusedAssets();
 
     constexpr std::string_view failurePath =
         "res://validation_import/V_DeleteRegistryFailure.glb";
@@ -777,14 +777,14 @@ inline void validateReimport(Engine& engine, Results& r)
 	const size_t base = sounds();
 	play();
 	const auto handle = e.get<CS::AudioSourceRuntimeComponent>().clip;
-	const uint32_t refsBefore = assets.getAudioClipRefCount(handle);
+	const uint32_t refsBefore = assets.audioClips().refCount(handle);
 	(void) session.takeEvents();
 
 	Assets::AudioImportSettings streamed;
 	streamed.stream = true;
 	check(r, session.setAudioImportSettings(imported.id, streamed).status == Status::Applied,
 		  "E1 import settings change applies");
-	check(r, Core::Audio::isClipStreamed(assets.getAudioClip(handle)) && assets.getAudioClipRefCount(handle) == refsBefore,
+	check(r, Core::Audio::isClipStreamed(assets.getAudioClip(handle)) && assets.audioClips().refCount(handle) == refsBefore,
 		  "E1 loaded clip is rebuilt in place (same handle)");
 	check(r, sounds() == base, "E2 sounds of the old clip are stopped");
 
@@ -816,7 +816,7 @@ inline void validateReimport(Engine& engine, Results& r)
 	check(r, moved.status == Status::Applied &&
 				 e.get<CS::AudioSourceComponent>().filePath == movedClip &&
 				 e.get<CS::AudioSourceRuntimeComponent>().clip == handle &&
-				 assets.getAudioClipRefCount(handle) == refsBefore,
+				 assets.audioClips().refCount(handle) == refsBefore,
 		  "E8 streamed clip move preserves its handle and scene reference");
 
 	play();
@@ -826,7 +826,7 @@ inline void validateReimport(Engine& engine, Results& r)
 		  "E8 moved streamed clip opens its new source path");
 
 	scene->destroyEntity(idOf(e));
-	assets.collectUnusedAudioClips();
+	assets.collectUnusedAssets();
 	cleanImportFolder(engine);
 }
 

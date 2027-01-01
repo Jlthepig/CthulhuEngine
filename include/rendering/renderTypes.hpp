@@ -75,9 +75,6 @@ struct RenderConfig
     float nearPlane = 0.1f;
     float farPlane = 100.0f;
 
-    // Shadows
-    float dirLightOrthoSize = 20.0f; // The -20 to 20 range in shadow map
-
     // World
     float gridSpacing = 1.0f;
     glm::vec4 clearColor = glm::vec4(0.2f, 0.3f, 0.3f, 1.0f);
@@ -86,12 +83,7 @@ struct RenderConfig
     std::filesystem::path engineResourceRoot;
 
     // IBL
-    int irradianceMapSize = 32;
     int brdfLUTSize = 512;
-
-    glm::vec3 fogColor = glm::vec3(0.15f, 0.18f, 0.22f); // Moody blue/grey
-    float fogDensity = 0.02f;
-    float fogHeightFalloff = 0.1f;
 
     Project::ProjectRenderingSettings rendering{};
 };

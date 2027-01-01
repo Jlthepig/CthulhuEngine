@@ -2,85 +2,46 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <utility>
 #include <vector>
 
 #include <glad.h>
 
-#include "grid.hpp"
-#include "renderPass.hpp"
-#include "sceneUniforms.hpp"
+#include "framebuffer.hpp"
+#include "renderTypes.hpp"
 #include "shader.hpp"
 #include "texture.hpp"
 
 namespace Cthulhu::Rendering
 {
-class ShadowPass final : public RenderPass
+class RenderContext;
+class DepthPrepass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "ShadowPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    bool execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    void shutdown();
 
   private:
-    struct CachedShadowCaster
-    {
-      const Renderable *renderable = nullptr;
-      Scene::AABB worldBounds{};
-      bool mirrored = false;
-      std::uint64_t geometryHash = 0;
-    };
-
-    std::vector<CachedShadowCaster> cachedCasters_{};
-    std::vector<std::size_t> intersectingIndices_{};
-    std::array<std::uint64_t, KRAKEN_MAX_POINT_SHADOWS> cachedPointHashes_{};
-    std::array<std::uint64_t, KRAKEN_MAX_SPOT_SHADOWS> cachedSpotHashes_{};
+    Shader prepassShader{};
 };
 
-class DepthPrepass final : public RenderPass
+class TileLightCullPass 
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "DepthPrepass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    bool execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    void shutdown();
 
   private:
-    Shader prepassShader_{};
+    Shader cullShader{};
 };
 
-class TileLightCullPass final : public RenderPass
+class AmbientOcclusionPass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "TileLightCullPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
-
-  private:
-    Shader cullShader_{};
-};
-
-class AmbientOcclusionPass final : public RenderPass
-{
-  public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "AmbientOcclusionPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    GLuint execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view, bool depthPrepassCompleted);
+    void shutdown();
 
   private:
     bool ensureAoTargets(unsigned int width, unsigned int height);
@@ -90,131 +51,95 @@ class AmbientOcclusionPass final : public RenderPass
     void destroyCortaoTargets();
 
     // Regular SSAO + bilateral blur
-    Shader ssaoShader_{};
-    Shader blurShader_{};
-    Shader aoTemporalShader_{};
+    Shader ssaoShader{};
+    Shader blurShader{};
+    Shader aoTemporalShader{};
 
     // CORTAO (prepass + Low/Med/High sample permutations + 13-tap edge-aware filter)
-    Shader cortaoPrepassShader_{};
-    std::array<Shader, 3> cortaoMainShaders_{}; // 0=Low(6), 1=Med(12), 2=High(16)
-    Shader cortaoFilterShader_{};
-    bool cortaoShadersLoaded_ = false;
+    Shader cortaoPrepassShader{};
+    std::array<Shader, 3> cortaoMainShaders{}; // 0=Low(6), 1=Med(12), 2=High(16)
+    Shader cortaoFilterShader{};
+    bool cortaoShadersLoaded = false;
 
-    GLuint aoRawTexture_ = 0;
-    GLuint aoBlurTempTexture_ = 0;
-    GLuint aoFinalTexture_ = 0;
-    GLuint aoHistoryTexture_ = 0;
-    unsigned int aoWidth_ = 0;
-    unsigned int aoHeight_ = 0;
-    glm::mat4 prevViewProjection_{1.0f};
-    bool aoHistoryValid_ = false;
-    std::uint32_t cortaoFrameIndex_ = 0;
+    GLuint aoRawTexture = 0;
+    GLuint aoBlurTempTexture = 0;
+    GLuint aoFinalTexture = 0;
+    GLuint aoHistoryTexture = 0;
+    unsigned int aoWidth = 0;
+    unsigned int aoHeight = 0;
+    glm::mat4 prevViewProjection{1.0f};
+    bool aoHistoryValid = false;
+    std::uint32_t cortaoFrameIndex = 0;
 
-    GLuint cortaoPackedDataTex_ = 0;
-    unsigned int cortaoPackedWidth_ = 0;
-    unsigned int cortaoPackedHeight_ = 0;
-    unsigned int cortaoMipCount_ = 0;
+    GLuint cortaoPackedDataTex = 0;
+    unsigned int cortaoPackedWidth = 0;
+    unsigned int cortaoPackedHeight = 0;
+    unsigned int cortaoMipCount = 0;
 
-    GLuint cortaoOccluderLutTex_ = 0;
-    GLuint cortaoParamsUBO_ = 0;
+    GLuint cortaoOccluderLutTex = 0;
+    GLuint cortaoParamsUBO = 0;
 };
 
-class SsrPass final : public RenderPass
+class SsrPass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
+    bool init(RenderContext &ctx);
+    GLuint execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view, bool depthPrepassCompleted);
+    void captureSceneColorHistory(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    [[nodiscard]] bool isHistoryValid() const noexcept
     {
-        return "SsrPass";
+        return historyValid && historyColorTex != 0;
     }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    void shutdown();
 
   private:
     bool ensureTargets(unsigned int fullWidth, unsigned int fullHeight);
     void destroyTargets();
+    bool ensureHistory(unsigned int width, unsigned int height);
+    void destroyHistory();
 
-    Shader traceShader_{};
-    Shader resolveShader_{};
+    Shader traceShader{};
+    Shader resolveShader{};
 
-    GLuint ssrRawTexture_ = 0;
-    GLuint ssrMetaTexture_ = 0;     // RG16F: r = hitDist, g = linearDepth
-    GLuint ssrPrevMetaTexture_ = 0; // RG16F: previous frame linearDepth for disocclusion
-    GLuint ssrFinalTexture_ = 0;
-    GLuint ssrHistoryTexture_ = 0;
+    GLuint ssrRawTexture = 0;
+    GLuint ssrMetaTexture = 0;     // RG16F: r = hitDist, g = linearDepth
+    GLuint ssrPrevMetaTexture = 0; // RG16F: previous frame linearDepth for disocclusion
+    GLuint ssrFinalTexture = 0;
+    GLuint ssrHistoryTexture = 0;
 
-    unsigned int halfWidth_ = 0;
-    unsigned int halfHeight_ = 0;
-    bool temporalValid_ = false;
-    std::uint32_t frameIndex_ = 0;
+    unsigned int halfWidth = 0;
+    unsigned int halfHeight = 0;
+    bool temporalValid = false;
+    std::uint32_t frameIndex = 0;
+
+    GLuint historyColorTex = 0;
+    unsigned int historyWidth = 0;
+    unsigned int historyHeight = 0;
+    unsigned int historyMipCount = 0;
+    glm::mat4 prevViewProjection{1.0f};
+    bool historyValid = false;
 };
-class ForwardGeometryPass final : public RenderPass
+class ForwardGeometryPass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "ForwardGeometryPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    void executeOpaque(RenderContext &ctx, const RenderScene &scene, const RenderView &view,
+                       bool depthPrepassCompleted, bool tileCullingCompleted,
+                       GLuint aoTexture, GLuint ssrTexture);
+    void executeTransparent(RenderContext &ctx, const RenderScene &scene, const RenderView &view,
+                            GLuint aoTexture, GLuint ssrTexture);
+    void executeViewmodel(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    void shutdown();
 
   private:
-    Shader basicShader_{};
+    Shader forwardShader{};
 };
-
-class SkyboxPass final : public RenderPass
+class BloomPass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "SkyboxPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
-};
-
-class ForwardTransparentPass final : public RenderPass
-{
-  public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "ForwardTransparentPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
-
-  private:
-    Shader transparentShader_{};
-};
-
-class ViewmodelPass final : public RenderPass
-{
-  public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "ViewmodelPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
-
-  private:
-    Shader viewmodelShader_{};
-};
-
-class BloomPass final : public RenderPass
-{
-  public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "BloomPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    GLuint execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    void shutdown();
 
   private:
     struct BloomMip
@@ -227,137 +152,108 @@ class BloomPass final : public RenderPass
     bool ensureMips(unsigned int width, unsigned int height);
     void destroyMips();
 
-    Shader downsampleShader_{};
-    Shader upsampleShader_{};
-    std::vector<BloomMip> mips_{};
-    unsigned int sourceWidth_ = 0;
-    unsigned int sourceHeight_ = 0;
+    Shader downsampleShader{};
+    Shader upsampleShader{};
+    std::vector<BloomMip> mips{};
+    unsigned int sourceWidth = 0;
+    unsigned int sourceHeight = 0;
 };
 
-class PostProcessPass final : public RenderPass
+class PostProcessPass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "PostProcessPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view, GLuint bloomTexture);
+    void shutdown();
 
   private:
-    Shader postProcessShader_{};
-    GLuint fullscreenVAO_ = 0;
+    Shader postProcessShader{};
 };
 
-class SmaaPass final : public RenderPass
+class SmaaPass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override { return "SmaaPass"; }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    void shutdown();
 
   private:
     bool ensureTargets(unsigned int width, unsigned int height);
     void destroyTargets();
     void loadLuts(RenderContext &ctx);
 
-    Shader edgeShader_{};
-    Shader weightShader_{};
-    Shader blendShader_{};
-    GLuint fullscreenVAO_ = 0;
-    GLuint areaTex_ = 0;
-    GLuint searchTex_ = 0;
-    GLuint edgesFbo_ = 0, edgesTex_ = 0;
-    GLuint blendFbo_ = 0, blendTex_ = 0;
-    GLuint colorCopyFbo_ = 0, colorCopyTex_ = 0;
-    unsigned int width_ = 0, height_ = 0;
+    Shader edgeShader{};
+    Shader weightShader{};
+    Shader blendShader{};
+    GLuint areaTex = 0;
+    GLuint searchTex = 0;
+    Framebuffer edgesBuffer{};
+    Framebuffer blendBuffer{};
+    Framebuffer colorCopyBuffer{};
 };
 
-class EditorScenePass final : public RenderPass
+class EditorScenePass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "EditorScenePass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view, Shader &outlineShader);
+    void shutdown();
 
   private:
-    GridLines grid_{};
-    Shader gridShader_{};
-    Shader previewShader_{};
+    Shader gridShader{};
 };
 
-class DebugLinePass final : public RenderPass
+class DebugLinePass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "DebugLinePass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
+    bool init(RenderContext &ctx);
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    void shutdown();
 
   private:
-    Shader lineShader_{};
-    GLuint lineVAO_ = 0;
-    GLuint lineVBO_ = 0;
-    GLsizeiptr lineVboCapacity_ = 0;
+    Shader lineShader{};
+    GLuint lineVAO = 0;
+    GLuint lineVBO = 0;
+    GLsizeiptr lineVboCapacity = 0;
 };
 
-class EditorOverlayPass final : public RenderPass
+class EditorOverlayPass
 {
   public:
-    [[nodiscard]] std::string_view name() const noexcept override
+    bool init(RenderContext &ctx);
+    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view);
+    void shutdown();
+
+    [[nodiscard]] Shader &getOutlineShader() noexcept
     {
-        return "EditorOverlayPass";
+        return outlineShader;
     }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
 
   private:
-    Shader outlineShader_{};
-    Shader overlayShader_{};
-    GLuint overlayVAO_ = 0;
-    GLuint overlayVBO_ = 0;
-    GLsizeiptr overlayVboCapacity_ = 0;
+    Shader outlineShader{};
+    Shader overlayShader{};
+    GLuint overlayVAO = 0;
+    GLuint overlayVBO = 0;
+    GLsizeiptr overlayVboCapacity = 0;
 
-    Shader billboardShader_{};
-    Texture lightGizmoAtlas_{};
-    GLuint billboardVAO_ = 0;
-    GLuint billboardVBO_ = 0;
-    GLsizeiptr billboardVboCapacity_ = 0;
+    Shader billboardShader{};
+    Texture lightGizmoAtlas{};
+    GLuint billboardVAO = 0;
+    GLuint billboardVBO = 0;
+    GLsizeiptr billboardVboCapacity = 0;
     struct BillboardVertex
     {
         glm::vec3 pos;
         glm::vec2 uv;
         glm::vec4 color;
     };
-    std::vector<std::pair<float, std::size_t>> billboardOrder_{};
-    std::vector<BillboardVertex> billboardVertices_{};
-    std::vector<const Renderable *> outlineRenderables_{};
+    std::vector<std::pair<float, std::size_t>> billboardOrder{};
+    std::vector<BillboardVertex> billboardVertices{};
+    std::vector<const Renderable *> outlineRenderables{};
 
     void drawBillboardIcons(std::span<const BillboardIcon> icons, const RenderView &view);
 
     void drawOutlines(const RenderScene &scene, const RenderView &view);
     void drawOverlayTriangles(std::span<const OverlayVertex> vertices, const RenderView &view);
-};
-
-class PresentPass final : public RenderPass
-{
-  public:
-    [[nodiscard]] std::string_view name() const noexcept override
-    {
-        return "PresentPass";
-    }
-    bool init(RenderContext &ctx) override;
-    void execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view) override;
-    void shutdown() override;
 };
 } // namespace Cthulhu::Rendering

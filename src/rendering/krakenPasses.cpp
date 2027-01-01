@@ -10,7 +10,6 @@
 #include <ext/matrix_clip_space.hpp>
 
 #include "log_utils.hpp"
-#include "materialAsset.hpp"
 #include "model.hpp"
 #include "renderContext.hpp"
 #include "cortaoParameters.hpp"
@@ -20,341 +19,59 @@ using KalaHeaders::KalaLog::LogType;
 
 namespace Cthulhu::Rendering
 {
-static_assert(std::is_standard_layout_v<OverlayVertex>);
-
-
-// <<<< ShadowPass >>>>
-
 namespace
 {
-constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ull;
-constexpr std::uint64_t kFnvPrime = 1099511628211ull;
-
-inline std::uint64_t hashBytes(std::uint64_t seed, const void *data, std::size_t size) noexcept
+void drawRenderItem(RenderContext &ctx, Shader &shader, const RenderScene &scene, const RenderDrawItem &item, bool prepassOnly)
 {
-    const auto *bytes = static_cast<const unsigned char *>(data);
-    std::uint64_t h = seed;
-    for (std::size_t i = 0; i < size; ++i)
-    {
-        h ^= static_cast<std::uint64_t>(bytes[i]);
-        h *= kFnvPrime;
-    }
-    return h;
-}
+    if (item.renderableIndex >= scene.renderables.size())
+        return;
 
-template <typename T> inline std::uint64_t hashValue(std::uint64_t seed, const T &value) noexcept
-{
-    return hashBytes(seed, &value, sizeof(T));
-}
+    const auto &renderable = scene.renderables[item.renderableIndex];
+    if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
+        return;
 
-inline bool aabbIntersectsSphere(const Scene::AABB &box, const glm::vec3 &center, float radius) noexcept
-{
-    const glm::vec3 closest = glm::clamp(center, box.min, box.max);
-    const glm::vec3 diff = center - closest;
-    return glm::dot(diff, diff) <= radius * radius;
-}
-} // namespace
-
-bool ShadowPass::init(RenderContext &)
-{
-    cachedPointHashes_.fill(0);
-    cachedSpotHashes_.fill(0);
-    return true;
-}
-
-void ShadowPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
-{
-    // 1. Precompute world AABB, mirrored flag, and geometry hash once per renderable
-    cachedCasters_.clear();
-    cachedCasters_.reserve(scene.renderables.size());
-    for (const auto &renderable : scene.renderables)
-    {
-        if (!renderable.model || (view.viewmodelPassActive && renderable.isViewmodel))
-        {
-            continue;
-        }
-        CachedShadowCaster caster{};
-        caster.renderable = &renderable;
-        caster.worldBounds = transformAABB({renderable.boundsMin, renderable.boundsMax}, renderable.modelMatrix);
-        caster.mirrored = glm::determinant(glm::mat3(renderable.modelMatrix)) < 0.0f;
-
-        std::uint64_t h = kFnvOffsetBasis;
-        const auto modelPtr = reinterpret_cast<std::uintptr_t>(renderable.model);
-        h = hashValue(h, modelPtr);
-        h = hashBytes(h, &renderable.modelMatrix, sizeof(glm::mat4));
-        if (renderable.materialOverride)
-        {
-            const uint8_t alphaByte = static_cast<uint8_t>(renderable.materialOverride->alphaMode);
-            const uint8_t sidedByte = renderable.materialOverride->doubleSided ? 1u : 0u;
-            h = hashValue(h, alphaByte);
-            h = hashValue(h, sidedByte);
-        }
-        caster.geometryHash = h;
-        cachedCasters_.push_back(caster);
-    }
-
-    bool cullEnabled = true;
-    bool frontFaceCW = false;
-    const auto resetRasterState = [&]() {
-        if (!cullEnabled)
-        {
-            glEnable(GL_CULL_FACE);
-            cullEnabled = true;
-        }
-        if (frontFaceCW)
-        {
-            glFrontFace(GL_CCW);
-            frontFaceCW = false;
-        }
-    };
-
-    const auto drawShadowCaster = [&](const CachedShadowCaster &caster, Shader &depthShader) {
-        const Renderable &renderable = *caster.renderable;
-        if (caster.mirrored != frontFaceCW)
-        {
-            glFrontFace(caster.mirrored ? GL_CW : GL_CCW);
-            frontFaceCW = caster.mirrored;
-        }
-        depthShader.setMat4("model", renderable.modelMatrix);
-        const auto &materials = renderable.model->materials;
-        for (auto &mesh : renderable.model->meshes)
-        {
-            bool doubleSided = false;
-            if (renderable.materialOverride)
-            {
-                if (renderable.materialOverride->alphaMode == AlphaMode::Blend)
-                {
-                    continue;
-                }
-                doubleSided = renderable.materialOverride->doubleSided;
-            }
-            else if (mesh.materialIndex >= 0 && mesh.materialIndex < static_cast<int>(materials.size()))
-            {
-                const auto &mat = materials[static_cast<std::size_t>(mesh.materialIndex)];
-                if (mat.alphaMode == AlphaMode::Blend)
-                {
-                    continue;
-                }
-                doubleSided = mat.doubleSided;
-            }
-            const bool wantCull = !doubleSided;
-            if (wantCull != cullEnabled)
-            {
-                if (wantCull)
-                    glEnable(GL_CULL_FACE);
-                else
-                    glDisable(GL_CULL_FACE);
-                cullEnabled = wantCull;
-            }
-            mesh.draw();
-        }
-    };
-
-    // 2. Directional Cascaded Shadow Maps (frustum-culled per cascade)
-    auto &shadowMap = ctx.shadowMap();
-    shadowMap.updateCascades(view, scene.sunLight.direction);
-    if (scene.sunLight.castShadows && scene.sunLight.intensity > 0.0f)
-    {
+    if (item.doubleSided)
+        glDisable(GL_CULL_FACE);
+    else
         glEnable(GL_CULL_FACE);
-        glFrontFace(GL_CCW);
-        cullEnabled = true;
-        frontFaceCW = false;
 
-        const unsigned int cascades = shadowMap.getCascadeCount();
-        const auto &cascadeMatrices = shadowMap.getCascadeMatrices();
-        for (unsigned int cascade = 0; cascade < cascades; ++cascade)
-        {
-            Scene::Frustum cascadeFrustum{};
-            cascadeFrustum.extractFromMatrix(cascadeMatrices[cascade]);
+    glFrontFace(item.mirrored ? GL_CW : GL_CCW);
+    shader.setMat4("model", renderable.modelMatrix);
+    shader.setMat4("uNormalMatrix", renderable.normalMatrix);
+    shader.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
 
-            shadowMap.beginCascade(cascade);
-            for (const auto &caster : cachedCasters_)
-            {
-                if (!cascadeFrustum.testAABB(caster.worldBounds.min, caster.worldBounds.max))
-                {
-                    continue;
-                }
-                drawShadowCaster(caster, shadowMap.getDepthShader());
-            }
-        }
-        resetRasterState();
-        shadowMap.endPass();
-    }
-
-    // 3. Point Light Shadows (sphere + face frustum-culled + static slot caching)
-    auto &pointShadowMap = ctx.pointShadowMap();
-    const auto pointShadowIndices = ctx.pointShadowLightIndices();
-    for (std::size_t slot = pointShadowIndices.size(); slot < KRAKEN_MAX_POINT_SHADOWS; ++slot)
-    {
-        cachedPointHashes_[slot] = 0;
-    }
-
-    for (std::size_t slot = 0; slot < pointShadowIndices.size(); ++slot)
-    {
-        const std::size_t lightIndex = pointShadowIndices[slot];
-        if (lightIndex >= scene.pointLights.size())
-        {
-            cachedPointHashes_[slot] = 0;
-            continue;
-        }
-
-        const PointLight &light = scene.pointLights[lightIndex];
-        const glm::vec3 lightPos = light.position;
-        const float farPlane = std::max(light.radius, 0.5f);
-
-        intersectingIndices_.clear();
-        std::uint64_t slotHash = kFnvOffsetBasis;
-        slotHash = hashValue(slotHash, pointShadowMap.getResolution());
-        slotHash = hashValue(slotHash, pointShadowMap.getAllocatedCubeCount());
-        slotHash = hashValue(slotHash, pointShadowMap.getDepthCubeMapArray());
-        slotHash = hashValue(slotHash, lightPos);
-        slotHash = hashValue(slotHash, farPlane);
-
-        for (std::size_t cIdx = 0; cIdx < cachedCasters_.size(); ++cIdx)
-        {
-            if (aabbIntersectsSphere(cachedCasters_[cIdx].worldBounds, lightPos, farPlane))
-            {
-                intersectingIndices_.push_back(cIdx);
-                slotHash = hashValue(slotHash, cachedCasters_[cIdx].geometryHash);
-            }
-        }
-        if (slotHash == 0)
-        {
-            slotHash = 1;
-        }
-
-        if (cachedPointHashes_[slot] == slotHash)
-        {
-            continue;
-        }
-
-        const glm::mat4 faceProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, farPlane);
-        const glm::mat4 captureViews[6] = {
-            glm::lookAt(lightPos, lightPos + glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
-            glm::lookAt(lightPos, lightPos + glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
-            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)),
-            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f)),
-            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
-            glm::lookAt(lightPos, lightPos + glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, -1.0f, 0.0f)),
-        };
-
-        glEnable(GL_CULL_FACE);
-        glFrontFace(GL_CCW);
-        cullEnabled = true;
-        frontFaceCW = false;
-
-        pointShadowMap.beginPass(slot, lightPos, 0.1f, farPlane);
-        for (int face = 0; face < 6; ++face)
-        {
-            Scene::Frustum faceFrustum{};
-            faceFrustum.extractFromMatrix(faceProj * captureViews[face]);
-
-            pointShadowMap.bindFace(face, captureViews[face]);
-            for (const std::size_t cIdx : intersectingIndices_)
-            {
-                const auto &caster = cachedCasters_[cIdx];
-                if (!faceFrustum.testAABB(caster.worldBounds.min, caster.worldBounds.max))
-                {
-                    continue;
-                }
-                drawShadowCaster(caster, pointShadowMap.getDepthShader());
-            }
-        }
-        resetRasterState();
-        pointShadowMap.endPass();
-        cachedPointHashes_[slot] = slotHash;
-    }
-
-    // 4. Spot Light Shadows (frustum-culled + static slot caching)
-    auto &spotShadowMap = ctx.spotShadowMap();
-    const auto spotShadowIndices = ctx.spotShadowLightIndices();
-    for (std::size_t slot = spotShadowIndices.size(); slot < KRAKEN_MAX_SPOT_SHADOWS; ++slot)
-    {
-        cachedSpotHashes_[slot] = 0;
-    }
-
-    for (std::size_t slot = 0; slot < spotShadowIndices.size(); ++slot)
-    {
-        const std::size_t lightIndex = spotShadowIndices[slot];
-        if (lightIndex >= scene.spotLights.size())
-        {
-            cachedSpotHashes_[slot] = 0;
-            continue;
-        }
-
-        const SpotLight &light = scene.spotLights[lightIndex];
-        spotShadowMap.updateLightMatrix(slot, light);
-        const glm::mat4 &lightMat = spotShadowMap.getLightMatrices()[slot];
-
-        Scene::Frustum spotFrustum{};
-        spotFrustum.extractFromMatrix(lightMat);
-
-        intersectingIndices_.clear();
-        std::uint64_t slotHash = kFnvOffsetBasis;
-        slotHash = hashValue(slotHash, spotShadowMap.getResolution());
-        slotHash = hashValue(slotHash, spotShadowMap.getAllocatedCount());
-        slotHash = hashValue(slotHash, spotShadowMap.getDepthMap());
-        slotHash = hashBytes(slotHash, &lightMat, sizeof(glm::mat4));
-
-        for (std::size_t cIdx = 0; cIdx < cachedCasters_.size(); ++cIdx)
-        {
-            if (spotFrustum.testAABB(cachedCasters_[cIdx].worldBounds.min, cachedCasters_[cIdx].worldBounds.max))
-            {
-                intersectingIndices_.push_back(cIdx);
-                slotHash = hashValue(slotHash, cachedCasters_[cIdx].geometryHash);
-            }
-        }
-        if (slotHash == 0)
-        {
-            slotHash = 1;
-        }
-
-        if (cachedSpotHashes_[slot] == slotHash)
-        {
-            continue;
-        }
-
-        glEnable(GL_CULL_FACE);
-        glFrontFace(GL_CCW);
-        cullEnabled = true;
-        frontFaceCW = false;
-
-        spotShadowMap.beginPass(slot);
-        for (const std::size_t cIdx : intersectingIndices_)
-        {
-            drawShadowCaster(cachedCasters_[cIdx], spotShadowMap.getDepthShader());
-        }
-        resetRasterState();
-        spotShadowMap.endPass();
-        cachedSpotHashes_[slot] = slotHash;
-    }
+    ctx.getMaterials().bind(shader, renderable, item.meshIndex, scene.project, prepassOnly);
+    renderable.model->meshes[item.meshIndex].draw();
 }
 
-void ShadowPass::shutdown()
+void drawRenderQueue(RenderContext &ctx, Shader &shader, const RenderScene &scene, const std::vector<RenderDrawItem> &queue, bool prepassOnly)
 {
-    cachedCasters_.clear();
-    intersectingIndices_.clear();
-    cachedPointHashes_.fill(0);
-    cachedSpotHashes_.fill(0);
+    for (const auto &item : queue)
+    {
+        drawRenderItem(ctx, shader, scene, item, prepassOnly);
+    }
 }
+}
+
+static_assert(std::is_standard_layout_v<OverlayVertex>);
 
 // <<<< DepthPrepass >>>>
 
 bool DepthPrepass::init(RenderContext &ctx)
 {
-    if (!prepassShader_.load(ctx.engineResourcePath("shaders/forward/depth_prepass.glsl")))
+    if (!prepassShader.load(ctx.engineResourcePath("shaders/forward/depth_prepass.glsl")))
     {
         return false;
     }
 
-    prepassShader_.use();
-    prepassShader_.setInt("uTexture", 0);
-    prepassShader_.setInt("uMetallicRoughnessTexture", 6);
-    prepassShader_.setInt("uNormalMap", 7);
+    prepassShader.use();
+    prepassShader.setInt("uTexture", 0);
+    prepassShader.setInt("uMetallicRoughnessTexture", 6);
+    prepassShader.setInt("uNormalMap", 7);
     return true;
 }
 
-void DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+bool DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
     ctx.bindPrepassFramebuffer();
 
@@ -368,103 +85,69 @@ void DepthPrepass::execute(RenderContext &ctx, const RenderScene &scene, const R
     glClearDepth(1.0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    prepassShader_.use();
+    prepassShader.use();
     ctx.uploadSceneUniforms(scene, view);
-    prepassShader_.setInt("uMsaaSamples", static_cast<int>(ctx.activeMsaaSamples()));
-    ctx.resetMaterialBindCache();
+    prepassShader.setInt("uMsaaSamples", static_cast<int>(ctx.getActiveMsaaSamples()));
+    ctx.getMaterials().resetBindCache();
 
     if (scene.queues)
     {
-        for (const auto &item : scene.queues->opaque)
-        {
-            if (item.renderableIndex >= scene.renderables.size())
-                continue;
-            const auto &renderable = scene.renderables[item.renderableIndex];
-            if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
-                continue;
-
-            if (item.doubleSided)
-                glDisable(GL_CULL_FACE);
-            else
-                glEnable(GL_CULL_FACE);
-
-            glFrontFace(item.mirrored ? GL_CW : GL_CCW);
-            prepassShader_.setMat4("model", renderable.modelMatrix);
-            prepassShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
-            prepassShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
-
-            auto &modelMesh = renderable.model->meshes[item.meshIndex];
-            if (renderable.materialOverride)
-            {
-                ctx.bindPrepassMaterialAsset(prepassShader_, *renderable.materialOverride, scene.project);
-            }
-            else if (modelMesh.materialIndex >= 0 &&
-                     modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
-            {
-                ctx.bindPrepassMaterial(prepassShader_,
-                                        renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
-                                        renderable.model->textures);
-            }
-            else
-            {
-                ctx.bindDefaultPrepassMaterial(prepassShader_);
-            }
-            modelMesh.draw();
-        }
+        drawRenderQueue(ctx, prepassShader, scene, scene.queues->opaque, true);
+        
     }
 
     glEnable(GL_CULL_FACE);
     glFrontFace(GL_CCW);
     glActiveTexture(GL_TEXTURE0);
     ctx.resolvePrepassIfMsaa();
-    ctx.setDepthPrepassCompleted(true);
+    return true;
 }
 
 void DepthPrepass::shutdown()
 {
-    prepassShader_.destroy();
+    prepassShader.destroy();
 }
 
 // <<<< TileLightCullPass >>>>
 
 bool TileLightCullPass::init(RenderContext &ctx)
 {
-    if (!cullShader_.loadCompute(ctx.engineResourcePath("shaders/forward/light_cull.comp")))
+    if (!cullShader.loadCompute(ctx.engineResourcePath("shaders/forward/light_cull.comp")))
     {
         return false;
     }
 
-    cullShader_.use();
-    cullShader_.setInt("uDepthTexture", 0);
+    cullShader.use();
+    cullShader.setInt("uDepthTexture", 0);
     return true;
 }
 
-void TileLightCullPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+bool TileLightCullPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
-    if (ctx.tileCountX() == 0 || ctx.tileCountY() == 0)
+    if (ctx.getLights().tileCountX() == 0 || ctx.getLights().tileCountY() == 0)
     {
-        return;
+        return false;
     }
 
     ctx.uploadSceneUniforms(scene, view);
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    cullShader_.use();
-    cullShader_.setMat4("uInverseProjection", glm::inverse(view.projection));
+    cullShader.use();
+    cullShader.setMat4("uInverseProjection", glm::inverse(view.projection));
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+    glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getDepthTexture());
 
-    cullShader_.dispatch(ctx.tileCountX(), ctx.tileCountY(), 1);
+    cullShader.dispatch(ctx.getLights().tileCountX(), ctx.getLights().tileCountY(), 1);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 
     glBindTexture(GL_TEXTURE_2D, 0);
-    ctx.setTileCullingCompleted(true);
+    return true;
 }
 
 void TileLightCullPass::shutdown()
 {
-    cullShader_.destroy();
+    cullShader.destroy();
 }
 
 // <<<< AmbientOcclusionPass >>>>
@@ -472,29 +155,29 @@ void TileLightCullPass::shutdown()
 bool AmbientOcclusionPass::init(RenderContext &ctx)
 {
     const std::string aoPath = ctx.engineResourcePath("shaders/ao/ao.comp");
-    if (!ssaoShader_.loadCompute(aoPath, "#define PASS_SSAO") ||
-        !blurShader_.loadCompute(aoPath, "#define PASS_BILATERAL_BLUR") ||
-        !aoTemporalShader_.loadCompute(aoPath, "#define PASS_TEMPORAL"))
+    if (!ssaoShader.loadCompute(aoPath, "#define PASS_SSAO") ||
+        !blurShader.loadCompute(aoPath, "#define PASS_BILATERAL_BLUR") ||
+        !aoTemporalShader.loadCompute(aoPath, "#define PASS_TEMPORAL"))
     {
-        ssaoShader_.destroy();
-        blurShader_.destroy();
-        aoTemporalShader_.destroy();
+        ssaoShader.destroy();
+        blurShader.destroy();
+        aoTemporalShader.destroy();
         return false;
     }
 
-    ssaoShader_.use();
-    ssaoShader_.setInt("uDepthTexture", 0);
-    ssaoShader_.setInt("uViewNormalTexture", 1);
+    ssaoShader.use();
+    ssaoShader.setInt("uDepthTexture", 0);
+    ssaoShader.setInt("uViewNormalTexture", 1);
 
-    blurShader_.use();
-    blurShader_.setInt("uInputAO", 0);
-    blurShader_.setInt("uDepthTexture", 1);
-    blurShader_.setInt("uViewNormalTexture", 2);
+    blurShader.use();
+    blurShader.setInt("uInputAO", 0);
+    blurShader.setInt("uDepthTexture", 1);
+    blurShader.setInt("uViewNormalTexture", 2);
 
-    aoTemporalShader_.use();
-    aoTemporalShader_.setInt("uCurrentAO", 0);
-    aoTemporalShader_.setInt("uHistoryAO", 1);
-    aoTemporalShader_.setInt("uDepthTexture", 2);
+    aoTemporalShader.use();
+    aoTemporalShader.setInt("uCurrentAO", 0);
+    aoTemporalShader.setInt("uHistoryAO", 1);
+    aoTemporalShader.setInt("uDepthTexture", 2);
 
     return true;
 }
@@ -505,8 +188,8 @@ bool AmbientOcclusionPass::ensureAoTargets(unsigned int width, unsigned int heig
     {
         return false;
     }
-    if (aoRawTexture_ != 0 && aoBlurTempTexture_ != 0 && aoFinalTexture_ != 0 && aoHistoryTexture_ != 0 &&
-        aoWidth_ == width && aoHeight_ == height)
+    if (aoRawTexture != 0 && aoBlurTempTexture != 0 && aoFinalTexture != 0 && aoHistoryTexture != 0 &&
+        aoWidth == width && aoHeight == height)
     {
         return true;
     }
@@ -551,53 +234,53 @@ bool AmbientOcclusionPass::ensureAoTargets(unsigned int width, unsigned int heig
         return tex;
     };
 
-    aoRawTexture_ = createR8Tex(GL_NEAREST, true);
-    aoBlurTempTexture_ = createRG16FTex(GL_NEAREST);
-    aoFinalTexture_ = createRG16FTex(GL_LINEAR);
-    aoHistoryTexture_ = createRG16FTex(GL_LINEAR);
-    if (aoRawTexture_ == 0 || aoBlurTempTexture_ == 0 || aoFinalTexture_ == 0 || aoHistoryTexture_ == 0)
+    aoRawTexture = createR8Tex(GL_NEAREST, true);
+    aoBlurTempTexture = createRG16FTex(GL_NEAREST);
+    aoFinalTexture = createRG16FTex(GL_LINEAR);
+    aoHistoryTexture = createRG16FTex(GL_LINEAR);
+    if (aoRawTexture == 0 || aoBlurTempTexture == 0 || aoFinalTexture == 0 || aoHistoryTexture == 0)
     {
         destroyAoTargets();
         return false;
     }
 
-    aoWidth_ = width;
-    aoHeight_ = height;
+    aoWidth = width;
+    aoHeight = height;
     return true;
 }
 
 bool AmbientOcclusionPass::ensureCortaoResources(RenderContext &ctx)
 {
-    if (cortaoShadersLoaded_ && cortaoOccluderLutTex_ != 0 && cortaoParamsUBO_ != 0)
+    if (cortaoShadersLoaded && cortaoOccluderLutTex != 0 && cortaoParamsUBO != 0)
     {
         return true;
     }
 
-    if (!cortaoShadersLoaded_)
+    if (!cortaoShadersLoaded)
     {
         const std::string prepassPath = ctx.engineResourcePath("shaders/ao/cortao/cortao_prepass.comp");
         const std::string mainPath = ctx.engineResourcePath("shaders/ao/cortao/cortao_main.comp");
         const std::string filterPath = ctx.engineResourcePath("shaders/ao/cortao/cortao_filter.comp");
 
-        if (!cortaoPrepassShader_.loadCompute(prepassPath) ||
-            !cortaoMainShaders_[0].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 6") ||
-            !cortaoMainShaders_[1].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 12") ||
-            !cortaoMainShaders_[2].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 16") ||
-            !cortaoFilterShader_.loadCompute(filterPath))
+        if (!cortaoPrepassShader.loadCompute(prepassPath) ||
+            !cortaoMainShaders[0].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 6") ||
+            !cortaoMainShaders[1].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 12") ||
+            !cortaoMainShaders[2].loadCompute(mainPath, "#define CORTAO_SAMPLE_COUNT 16") ||
+            !cortaoFilterShader.loadCompute(filterPath))
         {
-            cortaoPrepassShader_.destroy();
-            for (auto &shader : cortaoMainShaders_)
+            cortaoPrepassShader.destroy();
+            for (auto &shader : cortaoMainShaders)
                 shader.destroy();
-            cortaoFilterShader_.destroy();
+            cortaoFilterShader.destroy();
             Log::Print("FAILED TO LOAD CORTAO COMPUTE SHADERS", "AmbientOcclusionPass", LogType::LOG_ERROR);
             return false;
         }
 
-        cortaoPrepassShader_.use();
-        cortaoPrepassShader_.setInt("uDepthBuffer", 0);
-        cortaoPrepassShader_.setInt("uNormalBuffer", 1);
+        cortaoPrepassShader.use();
+        cortaoPrepassShader.setInt("uDepthBuffer", 0);
+        cortaoPrepassShader.setInt("uNormalBuffer", 1);
 
-        for (auto &shader : cortaoMainShaders_)
+        for (auto &shader : cortaoMainShaders)
         {
             shader.use();
             shader.setInt("uPackedDataBuffer", 0);
@@ -605,14 +288,14 @@ bool AmbientOcclusionPass::ensureCortaoResources(RenderContext &ctx)
             shader.setInt("uOccluderLUT", 2);
         }
 
-        cortaoFilterShader_.use();
-        cortaoFilterShader_.setInt("uPackedDataBuffer", 0);
-        cortaoFilterShader_.setInt("uRawAO", 1);
+        cortaoFilterShader.use();
+        cortaoFilterShader.setInt("uPackedDataBuffer", 0);
+        cortaoFilterShader.setInt("uRawAO", 1);
 
-        cortaoShadersLoaded_ = true;
+        cortaoShadersLoaded = true;
     }
 
-    if (cortaoOccluderLutTex_ == 0)
+    if (cortaoOccluderLutTex == 0)
     {
         constexpr GLsizei lutW = 24;
         constexpr GLsizei lutH = 24;
@@ -636,8 +319,8 @@ bool AmbientOcclusionPass::ensureCortaoResources(RenderContext &ctx)
             return false;
         }
 
-        glGenTextures(1, &cortaoOccluderLutTex_);
-        glBindTexture(GL_TEXTURE_3D, cortaoOccluderLutTex_);
+        glGenTextures(1, &cortaoOccluderLutTex);
+        glBindTexture(GL_TEXTURE_3D, cortaoOccluderLutTex);
         glTexImage3D(GL_TEXTURE_3D, 0, GL_R16UI, lutW, lutH, lutD, 0, GL_RED_INTEGER, GL_UNSIGNED_SHORT, lutData.data());
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -647,14 +330,14 @@ bool AmbientOcclusionPass::ensureCortaoResources(RenderContext &ctx)
         glBindTexture(GL_TEXTURE_3D, 0);
     }
 
-    if (cortaoParamsUBO_ == 0)
+    if (cortaoParamsUBO == 0)
     {
         constexpr GLsizeiptr maxSize = static_cast<GLsizeiptr>(
             std::max({sizeof(CORTAO::CORTAOPrepassParameters),
                       sizeof(CORTAO::CORTAOMainPassParameters),
                       sizeof(CORTAO::CORTAOFilterPassParameters)}));
-        glGenBuffers(1, &cortaoParamsUBO_);
-        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glGenBuffers(1, &cortaoParamsUBO);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO);
         glBufferData(GL_UNIFORM_BUFFER, maxSize, nullptr, GL_DYNAMIC_DRAW);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }
@@ -668,7 +351,7 @@ bool AmbientOcclusionPass::ensureCortaoTargets(unsigned int width, unsigned int 
     {
         return false;
     }
-    if (cortaoPackedDataTex_ != 0 && cortaoPackedWidth_ == width && cortaoPackedHeight_ == height)
+    if (cortaoPackedDataTex != 0 && cortaoPackedWidth == width && cortaoPackedHeight == height)
     {
         return true;
     }
@@ -684,8 +367,8 @@ bool AmbientOcclusionPass::ensureCortaoTargets(unsigned int width, unsigned int 
     }
     mips = std::clamp(mips, 1u, 8u);
 
-    glGenTextures(1, &cortaoPackedDataTex_);
-    glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex_);
+    glGenTextures(1, &cortaoPackedDataTex);
+    glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex);
     glTexStorage2D(GL_TEXTURE_2D, static_cast<GLsizei>(mips), GL_R32UI,
                    static_cast<GLsizei>(width), static_cast<GLsizei>(height));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
@@ -696,29 +379,27 @@ bool AmbientOcclusionPass::ensureCortaoTargets(unsigned int width, unsigned int 
     glTexParameterIuiv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, zeroBorder);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    cortaoPackedWidth_ = width;
-    cortaoPackedHeight_ = height;
-    cortaoMipCount_ = mips;
-    return cortaoPackedDataTex_ != 0;
+    cortaoPackedWidth = width;
+    cortaoPackedHeight = height;
+    cortaoMipCount = mips;
+    return cortaoPackedDataTex != 0;
 }
 
-void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+GLuint AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view, bool depthPrepassCompleted)
 {
     const auto &rendering = ctx.getConfig().rendering;
     if (rendering.ssaoQuality == Project::EffectQuality::Off ||
         !scene.environment.ssaoEnabled ||
-        !ctx.depthPrepassCompleted() ||
+        !depthPrepassCompleted ||
         view.width == 0 || view.height == 0)
     {
-        aoHistoryValid_ = false;
-        ctx.setActiveAOTexture(0);
-        return;
+        aoHistoryValid = false;
+        return 0;
     }
 
     if (!ensureAoTargets(view.width, view.height))
     {
-        ctx.setActiveAOTexture(0);
-        return;
+        return 0;
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -732,9 +413,9 @@ void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene,
         CORTAO::CORTAOConfigurationParameters cfg{};
         cfg.width = view.width;
         cfg.height = view.height;
-        cfg.mipCount = cortaoMipCount_;
-        ++cortaoFrameIndex_;
-        cfg.randomSeed = cortaoFrameIndex_ * 1664525u + 1013904223u;
+        cfg.mipCount = cortaoMipCount;
+        ++cortaoFrameIndex;
+        cfg.randomSeed = cortaoFrameIndex * 1664525u + 1013904223u;
         cfg.flipY = false;            // OpenGL bottom-left UV matches NDC -Y
         cfg.isPerspective = true;
         const glm::mat4 invProj = glm::inverse(view.projection);
@@ -747,42 +428,42 @@ void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene,
         // 1. CORTAO Prepass (8x8 workgroups) -> populates R32UI linear depth + normal mipmaps
         CORTAO::CORTAOPrepassParameters preParams{};
         CORTAO::populatePrepassParameters(cfg, &preParams);
-        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(preParams)), &preParams);
-        glBindBufferBase(GL_UNIFORM_BUFFER, 7, cortaoParamsUBO_);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 7, cortaoParamsUBO);
 
-        cortaoPrepassShader_.use();
+        cortaoPrepassShader.use();
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+        glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getDepthTexture());
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
         for (unsigned int mip = 0; mip < 8; ++mip)
         {
-            const GLint bindMip = static_cast<GLint>(std::min(mip, cortaoMipCount_ - 1));
-            glBindImageTexture(mip, cortaoPackedDataTex_, bindMip, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
+            const GLint bindMip = static_cast<GLint>(std::min(mip, cortaoMipCount - 1));
+            glBindImageTexture(mip, cortaoPackedDataTex, bindMip, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
         }
-        cortaoPrepassShader_.dispatch((view.width + 7u) / 8u, (view.height + 7u) / 8u, 1u);
+        cortaoPrepassShader.dispatch((view.width + 7u) / 8u, (view.height + 7u) / 8u, 1u);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 
-        // 2. CORTAO Main Pass (16x16 workgroups) -> traces 16 rays via 3D LUT into aoRawTexture_
+        // 2. CORTAO Main Pass (16x16 workgroups) -> traces 16 rays via 3D LUT into aoRawTexture
         CORTAO::CORTAOMainPassParameters mainParams{};
         CORTAO::populateMainPassParameters(cfg, &mainParams);
-        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(mainParams)), &mainParams);
 
         const std::size_t qualIdx = std::clamp<std::size_t>(
             static_cast<std::size_t>(rendering.ssaoQuality) - 1u, 0u, 2u);
-        Shader &mainShader = cortaoMainShaders_[qualIdx];
+        Shader &mainShader = cortaoMainShaders[qualIdx];
         mainShader.use();
         mainShader.setFloat("uAoIntensity", scene.environment.ssaoIntensity);
 
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex_);
+        glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex);
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
         glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_3D, cortaoOccluderLutTex_);
-        glBindImageTexture(0, aoRawTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
+        glBindTexture(GL_TEXTURE_3D, cortaoOccluderLutTex);
+        glBindImageTexture(0, aoRawTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
 
         mainShader.dispatch((view.width + 15u) / 16u, (view.height + 15u) / 16u, 1u);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
@@ -790,46 +471,46 @@ void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene,
         // 3. CORTAO 13-tap Edge-Aware Filter Pass (8x8 threads, each covering 2x2 pixels = 16x16 tile)
         CORTAO::CORTAOFilterPassParameters filterParams{};
         CORTAO::populateFilterPassParameters(cfg, &filterParams);
-        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO_);
+        glBindBuffer(GL_UNIFORM_BUFFER, cortaoParamsUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(filterParams)), &filterParams);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
 
-        cortaoFilterShader_.use();
+        cortaoFilterShader.use();
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex_);
+        glBindTexture(GL_TEXTURE_2D, cortaoPackedDataTex);
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, aoRawTexture_);
-        glBindImageTexture(0, aoBlurTempTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+        glBindTexture(GL_TEXTURE_2D, aoRawTexture);
+        glBindImageTexture(0, aoBlurTempTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
 
-        cortaoFilterShader_.dispatch((view.width + 15u) / 16u, (view.height + 15u) / 16u, 1u);
+        cortaoFilterShader.dispatch((view.width + 15u) / 16u, (view.height + 15u) / 16u, 1u);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 
-        // 4. Temporal AO accumulation (ping-pong aoHistoryTexture_ <-> aoFinalTexture_)
-        if (aoHistoryValid_)
+        // 4. Temporal AO accumulation (ping-pong aoHistoryTexture <-> aoFinalTexture)
+        if (aoHistoryValid)
         {
-            std::swap(aoHistoryTexture_, aoFinalTexture_);
+            std::swap(aoHistoryTexture, aoFinalTexture);
         }
         const GLuint temporalGroupsX = (view.width + 15u) / 16u;
         const GLuint temporalGroupsY = (view.height + 15u) / 16u;
-        aoTemporalShader_.use();
-        aoTemporalShader_.setMat4("uInvViewProjection", view.inverseViewProjection);
-        aoTemporalShader_.setMat4("uPrevViewProjection", prevViewProjection_);
-        aoTemporalShader_.setInt("uScreenWidth", static_cast<int>(view.width));
-        aoTemporalShader_.setInt("uScreenHeight", static_cast<int>(view.height));
-        aoTemporalShader_.setInt("uHistoryValid", aoHistoryValid_ ? 1 : 0);
-        aoTemporalShader_.setFloat("uNearPlane", view.nearPlane);
-        aoTemporalShader_.setFloat("uFarPlane", view.farPlane);
+        aoTemporalShader.use();
+        aoTemporalShader.setMat4("uInvViewProjection", view.inverseViewProjection);
+        aoTemporalShader.setMat4("uPrevViewProjection", prevViewProjection);
+        aoTemporalShader.setInt("uScreenWidth", static_cast<int>(view.width));
+        aoTemporalShader.setInt("uScreenHeight", static_cast<int>(view.height));
+        aoTemporalShader.setInt("uHistoryValid", aoHistoryValid ? 1 : 0);
+        aoTemporalShader.setFloat("uNearPlane", view.nearPlane);
+        aoTemporalShader.setFloat("uFarPlane", view.farPlane);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, aoBlurTempTexture_);
+        glBindTexture(GL_TEXTURE_2D, aoBlurTempTexture);
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, aoHistoryTexture_);
+        glBindTexture(GL_TEXTURE_2D, aoHistoryTexture);
         glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
-        glBindImageTexture(0, aoFinalTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
-        aoTemporalShader_.dispatch(temporalGroupsX, temporalGroupsY, 1u);
+        glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getDepthTexture());
+        glBindImageTexture(0, aoFinalTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+        aoTemporalShader.dispatch(temporalGroupsX, temporalGroupsY, 1u);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-        prevViewProjection_ = view.viewProjection;
-        aoHistoryValid_ = true;
+        prevViewProjection = view.viewProjection;
+        aoHistoryValid = true;
 
         glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -841,7 +522,7 @@ void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene,
     }
     else
     {
-        aoHistoryValid_ = false;
+        aoHistoryValid = false;
         // Regular SSAO + Separable Bilateral Blur
         const int sampleCount = (rendering.ssaoQuality == Project::EffectQuality::Low)    ? 16
                               : (rendering.ssaoQuality == Project::EffectQuality::High)   ? 64
@@ -850,51 +531,51 @@ void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene,
         const GLuint groupsY = (view.height + 15u) / 16u;
 
         // 1. SSAO hemisphere pass
-        ssaoShader_.use();
-        ssaoShader_.setMat4("uProjection", view.projection);
-        ssaoShader_.setMat4("uInverseProjection", glm::inverse(view.projection));
-        ssaoShader_.setInt("uScreenWidth", static_cast<int>(view.width));
-        ssaoShader_.setInt("uScreenHeight", static_cast<int>(view.height));
-        ssaoShader_.setInt("uSampleCount", sampleCount);
-        ssaoShader_.setFloat("uRadius", scene.environment.ssaoRadius);
-        ssaoShader_.setFloat("uBias", scene.environment.ssaoBias);
-        ssaoShader_.setFloat("uIntensity", scene.environment.ssaoIntensity);
+        ssaoShader.use();
+        ssaoShader.setMat4("uProjection", view.projection);
+        ssaoShader.setMat4("uInverseProjection", glm::inverse(view.projection));
+        ssaoShader.setInt("uScreenWidth", static_cast<int>(view.width));
+        ssaoShader.setInt("uScreenHeight", static_cast<int>(view.height));
+        ssaoShader.setInt("uSampleCount", sampleCount);
+        ssaoShader.setFloat("uRadius", scene.environment.ssaoRadius);
+        ssaoShader.setFloat("uBias", scene.environment.ssaoBias);
+        ssaoShader.setFloat("uIntensity", scene.environment.ssaoIntensity);
 
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+        glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getDepthTexture());
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
-        glBindImageTexture(0, aoRawTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
+        glBindImageTexture(0, aoRawTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
 
-        ssaoShader_.dispatch(groupsX, groupsY, 1u);
+        ssaoShader.dispatch(groupsX, groupsY, 1u);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 
         // 2. Separable Bilateral Blur (Horizontal -> Vertical)
-        blurShader_.use();
-        blurShader_.setInt("uScreenWidth", static_cast<int>(view.width));
-        blurShader_.setInt("uScreenHeight", static_cast<int>(view.height));
-        blurShader_.setFloat("uNearPlane", view.nearPlane);
-        blurShader_.setFloat("uFarPlane", view.farPlane);
+        blurShader.use();
+        blurShader.setInt("uScreenWidth", static_cast<int>(view.width));
+        blurShader.setInt("uScreenHeight", static_cast<int>(view.height));
+        blurShader.setFloat("uNearPlane", view.nearPlane);
+        blurShader.setFloat("uFarPlane", view.farPlane);
 
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+        glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getDepthTexture());
         glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
 
-        // Horizontal: aoRawTexture_ -> aoBlurTempTexture_
-        glUniform2i(glGetUniformLocation(blurShader_.getId(), "uDirection"), 1, 0);
+        // Horizontal: aoRawTexture -> aoBlurTempTexture
+        glUniform2i(glGetUniformLocation(blurShader.getId(), "uDirection"), 1, 0);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, aoRawTexture_);
-        glBindImageTexture(0, aoBlurTempTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
-        blurShader_.dispatch(groupsX, groupsY, 1u);
+        glBindTexture(GL_TEXTURE_2D, aoRawTexture);
+        glBindImageTexture(0, aoBlurTempTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+        blurShader.dispatch(groupsX, groupsY, 1u);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 
-        // Vertical: aoBlurTempTexture_ -> aoFinalTexture_
-        glUniform2i(glGetUniformLocation(blurShader_.getId(), "uDirection"), 0, 1);
+        // Vertical: aoBlurTempTexture -> aoFinalTexture
+        glUniform2i(glGetUniformLocation(blurShader.getId(), "uDirection"), 0, 1);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, aoBlurTempTexture_);
-        glBindImageTexture(0, aoFinalTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
-        blurShader_.dispatch(groupsX, groupsY, 1u);
+        glBindTexture(GL_TEXTURE_2D, aoBlurTempTexture);
+        glBindImageTexture(0, aoFinalTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+        blurShader.dispatch(groupsX, groupsY, 1u);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 
         glActiveTexture(GL_TEXTURE2);
@@ -905,75 +586,75 @@ void AmbientOcclusionPass::execute(RenderContext &ctx, const RenderScene &scene,
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    ctx.setActiveAOTexture(aoFinalTexture_);
+    return aoFinalTexture;
 }
 
 void AmbientOcclusionPass::destroyAoTargets()
 {
-    if (aoRawTexture_ != 0)
+    if (aoRawTexture != 0)
     {
-        glDeleteTextures(1, &aoRawTexture_);
-        aoRawTexture_ = 0;
+        glDeleteTextures(1, &aoRawTexture);
+        aoRawTexture = 0;
     }
-    if (aoBlurTempTexture_ != 0)
+    if (aoBlurTempTexture != 0)
     {
-        glDeleteTextures(1, &aoBlurTempTexture_);
-        aoBlurTempTexture_ = 0;
+        glDeleteTextures(1, &aoBlurTempTexture);
+        aoBlurTempTexture = 0;
     }
-    if (aoFinalTexture_ != 0)
+    if (aoFinalTexture != 0)
     {
-        glDeleteTextures(1, &aoFinalTexture_);
-        aoFinalTexture_ = 0;
+        glDeleteTextures(1, &aoFinalTexture);
+        aoFinalTexture = 0;
     }
-    if (aoHistoryTexture_ != 0)
+    if (aoHistoryTexture != 0)
     {
-        glDeleteTextures(1, &aoHistoryTexture_);
-        aoHistoryTexture_ = 0;
+        glDeleteTextures(1, &aoHistoryTexture);
+        aoHistoryTexture = 0;
     }
-    aoHistoryValid_ = false;
-    aoWidth_ = 0;
-    aoHeight_ = 0;
+    aoHistoryValid = false;
+    aoWidth = 0;
+    aoHeight = 0;
 }
 
 void AmbientOcclusionPass::destroyCortaoTargets()
 {
-    if (cortaoPackedDataTex_ != 0)
+    if (cortaoPackedDataTex != 0)
     {
-        glDeleteTextures(1, &cortaoPackedDataTex_);
-        cortaoPackedDataTex_ = 0;
+        glDeleteTextures(1, &cortaoPackedDataTex);
+        cortaoPackedDataTex = 0;
     }
-    cortaoPackedWidth_ = 0;
-    cortaoPackedHeight_ = 0;
-    cortaoMipCount_ = 0;
+    cortaoPackedWidth = 0;
+    cortaoPackedHeight = 0;
+    cortaoMipCount = 0;
 }
 
 void AmbientOcclusionPass::shutdown()
 {
-    ssaoShader_.destroy();
-    blurShader_.destroy();
-    aoTemporalShader_.destroy();
-    aoHistoryValid_ = false;
-    cortaoFrameIndex_ = 0;
-    cortaoPrepassShader_.destroy();
-    for (auto &shader : cortaoMainShaders_)
+    ssaoShader.destroy();
+    blurShader.destroy();
+    aoTemporalShader.destroy();
+    aoHistoryValid = false;
+    cortaoFrameIndex = 0;
+    cortaoPrepassShader.destroy();
+    for (auto &shader : cortaoMainShaders)
     {
         shader.destroy();
     }
-    cortaoFilterShader_.destroy();
-    cortaoShadersLoaded_ = false;
+    cortaoFilterShader.destroy();
+    cortaoShadersLoaded = false;
 
     destroyAoTargets();
     destroyCortaoTargets();
 
-    if (cortaoOccluderLutTex_ != 0)
+    if (cortaoOccluderLutTex != 0)
     {
-        glDeleteTextures(1, &cortaoOccluderLutTex_);
-        cortaoOccluderLutTex_ = 0;
+        glDeleteTextures(1, &cortaoOccluderLutTex);
+        cortaoOccluderLutTex = 0;
     }
-    if (cortaoParamsUBO_ != 0)
+    if (cortaoParamsUBO != 0)
     {
-        glDeleteBuffers(1, &cortaoParamsUBO_);
-        cortaoParamsUBO_ = 0;
+        glDeleteBuffers(1, &cortaoParamsUBO);
+        cortaoParamsUBO = 0;
     }
 }
 
@@ -982,25 +663,25 @@ void AmbientOcclusionPass::shutdown()
 bool SsrPass::init(RenderContext &ctx)
 {
     const std::string ssrPath = ctx.engineResourcePath("shaders/post/ssr.comp");
-    if (!traceShader_.loadCompute(ssrPath, "#define PASS_TRACE") ||
-        !resolveShader_.loadCompute(ssrPath, "#define PASS_RESOLVE"))
+    if (!traceShader.loadCompute(ssrPath, "#define PASS_TRACE") ||
+        !resolveShader.loadCompute(ssrPath, "#define PASS_RESOLVE"))
     {
         shutdown();
         return false;
     }
 
-    traceShader_.use();
-    traceShader_.setInt("uFullDepth", 0);
-    traceShader_.setInt("uViewNormalRoughness", 1);
-    traceShader_.setInt("uPrevHdrColor", 2);
+    traceShader.use();
+    traceShader.setInt("uFullDepth", 0);
+    traceShader.setInt("uViewNormalRoughness", 1);
+    traceShader.setInt("uPrevHdrColor", 2);
 
-    resolveShader_.use();
-    resolveShader_.setInt("uSsrRaw", 0);
-    resolveShader_.setInt("uSsrHistory", 1);
-    resolveShader_.setInt("uFullDepth", 2);
-    resolveShader_.setInt("uViewNormalRoughness", 3);
-    resolveShader_.setInt("uSsrMeta", 4);
-    resolveShader_.setInt("uSsrPrevMeta", 5);
+    resolveShader.use();
+    resolveShader.setInt("uSsrRaw", 0);
+    resolveShader.setInt("uSsrHistory", 1);
+    resolveShader.setInt("uFullDepth", 2);
+    resolveShader.setInt("uViewNormalRoughness", 3);
+    resolveShader.setInt("uSsrMeta", 4);
+    resolveShader.setInt("uSsrPrevMeta", 5);
     return true;
 }
 
@@ -1008,7 +689,7 @@ bool SsrPass::ensureTargets(unsigned int fullWidth, unsigned int fullHeight)
 {
     const unsigned int halfW = std::max(1u, fullWidth / 2u);
     const unsigned int halfH = std::max(1u, fullHeight / 2u);
-    if (ssrRawTexture_ != 0 && halfWidth_ == halfW && halfHeight_ == halfH)
+    if (ssrRawTexture != 0 && halfWidth == halfW && halfHeight == halfH)
     {
         return true;
     }
@@ -1025,18 +706,116 @@ bool SsrPass::ensureTargets(unsigned int fullWidth, unsigned int fullHeight)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     };
 
-    makeHalfTex(ssrRawTexture_, GL_RGBA16F, GL_LINEAR);
-    makeHalfTex(ssrFinalTexture_, GL_RGBA16F, GL_LINEAR);
-    makeHalfTex(ssrHistoryTexture_, GL_RGBA16F, GL_LINEAR);
-    makeHalfTex(ssrMetaTexture_, GL_RG16F, GL_NEAREST);
-    makeHalfTex(ssrPrevMetaTexture_, GL_RG16F, GL_NEAREST);
+    makeHalfTex(ssrRawTexture, GL_RGBA16F, GL_LINEAR);
+    makeHalfTex(ssrFinalTexture, GL_RGBA16F, GL_LINEAR);
+    makeHalfTex(ssrHistoryTexture, GL_RGBA16F, GL_LINEAR);
+    makeHalfTex(ssrMetaTexture, GL_RG16F, GL_NEAREST);
+    makeHalfTex(ssrPrevMetaTexture, GL_RG16F, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    halfWidth_ = halfW;
-    halfHeight_ = halfH;
-    temporalValid_ = false;
-    return ssrRawTexture_ != 0 && ssrFinalTexture_ != 0 && ssrHistoryTexture_ != 0 &&
-           ssrMetaTexture_ != 0 && ssrPrevMetaTexture_ != 0;
+    halfWidth = halfW;
+    halfHeight = halfH;
+    temporalValid = false;
+    return ssrRawTexture != 0 && ssrFinalTexture != 0 && ssrHistoryTexture != 0 &&
+           ssrMetaTexture != 0 && ssrPrevMetaTexture != 0;
+}
+
+bool SsrPass::ensureHistory(unsigned int width, unsigned int height)
+{
+    if (width == 0 || height == 0)
+    {
+        return false;
+    }
+    if (historyColorTex != 0 && historyWidth == width && historyHeight == height)
+    {
+        return true;
+    }
+
+    destroyHistory();
+
+    unsigned int mipCount = 1;
+    unsigned int maxDim = std::max(width, height);
+    while (maxDim > 1u && mipCount < 6u)
+    {
+        maxDim >>= 1u;
+        ++mipCount;
+    }
+
+    glGenTextures(1, &historyColorTex);
+    if (historyColorTex == 0)
+    {
+        return false;
+    }
+    glBindTexture(GL_TEXTURE_2D, historyColorTex);
+    glTexStorage2D(GL_TEXTURE_2D,
+                   static_cast<GLsizei>(mipCount),
+                   GL_RGBA16F,
+                   static_cast<GLsizei>(width),
+                   static_cast<GLsizei>(height));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    historyWidth = width;
+    historyHeight = height;
+    historyMipCount = mipCount;
+    historyValid = false;
+    return true;
+}
+
+void SsrPass::destroyHistory()
+{
+    if (historyColorTex != 0)
+    {
+        glDeleteTextures(1, &historyColorTex);
+        historyColorTex = 0;
+    }
+    historyWidth = 0;
+    historyHeight = 0;
+    historyMipCount = 0;
+    historyValid = false;
+}
+
+void SsrPass::captureSceneColorHistory(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+{
+    const bool ssrActive = (ctx.getConfig().rendering.ssrQuality != Project::EffectQuality::Off) &&
+                           scene.environment.ssrEnabled;
+    if (!ssrActive || view.width < 2 || view.height < 2)
+    {
+        historyValid = false;
+        return;
+    }
+
+    const GLuint srcTex = ctx.getSceneFramebuffer().getColorTexture();
+    if (srcTex == 0 || !ensureHistory(view.width, view.height))
+    {
+        historyValid = false;
+        return;
+    }
+
+    glCopyImageSubData(srcTex,
+                       GL_TEXTURE_2D,
+                       0,
+                       0,
+                       0,
+                       0,
+                       historyColorTex,
+                       GL_TEXTURE_2D,
+                       0,
+                       0,
+                       0,
+                       0,
+                       static_cast<GLsizei>(view.width),
+                       static_cast<GLsizei>(view.height),
+                       1);
+    glBindTexture(GL_TEXTURE_2D, historyColorTex);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    prevViewProjection = view.viewProjection;
+    historyValid = true;
 }
 
 void SsrPass::destroyTargets()
@@ -1048,34 +827,37 @@ void SsrPass::destroyTargets()
             tex = 0;
         }
     };
-    delTex(ssrRawTexture_);
-    delTex(ssrMetaTexture_);
-    delTex(ssrPrevMetaTexture_);
-    delTex(ssrFinalTexture_);
-    delTex(ssrHistoryTexture_);
-    halfWidth_ = 0;
-    halfHeight_ = 0;
-    temporalValid_ = false;
+    delTex(ssrRawTexture);
+    delTex(ssrMetaTexture);
+    delTex(ssrPrevMetaTexture);
+    delTex(ssrFinalTexture);
+    delTex(ssrHistoryTexture);
+    halfWidth = 0;
+    halfHeight = 0;
+    temporalValid = false;
 }
 
-void SsrPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+GLuint SsrPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view, bool depthPrepassCompleted)
 {
+    if (historyWidth != view.width || historyHeight != view.height)
+    {
+        historyValid = false;
+    }
+
     const auto quality = ctx.getConfig().rendering.ssrQuality;
     if (quality == Project::EffectQuality::Off ||
         !scene.environment.ssrEnabled ||
-        !ctx.depthPrepassCompleted() ||
-        !ctx.isSceneColorHistoryValid() ||
+        !depthPrepassCompleted ||
+        !isHistoryValid() ||
         view.width < 2 || view.height < 2)
     {
-        temporalValid_ = false;
-        ctx.setActiveSsrTexture(0);
-        return;
+        temporalValid = false;
+        return 0;
     }
 
     if (!ensureTargets(view.width, view.height))
     {
-        ctx.setActiveSsrTexture(0);
-        return;
+        return 0;
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1088,83 +870,83 @@ void SsrPass::execute(RenderContext &ctx, const RenderScene &scene, const Render
                                                                          : 0.70f;
     const bool enableSpatial = quality != Project::EffectQuality::Low;
 
-    if (temporalValid_)
+    if (temporalValid)
     {
-        std::swap(ssrPrevMetaTexture_, ssrMetaTexture_);
-        std::swap(ssrHistoryTexture_, ssrFinalTexture_);
+        std::swap(ssrPrevMetaTexture, ssrMetaTexture);
+        std::swap(ssrHistoryTexture, ssrFinalTexture);
     }
 
     const glm::mat4 invProj = glm::inverse(view.projection);
     const glm::mat4 invView = glm::inverse(view.view);
-    const GLuint groupsX = (halfWidth_ + 7u) / 8u;
-    const GLuint groupsY = (halfHeight_ + 7u) / 8u;
+    const GLuint groupsX = (halfWidth + 7u) / 8u;
+    const GLuint groupsY = (halfHeight + 7u) / 8u;
 
     // 1. Half-Res Perspective-Correct DDA Trace
-    ++frameIndex_;
-    traceShader_.use();
-    traceShader_.setMat4("uProjection", view.projection);
-    traceShader_.setMat4("uInvProjection", invProj);
-    traceShader_.setMat4("uInvView", invView);
-    traceShader_.setMat4("uPrevViewProjection", ctx.getPrevViewProjection());
-    traceShader_.setInt("uHalfWidth", static_cast<int>(halfWidth_));
-    traceShader_.setInt("uHalfHeight", static_cast<int>(halfHeight_));
-    traceShader_.setInt("uFullWidth", static_cast<int>(view.width));
-    traceShader_.setInt("uFullHeight", static_cast<int>(view.height));
-    traceShader_.setInt("uPrevColorMaxMip",
-                        static_cast<int>(ctx.getSceneColorHistoryMipCount() > 0 ? ctx.getSceneColorHistoryMipCount() - 1u : 0u));
-    traceShader_.setInt("uMaxSteps", maxSteps);
-    traceShader_.setInt("uFrameIndex", static_cast<int>(frameIndex_));
-    traceShader_.setFloat("uNearPlane", view.nearPlane);
-    traceShader_.setFloat("uFarPlane", view.farPlane);
-    traceShader_.setFloat("uMaxDistance", std::max(scene.environment.ssrMaxDistance, 1.0f));
-    traceShader_.setFloat("uThickness", std::max(scene.environment.ssrThickness, 0.01f));
-    traceShader_.setFloat("uFadeIn", std::clamp(scene.environment.ssrFadeIn, 0.0f, 1.0f));
-    traceShader_.setFloat("uMaxRoughness", maxRoughness);
+    ++frameIndex;
+    traceShader.use();
+    traceShader.setMat4("uProjection", view.projection);
+    traceShader.setMat4("uInvProjection", invProj);
+    traceShader.setMat4("uInvView", invView);
+    traceShader.setMat4("uPrevViewProjection", prevViewProjection);
+    traceShader.setInt("uHalfWidth", static_cast<int>(halfWidth));
+    traceShader.setInt("uHalfHeight", static_cast<int>(halfHeight));
+    traceShader.setInt("uFullWidth", static_cast<int>(view.width));
+    traceShader.setInt("uFullHeight", static_cast<int>(view.height));
+    traceShader.setInt("uPrevColorMaxMip",
+                        static_cast<int>(historyMipCount > 0 ? historyMipCount - 1u : 0u));
+    traceShader.setInt("uMaxSteps", maxSteps);
+    traceShader.setInt("uFrameIndex", static_cast<int>(frameIndex));
+    traceShader.setFloat("uNearPlane", view.nearPlane);
+    traceShader.setFloat("uFarPlane", view.farPlane);
+    traceShader.setFloat("uMaxDistance", std::max(scene.environment.ssrMaxDistance, 1.0f));
+    traceShader.setFloat("uThickness", std::max(scene.environment.ssrThickness, 0.01f));
+    traceShader.setFloat("uFadeIn", std::clamp(scene.environment.ssrFadeIn, 0.0f, 1.0f));
+    traceShader.setFloat("uMaxRoughness", maxRoughness);
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+    glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getDepthTexture());
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
     glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, ctx.getSceneColorHistoryTexture());
-    glBindImageTexture(0, ssrRawTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
-    glBindImageTexture(1, ssrMetaTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+    glBindTexture(GL_TEXTURE_2D, historyColorTex);
+    glBindImageTexture(0, ssrRawTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glBindImageTexture(1, ssrMetaTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
 
-    traceShader_.dispatch(groupsX, groupsY, 1u);
+    traceShader.dispatch(groupsX, groupsY, 1u);
     glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 
     // 2. Half-Res Bilateral Spatial + Virtual-Hit Depth-Validated Temporal Resolve
-    resolveShader_.use();
-    resolveShader_.setMat4("uInvProjection", invProj);
-    resolveShader_.setMat4("uInvView", invView);
-    resolveShader_.setMat4("uPrevViewProjection", ctx.getPrevViewProjection());
-    resolveShader_.setInt("uHalfWidth", static_cast<int>(halfWidth_));
-    resolveShader_.setInt("uHalfHeight", static_cast<int>(halfHeight_));
-    resolveShader_.setInt("uFullWidth", static_cast<int>(view.width));
-    resolveShader_.setInt("uFullHeight", static_cast<int>(view.height));
-    resolveShader_.setInt("uHistoryValid", temporalValid_ ? 1 : 0);
-    resolveShader_.setInt("uEnableSpatial", enableSpatial ? 1 : 0);
-    resolveShader_.setFloat("uNearPlane", view.nearPlane);
-    resolveShader_.setFloat("uFarPlane", view.farPlane);
-    resolveShader_.setFloat("uMaxRoughness", maxRoughness);
+    resolveShader.use();
+    resolveShader.setMat4("uInvProjection", invProj);
+    resolveShader.setMat4("uInvView", invView);
+    resolveShader.setMat4("uPrevViewProjection", prevViewProjection);
+    resolveShader.setInt("uHalfWidth", static_cast<int>(halfWidth));
+    resolveShader.setInt("uHalfHeight", static_cast<int>(halfHeight));
+    resolveShader.setInt("uFullWidth", static_cast<int>(view.width));
+    resolveShader.setInt("uFullHeight", static_cast<int>(view.height));
+    resolveShader.setInt("uHistoryValid", temporalValid ? 1 : 0);
+    resolveShader.setInt("uEnableSpatial", enableSpatial ? 1 : 0);
+    resolveShader.setFloat("uNearPlane", view.nearPlane);
+    resolveShader.setFloat("uFarPlane", view.farPlane);
+    resolveShader.setFloat("uMaxRoughness", maxRoughness);
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, ssrRawTexture_);
+    glBindTexture(GL_TEXTURE_2D, ssrRawTexture);
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, ssrHistoryTexture_);
+    glBindTexture(GL_TEXTURE_2D, ssrHistoryTexture);
     glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getDepthTexture());
+    glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getDepthTexture());
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, ctx.getViewNormalTexture());
     glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, ssrMetaTexture_);
+    glBindTexture(GL_TEXTURE_2D, ssrMetaTexture);
     glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_2D, ssrPrevMetaTexture_);
-    glBindImageTexture(0, ssrFinalTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glBindTexture(GL_TEXTURE_2D, ssrPrevMetaTexture);
+    glBindImageTexture(0, ssrFinalTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
 
-    resolveShader_.dispatch(groupsX, groupsY, 1u);
+    resolveShader.dispatch(groupsX, groupsY, 1u);
     glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-    temporalValid_ = true;
+    temporalValid = true;
 
     glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RG16F);
     glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA16F);
@@ -1174,15 +956,16 @@ void SsrPass::execute(RenderContext &ctx, const RenderScene &scene, const Render
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    ctx.setActiveSsrTexture(ssrFinalTexture_);
+    return ssrFinalTexture;
 }
 
 void SsrPass::shutdown()
 {
-    traceShader_.destroy();
-    resolveShader_.destroy();
+    traceShader.destroy();
+    resolveShader.destroy();
     destroyTargets();
-    frameIndex_ = 0;
+    destroyHistory();
+    frameIndex = 0;
 }
 
 // <<<< ForwardGeometryPass >>>>
@@ -1207,68 +990,27 @@ void configurePbrSamplers(Shader &shader)
     shader.setInt("uLTCMag", 12);
     shader.setInt("uEmissiveMap", 13);
 }
-
-void drawForwardQueue(RenderContext &ctx,
-                      Shader &shader,
-                      const RenderScene &scene,
-                      const std::vector<RenderDrawItem> &queue)
-{
-    for (const auto &item : queue)
-    {
-        if (item.renderableIndex >= scene.renderables.size())
-            continue;
-        const auto &renderable = scene.renderables[item.renderableIndex];
-        if (!renderable.model || item.meshIndex >= renderable.model->meshes.size())
-            continue;
-
-        if (item.doubleSided)
-            glDisable(GL_CULL_FACE);
-        else
-            glEnable(GL_CULL_FACE);
-
-        glFrontFace(item.mirrored ? GL_CW : GL_CCW);
-        shader.setMat4("model", renderable.modelMatrix);
-        shader.setMat4("uNormalMatrix", renderable.normalMatrix);
-        shader.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
-
-        auto &modelMesh = renderable.model->meshes[item.meshIndex];
-        if (renderable.materialOverride)
-        {
-            ctx.bindMaterialAsset(shader, *renderable.materialOverride, scene.project);
-        }
-        else if (modelMesh.materialIndex >= 0 &&
-                 modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
-        {
-            ctx.bindMaterial(shader,
-                             renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
-                             renderable.model->textures);
-        }
-        else
-        {
-            ctx.bindDefaultMaterial(shader);
-        }
-        modelMesh.draw();
-    }
-}
 } // namespace
 
 bool ForwardGeometryPass::init(RenderContext &ctx)
 {
-    if (!basicShader_.load(ctx.engineResourcePath("shaders/forward/kraken_forward.glsl")))
+    if (!forwardShader.load(ctx.engineResourcePath("shaders/forward/kraken_forward.glsl")))
     {
         return false;
     }
 
-    configurePbrSamplers(basicShader_);
+    configurePbrSamplers(forwardShader);
     return true;
 }
 
-void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+void ForwardGeometryPass::executeOpaque(RenderContext &ctx, const RenderScene &scene, const RenderView &view,
+                                        bool depthPrepassCompleted, bool tileCullingCompleted,
+                                        GLuint aoTexture, GLuint ssrTexture)
 {
     ctx.bindSceneRenderTarget();
 
-    const bool usePrepass = ctx.depthPrepassCompleted();
-    const bool msaa = ctx.activeMsaaSamples() > 1;
+    const bool usePrepass = depthPrepassCompleted;
+    const bool msaa = ctx.getActiveMsaaSamples() > 1;
     glClearColor(view.clearColor.r, view.clearColor.g, view.clearColor.b, view.clearColor.a);
     if (usePrepass)
     {
@@ -1285,18 +1027,18 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
 
-    basicShader_.use();
-    ctx.uploadSceneUniforms(scene, view);
-    basicShader_.setInt("uSkipAlphaMaskTest", (usePrepass && msaa) ? 1 : 0);
-    basicShader_.setInt("uUseTiledLighting", ctx.tileCullingCompleted() ? 1 : 0);
-    ctx.bindPbrGlobalTextures();
-    ctx.resetMaterialBindCache();
+    forwardShader.use();
+    ctx.uploadSceneUniforms(scene, view, tileCullingCompleted);
+    forwardShader.setInt("uSkipAlphaMaskTest", (usePrepass && msaa) ? 1 : 0);
+    forwardShader.setInt("uUseTiledLighting", tileCullingCompleted ? 1 : 0);
+    ctx.bindPbrGlobalTextures(aoTexture, ssrTexture);
+    ctx.getMaterials().resetBindCache();
 
     glDisable(GL_BLEND);
 
     if (scene.queues)
     {
-        drawForwardQueue(ctx, basicShader_, scene, scene.queues->opaque);
+        drawRenderQueue(ctx, forwardShader, scene, scene.queues->opaque, false);
     }
 
     glEnable(GL_CULL_FACE);
@@ -1307,46 +1049,13 @@ void ForwardGeometryPass::execute(RenderContext &ctx, const RenderScene &scene, 
 
 void ForwardGeometryPass::shutdown()
 {
-    basicShader_.destroy();
-}
-
-// <<<< SkyboxPass >>>>
-
-bool SkyboxPass::init(RenderContext &)
-{
-    return true;
-}
-
-void SkyboxPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
-{
-    if (scene.environment.backgroundMode != BackgroundMode::Sky)
-    {
-        return;
-    }
-    ctx.skybox().draw(view.view,
-                      view.projection,
-                      glm::radians(scene.environment.skyRotationDegrees),
-                      std::max(scene.environment.backgroundEnergy, 0.0f));
-}
-
-void SkyboxPass::shutdown()
-{
+    forwardShader.destroy();
 }
 
 // <<<< ForwardTransparentPass >>>>
 
-bool ForwardTransparentPass::init(RenderContext &ctx)
-{
-    if (!transparentShader_.load(ctx.engineResourcePath("shaders/forward/kraken_forward.glsl")))
-    {
-        return false;
-    }
-
-    configurePbrSamplers(transparentShader_);
-    return true;
-}
-
-void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+void ForwardGeometryPass::executeTransparent(RenderContext &ctx, const RenderScene &scene, const RenderView &view,
+                                              GLuint aoTexture, GLuint ssrTexture)
 {
     if (!scene.queues || scene.queues->transparent.empty())
     {
@@ -1362,14 +1071,14 @@ void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scen
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    transparentShader_.use();
+    forwardShader.use();
     ctx.uploadSceneUniforms(scene, view);
-    transparentShader_.setInt("uSkipAlphaMaskTest", 0);
-    transparentShader_.setInt("uUseTiledLighting", 0);
-    ctx.bindPbrGlobalTextures();
-    ctx.resetMaterialBindCache();
+    forwardShader.setInt("uSkipAlphaMaskTest", 0);
+    forwardShader.setInt("uUseTiledLighting", 0);
+    ctx.bindPbrGlobalTextures(aoTexture, ssrTexture);
+    ctx.getMaterials().resetBindCache();
 
-    drawForwardQueue(ctx, transparentShader_, scene, scene.queues->transparent);
+    drawRenderQueue(ctx, forwardShader, scene, scene.queues->transparent, false);
 
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
@@ -1378,25 +1087,9 @@ void ForwardTransparentPass::execute(RenderContext &ctx, const RenderScene &scen
     glDepthMask(GL_TRUE);
 }
 
-void ForwardTransparentPass::shutdown()
-{
-    transparentShader_.destroy();
-}
-
 // <<<< ViewmodelPass >>>>
 
-bool ViewmodelPass::init(RenderContext &ctx)
-{
-    if (!viewmodelShader_.load(ctx.engineResourcePath("shaders/forward/kraken_forward.glsl")))
-    {
-        return false;
-    }
-
-    configurePbrSamplers(viewmodelShader_);
-    return true;
-}
-
-void ViewmodelPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+void ForwardGeometryPass::executeViewmodel(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
     if (!view.viewmodelPassActive || !scene.queues || view.width == 0 || view.height == 0)
     {
@@ -1418,19 +1111,13 @@ void ViewmodelPass::execute(RenderContext &ctx, const RenderScene &scene, const 
     glDepthMask(GL_TRUE);
     glClear(GL_DEPTH_BUFFER_BIT);
 
-    viewmodelShader_.use();
+    forwardShader.use();
     ctx.uploadSceneUniforms(scene, view);
-    viewmodelShader_.setInt("uSkipAlphaMaskTest", 0);
-    viewmodelShader_.setInt("uUseTiledLighting", 0);
-    ctx.bindPbrGlobalTextures();
-
-    // Avoid bleeding world screen-space AO/SSR onto foreground viewmodel geometry.
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, ctx.getDefaultWhiteTexture());
-    glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_2D, ctx.getDefaultTransparentBlackTexture());
+    forwardShader.setInt("uSkipAlphaMaskTest", 0);
+    forwardShader.setInt("uUseTiledLighting", 0);
+    ctx.bindPbrGlobalTextures(0, 0);
     glActiveTexture(GL_TEXTURE0);
-    ctx.resetMaterialBindCache();
+    ctx.getMaterials().resetBindCache();
 
     const float aspect = static_cast<float>(view.width) / static_cast<float>(view.height);
     float currentFov = -1.0f;
@@ -1457,33 +1144,7 @@ void ViewmodelPass::execute(RenderContext &ctx, const RenderScene &scene, const 
                 currentNear = nearP;
             }
 
-            if (item.doubleSided)
-                glDisable(GL_CULL_FACE);
-            else
-                glEnable(GL_CULL_FACE);
-
-            glFrontFace(item.mirrored ? GL_CW : GL_CCW);
-            viewmodelShader_.setMat4("model", renderable.modelMatrix);
-            viewmodelShader_.setMat4("uNormalMatrix", renderable.normalMatrix);
-            viewmodelShader_.setFloat("uModelHandedness", item.mirrored ? -1.0f : 1.0f);
-
-            auto &modelMesh = renderable.model->meshes[item.meshIndex];
-            if (renderable.materialOverride)
-            {
-                ctx.bindMaterialAsset(viewmodelShader_, *renderable.materialOverride, scene.project);
-            }
-            else if (modelMesh.materialIndex >= 0 &&
-                     modelMesh.materialIndex < static_cast<int>(renderable.model->materials.size()))
-            {
-                ctx.bindMaterial(viewmodelShader_,
-                                 renderable.model->materials[static_cast<std::size_t>(modelMesh.materialIndex)],
-                                 renderable.model->textures);
-            }
-            else
-            {
-                ctx.bindDefaultMaterial(viewmodelShader_);
-            }
-            modelMesh.draw();
+            drawRenderItem(ctx, forwardShader, scene, item, false);
         }
     };
 
@@ -1511,21 +1172,16 @@ void ViewmodelPass::execute(RenderContext &ctx, const RenderScene &scene, const 
     glDepthMask(GL_TRUE);
 }
 
-void ViewmodelPass::shutdown()
-{
-    viewmodelShader_.destroy();
-}
-
 // <<<< BloomPass >>>>
 
 bool BloomPass::init(RenderContext &ctx)
 {
     const std::string bloomPath = ctx.engineResourcePath("shaders/post/bloom.comp");
-    if (!downsampleShader_.loadCompute(bloomPath, "#define PASS_DOWNSAMPLE"))
+    if (!downsampleShader.loadCompute(bloomPath, "#define PASS_DOWNSAMPLE"))
     {
         return false;
     }
-    if (!upsampleShader_.loadCompute(bloomPath, "#define PASS_UPSAMPLE"))
+    if (!upsampleShader.loadCompute(bloomPath, "#define PASS_UPSAMPLE"))
     {
         return false;
     }
@@ -1538,14 +1194,14 @@ bool BloomPass::ensureMips(unsigned int width, unsigned int height)
     {
         return false;
     }
-    if (sourceWidth_ == width && sourceHeight_ == height && !mips_.empty())
+    if (sourceWidth == width && sourceHeight == height && !mips.empty())
     {
         return true;
     }
 
     destroyMips();
-    sourceWidth_ = width;
-    sourceHeight_ = height;
+    sourceWidth = width;
+    sourceHeight = height;
 
     constexpr unsigned int kMaxBloomMips = 6;
     unsigned int mipW = std::max(1u, width / 2u);
@@ -1561,68 +1217,63 @@ bool BloomPass::ensureMips(unsigned int width, unsigned int height)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        mips_.push_back({tex, mipW, mipH});
+        mips.push_back({tex, mipW, mipH});
 
         mipW = std::max(1u, mipW / 2u);
         mipH = std::max(1u, mipH / 2u);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
-    return !mips_.empty();
+    return !mips.empty();
 }
 
 void BloomPass::destroyMips()
 {
-    for (const BloomMip &mip : mips_)
+    for (const BloomMip &mip : mips)
     {
         if (mip.texture != 0)
         {
             glDeleteTextures(1, &mip.texture);
         }
     }
-    mips_.clear();
-    sourceWidth_ = 0;
-    sourceHeight_ = 0;
+    mips.clear();
+    sourceWidth = 0;
+    sourceHeight = 0;
 }
 
-void BloomPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+GLuint BloomPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
 {
-    ctx.resolveSceneColorIfMsaa();
-
     const auto &env = scene.environment;
     if (!env.glowEnabled || env.glowIntensity <= 0.0f || view.width < 2 || view.height < 2)
     {
-        ctx.setActiveBloomTexture(0);
-        return;
+        return 0;
     }
 
     if (!ensureMips(view.width, view.height))
     {
-        ctx.setActiveBloomTexture(0);
-        return;
+        return 0;
     }
 
-    const GLuint hdrTex = ctx.sceneFramebuffer().getColorTexture();
+    const GLuint hdrTex = ctx.getSceneFramebuffer().getColorTexture();
     if (hdrTex == 0)
     {
-        ctx.setActiveBloomTexture(0);
-        return;
+        return 0;
     }
 
-    downsampleShader_.use();
-    downsampleShader_.setInt("uSrcTex", 0);
-    downsampleShader_.setFloat("uThreshold", std::max(env.glowThreshold, 0.0f));
-    downsampleShader_.setFloat("uSoftKnee", std::clamp(env.glowSoftKnee, 0.0f, 1.0f));
+    downsampleShader.use();
+    downsampleShader.setInt("uSrcTex", 0);
+    downsampleShader.setFloat("uThreshold", std::max(env.glowThreshold, 0.0f));
+    downsampleShader.setFloat("uSoftKnee", std::clamp(env.glowSoftKnee, 0.0f, 1.0f));
 
     GLuint srcTex = hdrTex;
     unsigned int srcW = view.width;
     unsigned int srcH = view.height;
 
-    for (std::size_t i = 0; i < mips_.size(); ++i)
+    for (std::size_t i = 0; i < mips.size(); ++i)
     {
-        const BloomMip &dst = mips_[i];
-        downsampleShader_.setInt("uMipLevel", static_cast<int>(i));
-        downsampleShader_.setVec2("uDstSize", glm::vec2(static_cast<float>(dst.width), static_cast<float>(dst.height)));
-        downsampleShader_.setVec2("uSrcTexelSize",
+        const BloomMip &dst = mips[i];
+        downsampleShader.setInt("uMipLevel", static_cast<int>(i));
+        downsampleShader.setVec2("uDstSize", glm::vec2(static_cast<float>(dst.width), static_cast<float>(dst.height)));
+        downsampleShader.setVec2("uSrcTexelSize",
                                   glm::vec2(1.0f / static_cast<float>(srcW), 1.0f / static_cast<float>(srcH)));
 
         glActiveTexture(GL_TEXTURE0);
@@ -1631,7 +1282,7 @@ void BloomPass::execute(RenderContext &ctx, const RenderScene &scene, const Rend
 
         const GLuint groupsX = (dst.width + 7u) / 8u;
         const GLuint groupsY = (dst.height + 7u) / 8u;
-        downsampleShader_.dispatch(groupsX, groupsY, 1);
+        downsampleShader.dispatch(groupsX, groupsY, 1);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 
         srcTex = dst.texture;
@@ -1639,17 +1290,17 @@ void BloomPass::execute(RenderContext &ctx, const RenderScene &scene, const Rend
         srcH = dst.height;
     }
 
-    upsampleShader_.use();
-    upsampleShader_.setInt("uSrcTex", 0);
-    upsampleShader_.setFloat("uFilterRadius", 1.0f);
+    upsampleShader.use();
+    upsampleShader.setInt("uSrcTex", 0);
+    upsampleShader.setFloat("uFilterRadius", 1.0f);
 
-    for (std::size_t i = mips_.size() - 1; i > 0; --i)
+    for (std::size_t i = mips.size() - 1; i > 0; --i)
     {
-        const BloomMip &src = mips_[i];
-        const BloomMip &dst = mips_[i - 1];
+        const BloomMip &src = mips[i];
+        const BloomMip &dst = mips[i - 1];
 
-        upsampleShader_.setVec2("uDstSize", glm::vec2(static_cast<float>(dst.width), static_cast<float>(dst.height)));
-        upsampleShader_.setVec2("uSrcTexelSize",
+        upsampleShader.setVec2("uDstSize", glm::vec2(static_cast<float>(dst.width), static_cast<float>(dst.height)));
+        upsampleShader.setVec2("uSrcTexelSize",
                                 glm::vec2(1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height)));
 
         glActiveTexture(GL_TEXTURE0);
@@ -1658,7 +1309,7 @@ void BloomPass::execute(RenderContext &ctx, const RenderScene &scene, const Rend
 
         const GLuint groupsX = (dst.width + 7u) / 8u;
         const GLuint groupsY = (dst.height + 7u) / 8u;
-        upsampleShader_.dispatch(groupsX, groupsY, 1);
+        upsampleShader.dispatch(groupsX, groupsY, 1);
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
     }
 
@@ -1666,37 +1317,34 @@ void BloomPass::execute(RenderContext &ctx, const RenderScene &scene, const Rend
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    ctx.setActiveBloomTexture(mips_[0].texture);
+    return mips[0].texture;
 }
 
 void BloomPass::shutdown()
 {
     destroyMips();
-    downsampleShader_.destroy();
-    upsampleShader_.destroy();
+    downsampleShader.destroy();
+    upsampleShader.destroy();
 }
 
 // <<<< PostProcessPass >>>>
 
 bool PostProcessPass::init(RenderContext &ctx)
 {
-    if (!postProcessShader_.load(ctx.engineResourcePath("shaders/post/postprocess.glsl")))
+    if (!postProcessShader.load(ctx.engineResourcePath("shaders/post/postprocess.glsl")))
     {
         return false;
     }
 
-    postProcessShader_.use();
-    postProcessShader_.setInt("uHdrScene", 0);
-    postProcessShader_.setInt("uBloomTex", 1);
-    glGenVertexArrays(1, &fullscreenVAO_);
-    return fullscreenVAO_ != 0;
+    postProcessShader.use();
+    postProcessShader.setInt("uHdrScene", 0);
+    postProcessShader.setInt("uBloomTex", 1);
+    return true;
 }
 
-void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view)
+void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &, GLuint bloomTexture)
 {
-    ctx.resolveSceneColorIfMsaa();
-    ctx.captureSceneColorHistory(scene, view);
-    ctx.outputFramebuffer().bind();
+    ctx.getOutputFramebuffer().bind();
 
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -1704,35 +1352,32 @@ void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, cons
     glDisable(GL_BLEND);
     glDisable(GL_STENCIL_TEST);
 
-    postProcessShader_.use();
-    postProcessShader_.setInt("uTonemapMode", static_cast<int>(scene.environment.tonemapMode));
-    postProcessShader_.setFloat("uExposure", std::max(scene.environment.tonemapExposure, 0.0f));
-    postProcessShader_.setFloat("uWhitePoint", std::max(scene.environment.tonemapWhitePoint, 1.0f));
-    postProcessShader_.setInt("uColorCorrectionEnabled", scene.environment.colorCorrectionEnabled ? 1 : 0);
-    postProcessShader_.setFloat("uBrightness", std::max(scene.environment.colorBrightness, 0.0f));
-    postProcessShader_.setFloat("uContrast", std::max(scene.environment.colorContrast, 0.0f));
-    postProcessShader_.setFloat("uSaturation", std::max(scene.environment.colorSaturation, 0.0f));
-    postProcessShader_.setVec3("uColorTint", glm::max(scene.environment.colorTint, glm::vec3(0.0f)));
+    postProcessShader.use();
+    postProcessShader.setInt("uTonemapMode", static_cast<int>(scene.environment.tonemapMode));
+    postProcessShader.setFloat("uExposure", std::max(scene.environment.tonemapExposure, 0.0f));
+    postProcessShader.setFloat("uWhitePoint", std::max(scene.environment.tonemapWhitePoint, 1.0f));
+    postProcessShader.setInt("uColorCorrectionEnabled", scene.environment.colorCorrectionEnabled ? 1 : 0);
+    postProcessShader.setFloat("uBrightness", std::max(scene.environment.colorBrightness, 0.0f));
+    postProcessShader.setFloat("uContrast", std::max(scene.environment.colorContrast, 0.0f));
+    postProcessShader.setFloat("uSaturation", std::max(scene.environment.colorSaturation, 0.0f));
+    postProcessShader.setVec3("uColorTint", glm::max(scene.environment.colorTint, glm::vec3(0.0f)));
 
-    const GLuint bloomTex = ctx.getActiveBloomTexture();
-    const float bloomIntensity = (bloomTex != 0 && scene.environment.glowEnabled) ? std::max(scene.environment.glowIntensity, 0.0f ) : 0.0f;
-    postProcessShader_.setFloat("uBloomIntensity", bloomIntensity);
+    const float bloomIntensity = (bloomTexture != 0 && scene.environment.glowEnabled) ? std::max(scene.environment.glowIntensity, 0.0f ) : 0.0f;
+    postProcessShader.setFloat("uBloomIntensity", bloomIntensity);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, ctx.sceneFramebuffer().getColorTexture());
+    glBindTexture(GL_TEXTURE_2D, ctx.getSceneFramebuffer().getColorTexture());
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, bloomIntensity > 0.0f ? bloomTex : ctx.getDefaultWhiteTexture());
+    glBindTexture(GL_TEXTURE_2D, bloomIntensity > 0.0f ? bloomTexture : ctx.getDefaultWhiteTexture());
 
-    glBindVertexArray(fullscreenVAO_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    glBindVertexArray(0);
+    ctx.drawFullscreenTriangle();
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
 
     // Carry scene depth/stencil into output target for editor grid, preview, and outlines.
-    ctx.sceneFramebuffer().blitDepthStencilTo(ctx.outputFramebuffer());
-    ctx.outputFramebuffer().bind();
+    ctx.getSceneFramebuffer().blitDepthStencilTo(ctx.getOutputFramebuffer());
+    ctx.getOutputFramebuffer().bind();
 
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -1741,12 +1386,7 @@ void PostProcessPass::execute(RenderContext &ctx, const RenderScene &scene, cons
 
 void PostProcessPass::shutdown()
 {
-    postProcessShader_.destroy();
-    if (fullscreenVAO_ != 0)
-    {
-        glDeleteVertexArrays(1, &fullscreenVAO_);
-        fullscreenVAO_ = 0;
-    }
+    postProcessShader.destroy();
 }
 
 // <<<< SmaaPass >>>>
@@ -1754,29 +1394,27 @@ void PostProcessPass::shutdown()
 bool SmaaPass::init(RenderContext &ctx)
 {
     const std::string smaaPath = ctx.engineResourcePath("shaders/post/smaa.glsl");
-    if (!edgeShader_.load(smaaPath, "#define PASS_EDGES") ||
-        !weightShader_.load(smaaPath, "#define PASS_WEIGHTS") ||
-        !blendShader_.load(smaaPath, "#define PASS_BLEND"))
+    if (!edgeShader.load(smaaPath, "#define PASS_EDGES") ||
+        !weightShader.load(smaaPath, "#define PASS_WEIGHTS") ||
+        !blendShader.load(smaaPath, "#define PASS_BLEND"))
     {
         return false;
     }
 
-    edgeShader_.use();
-    edgeShader_.setInt("uColorTex", 0);
+    edgeShader.use();
+    edgeShader.setInt("uColorTex", 0);
 
-    weightShader_.use();
-    weightShader_.setInt("uEdgesTex", 0);
-    weightShader_.setInt("uAreaTex", 1);
-    weightShader_.setInt("uSearchTex", 2);
+    weightShader.use();
+    weightShader.setInt("uEdgesTex", 0);
+    weightShader.setInt("uAreaTex", 1);
+    weightShader.setInt("uSearchTex", 2);
 
-    blendShader_.use();
-    blendShader_.setInt("uColorTex", 0);
-    blendShader_.setInt("uBlendTex", 1);
+    blendShader.use();
+    blendShader.setInt("uColorTex", 0);
+    blendShader.setInt("uBlendTex", 1);
 
     loadLuts(ctx);
-
-    glGenVertexArrays(1, &fullscreenVAO_);
-    return fullscreenVAO_ != 0;
+    return true;
 }
 
 void SmaaPass::loadLuts(RenderContext &ctx)
@@ -1792,8 +1430,8 @@ void SmaaPass::loadLuts(RenderContext &ctx)
     };
 
     const auto areaData = readBinaryLut("luts/smaa_area.bin", 160u * 560u * 2u);
-    glGenTextures(1, &areaTex_);
-    glBindTexture(GL_TEXTURE_2D, areaTex_);
+    glGenTextures(1, &areaTex);
+    glBindTexture(GL_TEXTURE_2D, areaTex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, 160, 560, 0, GL_RG, GL_UNSIGNED_BYTE, areaData.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -1801,8 +1439,8 @@ void SmaaPass::loadLuts(RenderContext &ctx)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
     const auto searchData = readBinaryLut("luts/smaa_search.bin", 64u * 16u);
-    glGenTextures(1, &searchTex_);
-    glBindTexture(GL_TEXTURE_2D, searchTex_);
+    glGenTextures(1, &searchTex);
+    glBindTexture(GL_TEXTURE_2D, searchTex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 64, 16, 0, GL_RED, GL_UNSIGNED_BYTE, searchData.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -1818,88 +1456,23 @@ bool SmaaPass::ensureTargets(unsigned int width, unsigned int height)
     {
         return false;
     }
-    if (width_ == width && height_ == height && edgesFbo_ != 0 && blendFbo_ != 0 && colorCopyFbo_ != 0)
-    {
-        return true;
-    }
-
-    destroyTargets();
-
-    const auto makeTarget = [&](GLuint &fbo, GLuint &tex, GLint internalFormat, GLenum format) {
-        glGenFramebuffers(1, &fbo);
-        glGenTextures(1, &tex);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexImage2D(GL_TEXTURE_2D,
-                     0,
-                     internalFormat,
-                     static_cast<GLsizei>(width),
-                     static_cast<GLsizei>(height),
-                     0,
-                     format,
-                     GL_UNSIGNED_BYTE,
-                     nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-        return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    const auto ensureBuffer = [&](Framebuffer &fb, GLenum format) {
+        return fb.getFbo() == 0 ? fb.create(width, height, format, false) : fb.resize(width, height);
     };
-
-    const bool ok = makeTarget(edgesFbo_, edgesTex_, GL_RG8, GL_RG) &&
-                    makeTarget(blendFbo_, blendTex_, GL_RGBA8, GL_RGBA) &&
-                    makeTarget(colorCopyFbo_, colorCopyTex_, GL_RGBA8, GL_RGBA);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    if (!ok)
+    if (!ensureBuffer(edgesBuffer, GL_RG8) || !ensureBuffer(blendBuffer, GL_RGBA8) ||
+        !ensureBuffer(colorCopyBuffer, GL_RGBA8))
     {
         destroyTargets();
         return false;
     }
-
-    width_ = width;
-    height_ = height;
     return true;
 }
 
 void SmaaPass::destroyTargets()
 {
-    if (edgesFbo_ != 0)
-    {
-        glDeleteFramebuffers(1, &edgesFbo_);
-        edgesFbo_ = 0;
-    }
-    if (edgesTex_ != 0)
-    {
-        glDeleteTextures(1, &edgesTex_);
-        edgesTex_ = 0;
-    }
-    if (blendFbo_ != 0)
-    {
-        glDeleteFramebuffers(1, &blendFbo_);
-        blendFbo_ = 0;
-    }
-    if (blendTex_ != 0)
-    {
-        glDeleteTextures(1, &blendTex_);
-        blendTex_ = 0;
-    }
-    if (colorCopyFbo_ != 0)
-    {
-        glDeleteFramebuffers(1, &colorCopyFbo_);
-        colorCopyFbo_ = 0;
-    }
-    if (colorCopyTex_ != 0)
-    {
-        glDeleteTextures(1, &colorCopyTex_);
-        colorCopyTex_ = 0;
-    }
-    width_ = 0;
-    height_ = 0;
+    edgesBuffer.destroy();
+    blendBuffer.destroy();
+    colorCopyBuffer.destroy();
 }
 
 void SmaaPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &view)
@@ -1917,9 +1490,9 @@ void SmaaPass::execute(RenderContext &ctx, const RenderScene &, const RenderView
     const auto w = static_cast<GLsizei>(view.width);
     const auto h = static_cast<GLsizei>(view.height);
 
-    // Copy outputFramebuffer color into colorCopyFbo_ (leaves depth/stencil intact).
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, ctx.outputFramebuffer().getFbo());
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, colorCopyFbo_);
+    // Copy outputFramebuffer color into colorCopyBuffer (leaves depth/stencil intact).
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, ctx.getOutputFramebuffer().getFbo());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, colorCopyBuffer.getFbo());
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     const glm::vec4 rtMetrics(1.0f / static_cast<float>(view.width),
@@ -1934,43 +1507,40 @@ void SmaaPass::execute(RenderContext &ctx, const RenderScene &, const RenderView
     glDisable(GL_STENCIL_TEST);
     glViewport(0, 0, w, h);
 
-    glBindVertexArray(fullscreenVAO_);
-
     // 1. Edge Detection
-    glBindFramebuffer(GL_FRAMEBUFFER, edgesFbo_);
+    edgesBuffer.bind();
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    edgeShader_.use();
-    edgeShader_.setVec4("uRtMetrics", rtMetrics);
+    edgeShader.use();
+    edgeShader.setVec4("uRtMetrics", rtMetrics);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, colorCopyTex_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindTexture(GL_TEXTURE_2D, colorCopyBuffer.getColorTexture());
+    ctx.drawFullscreenTriangle();
 
     // 2. Blending Weight Calculation
-    glBindFramebuffer(GL_FRAMEBUFFER, blendFbo_);
+    blendBuffer.bind();
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    weightShader_.use();
-    weightShader_.setVec4("uRtMetrics", rtMetrics);
+    weightShader.use();
+    weightShader.setVec4("uRtMetrics", rtMetrics);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, edgesTex_);
+    glBindTexture(GL_TEXTURE_2D, edgesBuffer.getColorTexture());
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, areaTex_);
+    glBindTexture(GL_TEXTURE_2D, areaTex);
     glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, searchTex_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindTexture(GL_TEXTURE_2D, searchTex);
+    ctx.drawFullscreenTriangle();
 
     // 3. Neighborhood Blending back into outputFramebuffer (preserving depth/stencil)
-    ctx.outputFramebuffer().bind();
-    blendShader_.use();
-    blendShader_.setVec4("uRtMetrics", rtMetrics);
+    ctx.getOutputFramebuffer().bind();
+    blendShader.use();
+    blendShader.setVec4("uRtMetrics", rtMetrics);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, colorCopyTex_);
+    glBindTexture(GL_TEXTURE_2D, colorCopyBuffer.getColorTexture());
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, blendTex_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindTexture(GL_TEXTURE_2D, blendBuffer.getColorTexture());
+    ctx.drawFullscreenTriangle();
 
-    glBindVertexArray(0);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE1);
@@ -1986,39 +1556,32 @@ void SmaaPass::execute(RenderContext &ctx, const RenderScene &, const RenderView
 void SmaaPass::shutdown()
 {
     destroyTargets();
-    if (areaTex_ != 0)
+    if (areaTex != 0)
     {
-        glDeleteTextures(1, &areaTex_);
-        areaTex_ = 0;
+        glDeleteTextures(1, &areaTex);
+        areaTex = 0;
     }
-    if (searchTex_ != 0)
+    if (searchTex != 0)
     {
-        glDeleteTextures(1, &searchTex_);
-        searchTex_ = 0;
+        glDeleteTextures(1, &searchTex);
+        searchTex = 0;
     }
-    if (fullscreenVAO_ != 0)
-    {
-        glDeleteVertexArrays(1, &fullscreenVAO_);
-        fullscreenVAO_ = 0;
-    }
-    edgeShader_.destroy();
-    weightShader_.destroy();
-    blendShader_.destroy();
+    edgeShader.destroy();
+    weightShader.destroy();
+    blendShader.destroy();
 }
 
 // <<<< EditorScenePass >>>>
 
 bool EditorScenePass::init(RenderContext &ctx)
 {
-    gridShader_.load(ctx.engineResourcePath("shaders/editor/grid.glsl"));
-    previewShader_.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_OUTLINE");
-    grid_.setupGrid();
+    gridShader.load(ctx.engineResourcePath("shaders/editor/grid.glsl"));
     return true;
 }
 
-void EditorScenePass::execute(RenderContext &, const RenderScene &scene, const RenderView &view)
+void EditorScenePass::execute(RenderContext &ctx, const RenderScene &scene, const RenderView &view, Shader &outlineShader)
 {
-    if (view.gridVisible && gridShader_.getId() != 0)
+    if (view.gridVisible && gridShader.getId() != 0)
     {
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
@@ -2027,18 +1590,18 @@ void EditorScenePass::execute(RenderContext &, const RenderScene &scene, const R
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-        gridShader_.use();
-        gridShader_.setMat4("inverseViewProjection", view.inverseViewProjection);
-        gridShader_.setFloat("baseSpacing", std::max(view.gridSpacing, 0.0001f));
-        gridShader_.setFloat("farDistance", view.farPlane);
-        grid_.draw();
+        gridShader.use();
+        gridShader.setMat4("inverseViewProjection", view.inverseViewProjection);
+        gridShader.setFloat("baseSpacing", std::max(view.gridSpacing, 0.0001f));
+        gridShader.setFloat("farDistance", view.farPlane);
+        ctx.drawFullscreenTriangle();
 
         glDisable(GL_BLEND);
         glEnable(GL_CULL_FACE);
         glDepthMask(GL_TRUE);
     }
 
-    if (scene.preview.model && previewShader_.getId() != 0)
+    if (scene.preview.model && outlineShader.getId() != 0)
     {
         // Blend each pixel once, even where the preview's surfaces overlap.
         glEnable(GL_STENCIL_TEST);
@@ -2054,10 +1617,10 @@ void EditorScenePass::execute(RenderContext &, const RenderScene &scene, const R
         glBlendColor(0.0f, 0.0f, 0.0f, 0.38f);
         glBlendFuncSeparate(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA, GL_ZERO, GL_ONE);
 
-        previewShader_.use();
-        previewShader_.setVec3("outlineColor", glm::vec3(0.25f, 0.72f, 1.0f));
-        previewShader_.setVec3("clipOffset", glm::vec3(0.0f));
-        previewShader_.setMat4("mvp", glm::translate(view.viewProjection, scene.preview.position));
+        outlineShader.use();
+        outlineShader.setVec3("outlineColor", glm::vec3(0.25f, 0.72f, 1.0f));
+        outlineShader.setVec3("clipOffset", glm::vec3(0.0f));
+        outlineShader.setMat4("mvp", glm::translate(view.viewProjection, scene.preview.position));
         for (auto &mesh : scene.preview.model->meshes)
         {
             mesh.draw();
@@ -2073,22 +1636,20 @@ void EditorScenePass::execute(RenderContext &, const RenderScene &scene, const R
 
 void EditorScenePass::shutdown()
 {
-    grid_.destroy();
-    gridShader_.destroy();
-    previewShader_.destroy();
+    gridShader.destroy();
 }
 
 // <<<< DebugLinePass >>>>
 
 bool DebugLinePass::init(RenderContext &ctx)
 {
-    lineShader_.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_DEBUG_LINE");
-    glGenVertexArrays(1, &lineVAO_);
-    glGenBuffers(1, &lineVBO_);
-    glBindVertexArray(lineVAO_);
-    glBindBuffer(GL_ARRAY_BUFFER, lineVBO_);
+    lineShader.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_DEBUG_LINE");
+    glGenVertexArrays(1, &lineVAO);
+    glGenBuffers(1, &lineVBO);
+    glBindVertexArray(lineVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, lineVBO);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(DebugVertex) * 1000), nullptr, GL_DYNAMIC_DRAW);
-    lineVboCapacity_ = static_cast<GLsizeiptr>(sizeof(DebugVertex) * 1000);
+    lineVboCapacity = static_cast<GLsizeiptr>(sizeof(DebugVertex) * 1000);
 
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(DebugVertex)), nullptr);
@@ -2132,20 +1693,20 @@ void DebugLinePass::execute(RenderContext &, const RenderScene &scene, const Ren
 
     if (!debugLines.empty())
     {
-        if (lineShader_.getId() != 0 && lineVAO_ != 0)
+        if (lineShader.getId() != 0 && lineVAO != 0)
         {
             glDisable(GL_DEPTH_TEST);
-            lineShader_.use();
-            lineShader_.setMat4("projection", view.projection);
-            lineShader_.setMat4("view", view.view);
+            lineShader.use();
+            lineShader.setMat4("projection", view.projection);
+            lineShader.setMat4("view", view.view);
 
-            glBindVertexArray(lineVAO_);
-            glBindBuffer(GL_ARRAY_BUFFER, lineVBO_);
+            glBindVertexArray(lineVAO);
+            glBindBuffer(GL_ARRAY_BUFFER, lineVBO);
             const auto bytes = static_cast<GLsizeiptr>(debugLines.size() * sizeof(DebugVertex));
-            if (bytes > lineVboCapacity_)
+            if (bytes > lineVboCapacity)
             {
                 glBufferData(GL_ARRAY_BUFFER, bytes, debugLines.data(), GL_DYNAMIC_DRAW);
-                lineVboCapacity_ = bytes;
+                lineVboCapacity = bytes;
             }
             else
             {
@@ -2165,18 +1726,18 @@ void DebugLinePass::execute(RenderContext &, const RenderScene &scene, const Ren
 
 void DebugLinePass::shutdown()
 {
-    lineShader_.destroy();
-    if (lineVAO_ != 0)
+    lineShader.destroy();
+    if (lineVAO != 0)
     {
-        glDeleteVertexArrays(1, &lineVAO_);
-        lineVAO_ = 0;
+        glDeleteVertexArrays(1, &lineVAO);
+        lineVAO = 0;
     }
-    if (lineVBO_ != 0)
+    if (lineVBO != 0)
     {
-        glDeleteBuffers(1, &lineVBO_);
-        lineVBO_ = 0;
+        glDeleteBuffers(1, &lineVBO);
+        lineVBO = 0;
     }
-    lineVboCapacity_ = 0;
+    lineVboCapacity = 0;
 }
 
 // <<<< EditorOverlayPass >>>>
@@ -2184,14 +1745,14 @@ void DebugLinePass::shutdown()
 bool EditorOverlayPass::init(RenderContext &ctx)
 {
     const std::string primsPath = ctx.engineResourcePath("shaders/editor/editor_primitives.glsl");
-    outlineShader_.load(primsPath, "#define PASS_OUTLINE");
+    outlineShader.load(primsPath, "#define PASS_OUTLINE");
 
-    if (overlayShader_.load(primsPath, "#define PASS_OVERLAY"))
+    if (overlayShader.load(primsPath, "#define PASS_OVERLAY"))
     {
-        glGenVertexArrays(1, &overlayVAO_);
-        glGenBuffers(1, &overlayVBO_);
-        glBindVertexArray(overlayVAO_);
-        glBindBuffer(GL_ARRAY_BUFFER, overlayVBO_);
+        glGenVertexArrays(1, &overlayVAO);
+        glGenBuffers(1, &overlayVBO);
+        glBindVertexArray(overlayVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, overlayVBO);
 
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0,
@@ -2212,16 +1773,16 @@ bool EditorOverlayPass::init(RenderContext &ctx)
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
 
-    if (billboardShader_.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_GIZMO_BILLBOARD"))
+    if (billboardShader.load(ctx.engineResourcePath("shaders/editor/editor_primitives.glsl"), "#define PASS_GIZMO_BILLBOARD"))
     {
-        billboardShader_.use();
-        billboardShader_.setInt("uIconAtlas", 0);
-        lightGizmoAtlas_.load(ctx.engineResourcePath("images/light_gizmos.png"));
+        billboardShader.use();
+        billboardShader.setInt("uIconAtlas", 0);
+        lightGizmoAtlas.load(ctx.engineResourcePath("images/light_gizmos.png"));
 
-        glGenVertexArrays(1, &billboardVAO_);
-        glGenBuffers(1, &billboardVBO_);
-        glBindVertexArray(billboardVAO_);
-        glBindBuffer(GL_ARRAY_BUFFER, billboardVBO_);
+        glGenVertexArrays(1, &billboardVAO);
+        glGenBuffers(1, &billboardVBO);
+        glBindVertexArray(billboardVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, billboardVBO);
 
         constexpr GLsizei stride = static_cast<GLsizei>(sizeof(float) * 9);
         glEnableVertexAttribArray(0);
@@ -2247,7 +1808,7 @@ void EditorOverlayPass::execute(RenderContext &, const RenderScene &scene, const
 
 void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons, const RenderView &view)
 {
-    if (icons.empty() || billboardVAO_ == 0 || billboardShader_.getId() == 0 || lightGizmoAtlas_.getID() == 0)
+    if (icons.empty() || billboardVAO == 0 || billboardShader.getId() == 0 || lightGizmoAtlas.getID() == 0)
     {
         return;
     }
@@ -2255,21 +1816,21 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
     const glm::vec3 camRight{view.view[0][0], view.view[1][0], view.view[2][0]};
     const glm::vec3 camUp{view.view[0][1], view.view[1][1], view.view[2][1]};
 
-    billboardOrder_.clear();
-    billboardOrder_.reserve(icons.size());
+    billboardOrder.clear();
+    billboardOrder.reserve(icons.size());
     for (std::size_t i = 0; i < icons.size(); ++i)
     {
         const glm::vec3 d = icons[i].position - view.cameraPosition;
-        billboardOrder_.emplace_back(glm::dot(d, d), i);
+        billboardOrder.emplace_back(glm::dot(d, d), i);
     }
-    std::sort(billboardOrder_.begin(),
-              billboardOrder_.end(),
+    std::sort(billboardOrder.begin(),
+              billboardOrder.end(),
               [](const auto &a, const auto &b) { return a.first > b.first; });
 
-    billboardVertices_.clear();
-    billboardVertices_.reserve(icons.size() * 6);
+    billboardVertices.clear();
+    billboardVertices.reserve(icons.size() * 6);
 
-    for (const auto &[distSq, idx] : billboardOrder_)
+    for (const auto &[distSq, idx] : billboardOrder)
     {
         const auto &icon = icons[idx];
         const float dist = std::sqrt(std::max(distSq, 0.0f));
@@ -2286,12 +1847,12 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
         const glm::vec3 tr = icon.position + r + u;
         const glm::vec3 tl = icon.position - r + u;
 
-        billboardVertices_.push_back({bl, {u0, 0.0f}, icon.color});
-        billboardVertices_.push_back({br, {u1, 0.0f}, icon.color});
-        billboardVertices_.push_back({tr, {u1, 1.0f}, icon.color});
-        billboardVertices_.push_back({bl, {u0, 0.0f}, icon.color});
-        billboardVertices_.push_back({tr, {u1, 1.0f}, icon.color});
-        billboardVertices_.push_back({tl, {u0, 1.0f}, icon.color});
+        billboardVertices.push_back({bl, {u0, 0.0f}, icon.color});
+        billboardVertices.push_back({br, {u1, 0.0f}, icon.color});
+        billboardVertices.push_back({tr, {u1, 1.0f}, icon.color});
+        billboardVertices.push_back({bl, {u0, 0.0f}, icon.color});
+        billboardVertices.push_back({tr, {u1, 1.0f}, icon.color});
+        billboardVertices.push_back({tl, {u0, 1.0f}, icon.color});
     }
 
     glEnable(GL_DEPTH_TEST);
@@ -2302,25 +1863,25 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    billboardShader_.use();
-    billboardShader_.setMat4("viewProjection", view.viewProjection);
+    billboardShader.use();
+    billboardShader.setMat4("viewProjection", view.viewProjection);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, lightGizmoAtlas_.getID());
+    glBindTexture(GL_TEXTURE_2D, lightGizmoAtlas.getID());
 
-    glBindVertexArray(billboardVAO_);
-    glBindBuffer(GL_ARRAY_BUFFER, billboardVBO_);
-    const auto bytes = static_cast<GLsizeiptr>(billboardVertices_.size() * sizeof(BillboardVertex));
-    if (bytes > billboardVboCapacity_)
+    glBindVertexArray(billboardVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, billboardVBO);
+    const auto bytes = static_cast<GLsizeiptr>(billboardVertices.size() * sizeof(BillboardVertex));
+    if (bytes > billboardVboCapacity)
     {
-        glBufferData(GL_ARRAY_BUFFER, bytes, billboardVertices_.data(), GL_STREAM_DRAW);
-        billboardVboCapacity_ = bytes;
+        glBufferData(GL_ARRAY_BUFFER, bytes, billboardVertices.data(), GL_STREAM_DRAW);
+        billboardVboCapacity = bytes;
     }
     else
     {
-        glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, billboardVertices_.data());
+        glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, billboardVertices.data());
     }
 
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(billboardVertices_.size()));
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(billboardVertices.size()));
 
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -2332,8 +1893,8 @@ void EditorOverlayPass::drawBillboardIcons(std::span<const BillboardIcon> icons,
 
 void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView &view)
 {
-    outlineRenderables_.clear();
-    if (scene.outlineTargets.empty() || outlineShader_.getId() == 0 || view.width == 0 || view.height == 0)
+    outlineRenderables.clear();
+    if (scene.outlineTargets.empty() || outlineShader.getId() == 0 || view.width == 0 || view.height == 0)
     {
         return;
     }
@@ -2347,10 +1908,10 @@ void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView 
         if (std::find(scene.outlineTargets.begin(), scene.outlineTargets.end(), renderable.entityId) !=
             scene.outlineTargets.end())
         {
-            outlineRenderables_.push_back(&renderable);
+            outlineRenderables.push_back(&renderable);
         }
     }
-    if (outlineRenderables_.empty())
+    if (outlineRenderables.empty())
     {
         return;
     }
@@ -2365,14 +1926,14 @@ void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView 
     glDepthMask(GL_FALSE);
     glDisable(GL_BLEND);
 
-    outlineShader_.use();
-    outlineShader_.setVec3("outlineColor", glm::vec3(1.0f, 0.45f, 0.0f));
+    outlineShader.use();
+    outlineShader.setVec3("outlineColor", glm::vec3(1.0f, 0.45f, 0.0f));
 
     const auto drawSelected = [&]() {
-        for (const Renderable *renderable : outlineRenderables_)
+        for (const Renderable *renderable : outlineRenderables)
         {
             glFrontFace(glm::determinant(glm::mat3(renderable->modelMatrix)) < 0.0f ? GL_CW : GL_CCW);
-            outlineShader_.setMat4("mvp", view.viewProjection * renderable->modelMatrix);
+            outlineShader.setMat4("mvp", view.viewProjection * renderable->modelMatrix);
 
             for (auto &mesh : renderable->model->meshes)
             {
@@ -2387,7 +1948,7 @@ void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView 
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
 
     glDisable(GL_DEPTH_TEST);
-    outlineShader_.setVec3("clipOffset", glm::vec3(0.0f));
+    outlineShader.setVec3("clipOffset", glm::vec3(0.0f));
     drawSelected();
     glEnable(GL_DEPTH_TEST);
 
@@ -2411,7 +1972,7 @@ void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView 
 
     for (const auto &offset : offsets)
     {
-        outlineShader_.setVec3("clipOffset", glm::vec3(offset * pixelOffset, 0.0f));
+        outlineShader.setVec3("clipOffset", glm::vec3(offset * pixelOffset, 0.0f));
         drawSelected();
     }
 
@@ -2423,7 +1984,7 @@ void EditorOverlayPass::drawOutlines(const RenderScene &scene, const RenderView 
 
 void EditorOverlayPass::drawOverlayTriangles(std::span<const OverlayVertex> vertices, const RenderView &view)
 {
-    if (vertices.empty() || overlayVAO_ == 0 || overlayShader_.getId() == 0)
+    if (vertices.empty() || overlayVAO == 0 || overlayShader.getId() == 0)
     {
         return;
     }
@@ -2448,16 +2009,16 @@ void EditorOverlayPass::drawOverlayTriangles(std::span<const OverlayVertex> vert
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    overlayShader_.use();
-    overlayShader_.setMat4("viewProjection", view.viewProjection);
-    glBindVertexArray(overlayVAO_);
-    glBindBuffer(GL_ARRAY_BUFFER, overlayVBO_);
+    overlayShader.use();
+    overlayShader.setMat4("viewProjection", view.viewProjection);
+    glBindVertexArray(overlayVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, overlayVBO);
 
     const auto bytes = static_cast<GLsizeiptr>(vertices.size_bytes());
-    if (bytes > overlayVboCapacity_)
+    if (bytes > overlayVboCapacity)
     {
         glBufferData(GL_ARRAY_BUFFER, bytes, vertices.data(), GL_STREAM_DRAW);
-        overlayVboCapacity_ = bytes;
+        overlayVboCapacity = bytes;
     }
     else
     {
@@ -2509,56 +2070,34 @@ void EditorOverlayPass::drawOverlayTriangles(std::span<const OverlayVertex> vert
 
 void EditorOverlayPass::shutdown()
 {
-    outlineShader_.destroy();
-    overlayShader_.destroy();
-    if (overlayVAO_ != 0)
+    outlineShader.destroy();
+    overlayShader.destroy();
+    if (overlayVAO != 0)
     {
-        glDeleteVertexArrays(1, &overlayVAO_);
-        overlayVAO_ = 0;
+        glDeleteVertexArrays(1, &overlayVAO);
+        overlayVAO = 0;
     }
-    if (overlayVBO_ != 0)
+    if (overlayVBO != 0)
     {
-        glDeleteBuffers(1, &overlayVBO_);
-        overlayVBO_ = 0;
+        glDeleteBuffers(1, &overlayVBO);
+        overlayVBO = 0;
     }
-    billboardShader_.destroy();
-    lightGizmoAtlas_.destroy();
-    if (billboardVAO_ != 0)
+    billboardShader.destroy();
+    lightGizmoAtlas.destroy();
+    if (billboardVAO != 0)
     {
-        glDeleteVertexArrays(1, &billboardVAO_);
-        billboardVAO_ = 0;
+        glDeleteVertexArrays(1, &billboardVAO);
+        billboardVAO = 0;
     }
-    if (billboardVBO_ != 0)
+    if (billboardVBO != 0)
     {
-        glDeleteBuffers(1, &billboardVBO_);
-        billboardVBO_ = 0;
+        glDeleteBuffers(1, &billboardVBO);
+        billboardVBO = 0;
     }
-    overlayVboCapacity_ = 0;
-    billboardVboCapacity_ = 0;
-    billboardOrder_.clear();
-    billboardVertices_.clear();
-    outlineRenderables_.clear();
-}
-
-// <<<< PresentPass >>>>
-
-bool PresentPass::init(RenderContext &)
-{
-    return true;
-}
-
-void PresentPass::execute(RenderContext &ctx, const RenderScene &, const RenderView &view)
-{
-    ctx.outputFramebuffer().unbind();
-
-    glViewport(0, 0, static_cast<GLsizei>(view.width), static_cast<GLsizei>(view.height));
-    glClearColor(view.screenClearColor.r, view.screenClearColor.g, view.screenClearColor.b, view.screenClearColor.a);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    ctx.outputFramebuffer().blitToScreen(view.destX, view.destY, view.width, view.height);
-}
-
-void PresentPass::shutdown()
-{
+    overlayVboCapacity = 0;
+    billboardVboCapacity = 0;
+    billboardOrder.clear();
+    billboardVertices.clear();
+    outlineRenderables.clear();
 }
 } // namespace Cthulhu::Rendering
